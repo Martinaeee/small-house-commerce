@@ -28,6 +28,16 @@ credentials and a method switch are set (see the checklist below).
 - The `SUNRATE_*`, `PAYMENTS_PUBLIC_BASE_URL` and `QIANYI_PREPAID_VERIFIED`
   keys are now passed through `docker-compose.prod.yml` (empty/false
   defaults); set them in `.env.deploy` when it is time to switch on.
+- **Notification path verified in production (2026-11-23)**: the test
+  credentials are in `.env.deploy` with `SUNRATE_ENABLED=false` (storefront
+  stays COD-only), and a notification signed with the real key answered
+  `200 OK` and landed in `sunrate_notification_events` (`UNMATCHED`, as
+  expected for an order that does not exist). The self-test row was
+  removed. This run caught a production-only bug: the model's
+  `signatureValid` field lacked `@map("signature_valid")`, so every
+  notification insert failed with "column does not exist" and the endpoint
+  answered 500; the mapping is fixed (`e5ce9ec6`) and pinned by
+  `prisma/sunrate-schema.spec.ts`.
 
 ## What was built
 
