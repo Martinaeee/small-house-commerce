@@ -94,7 +94,16 @@ describe("PdpVariantRail layout contract", () => {
     // Below-the-image placement means a solid surface: it sits on the page
     // background next to the price block, not glass over a photo.
     expect(rule).toMatch(/background:\s*var\(--color-card\)/);
-    expect(rule).toMatch(/margin-top/);
+  });
+
+  it("spans the full phone width like the JD selector bar", () => {
+    const css = readFileSync(path.resolve(__dirname, "PdpMobile.module.css"), "utf8");
+    const rule = css.match(/\.rail\s*\{([^}]*)\}/)?.[1] ?? "";
+
+    // Full-bleed: the bar cancels the page gutter instead of floating as an
+    // inset card, and it has square edges against the photo above.
+    expect(rule).toMatch(/margin:\s*0\s*-1rem/);
+    expect(rule).not.toMatch(/border-radius/);
   });
 });
 

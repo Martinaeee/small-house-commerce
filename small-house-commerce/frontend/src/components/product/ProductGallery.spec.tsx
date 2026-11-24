@@ -132,6 +132,16 @@ describe("ProductGallery phone presentation", () => {
     expect(firstSlide.classList.contains("rounded-lg")).toBe(false);
   });
 
+  it("keeps the thumbnail strip off the phone screen (desktop keeps it)", () => {
+    installDesktopViewport(false);
+    const many = Array.from({ length: 3 }, (_, index) => ({ ...media[0], id: `photo-${index}`, sortOrder: index }));
+    render(<ProductGallery images={many} active={0} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+
+    const strip = screen.getByTestId("gallery-thumbs");
+    expect(strip).toHaveClass("hidden");
+    expect(strip).toHaveClass("lg:flex");
+  });
+
   it("renders every mobile thumbnail and lets the final media be selected without a lightbox", async () => {
     installDesktopViewport(false);
     const user = userEvent.setup();

@@ -74,7 +74,7 @@ export function PdpMobilePrice({ size = "md" }: { size?: "md" | "lg" }) {
     primaryDerived.compareAtPrice > primaryDerived.price;
   return (
     <div className={styles.priceRow}>
-      <PriceBox price={primaryDerived.price} compareAtPrice={primaryDerived.compareAtPrice} size={size} showDiscountBadge={false} saleHighlight={framed} />
+      <PriceBox price={primaryDerived.price} compareAtPrice={primaryDerived.compareAtPrice} size={size} showDiscountBadge={false} saleHighlight={framed} forceSaleColor />
       <span className={styles.sold} data-sale={framed && discounted ? "true" : undefined}>80+ sold</span>
     </div>
   );

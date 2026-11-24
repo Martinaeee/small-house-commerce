@@ -822,8 +822,8 @@ export function PdpClient({
           </>}
 
           {purchaseOnly ? (
-            <PriceBox price={price} compareAtPrice={compareAt} />
-          ) : <PriceBox price={price} compareAtPrice={compareAt} size="lg" saleHighlight={framed} />}
+            <PriceBox price={price} compareAtPrice={compareAt} forceSaleColor />
+          ) : <PriceBox price={price} compareAtPrice={compareAt} size="lg" saleHighlight={framed} forceSaleColor />}
 
           {stockLabel && (
             <p className="text-sm font-semibold text-sale" data-testid="stock-state">{stockLabel}</p>

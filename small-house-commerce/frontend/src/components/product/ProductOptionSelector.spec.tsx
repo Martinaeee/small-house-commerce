@@ -580,7 +580,9 @@ describe("PDP conversion hero", () => {
     renderPdp({ variantId: "red-small" });
     const plainHero = screen.getByTestId("pdp-purchase");
     expect(plainHero).not.toHaveAttribute("data-framed");
-    expect(within(plainHero).getByTestId("price")).not.toHaveClass("text-sale");
+    // The product page prices the current price in the sale red whether or
+    // not a campaign frames the card; the banner only changes the framing.
+    expect(within(plainHero).getByTestId("price")).toHaveClass("text-sale");
   });
 
   it("falls back to the campaign red when the banner has no colour", () => {
@@ -2063,7 +2065,7 @@ describe("mobile PDP purchase layout", () => {
     expect(within(dialog).queryByText(/% OFF/)).toBeNull();
   });
 
-  it("marks the discounted price and sold count red only inside a live campaign card", async () => {
+  it("always prices the mobile current price red, while the sold count reds only inside a live campaign card", async () => {
     installDesktopViewport(false);
     installMediaFetch();
     const discounted = { ...product, variants: product.variants.map(variant => ({
@@ -2075,11 +2077,11 @@ describe("mobile PDP purchase layout", () => {
     expect(within(info).getByText("80+ sold")).toHaveAttribute("data-sale", "true");
     campaign.unmount();
 
-    // Without a campaign banner the mobile price row keeps its plain look.
+    // The product page prices in the sale red with or without a campaign;
+    // only the sold count stays tied to the campaign framing.
     renderPdp({ item: discounted, variantId: "red-small" });
     const plain = screen.getByTestId("pdp-mobile-info");
-    expect(within(plain).getByTestId("price")).toHaveClass("text-ink");
-    expect(within(plain).getByTestId("price")).not.toHaveClass("text-sale");
+    expect(within(plain).getByTestId("price")).toHaveClass("text-sale");
     expect(within(plain).getByText("80+ sold")).not.toHaveAttribute("data-sale");
   });
 

@@ -219,7 +219,7 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox }: Pro
       </div>
 
       {images.length > 1 && (
-        <div ref={thumbsRef} className="mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-0">
+        <div ref={thumbsRef} data-testid="gallery-thumbs" className="mt-3 hidden gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-0 lg:flex">
           {images.slice(0, directCount).map((image, index) => (
             <button
               key={image.id}

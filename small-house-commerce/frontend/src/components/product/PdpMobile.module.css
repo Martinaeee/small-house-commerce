@@ -1,4 +1,4 @@
-.rail { display: flex; height: 52px; margin-top: 10px; overflow: hidden; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); }
+.rail { display: flex; height: 52px; margin: 0 -1rem; overflow: hidden; border-top: 1px solid var(--color-border); background: var(--color-card); }
 .railTrack { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; overflow-x: auto; scrollbar-width: none; }
 .railTrack::-webkit-scrollbar { display: none; }
 .railValue { display: flex; flex-shrink: 0; align-items: center; gap: 7px; min-width: 128px; height: 38px; padding: 4px 10px 4px 4px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-card); color: var(--color-ink); font-size: 12px; white-space: nowrap; }
@@ -75,6 +75,7 @@
 .mobileSticky:has(:global([data-testid="sticky-order-now"])) :global([data-testid="sticky-add-to-cart"]) { background: rgb(36 76 60 / 5%); }
 .mobileSticky :global([data-testid="sticky-order-now"]) { order: 2; box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%); }
 .reviewFade { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; justify-content: flex-end; width: 72px; height: 1.45em; padding-right: 2px; background: linear-gradient(90deg, transparent, var(--color-card) 65%); color: var(--color-ink); font-size: 14px; font-weight: 600; line-height: 1.45; }
+@media (min-width: 640px) { .rail { margin: 0 -1.5rem; } }
 @media (min-width: 1024px) { .rail { display: none; } }
 @media (max-width: 1023px) {
   :global(body:has([data-pdp-mobile-layout])) .feedback { margin-inline: -16px; padding: 20px 16px; border-inline: 0; border-radius: 0; }
