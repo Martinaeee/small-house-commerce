@@ -197,8 +197,25 @@ describe('UploadsService.saveMedia', () => {
     expect((await service.saveMedia(Buffer.from('x'), 'image/webp')).url.endsWith('.webp')).toBe(true);
   });
 
+  it('stores animated GIFs byte-for-byte under a .gif key', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'luwag-gif-upload-'));
+    try {
+      const localService = new UploadsService({
+        get: vi.fn((key: string) => (key === 'upload.dir' ? dir : null)),
+      } as never);
+      // GIF89a header + trailer: enough for the storage path to keep it intact.
+      const bytes = Buffer.from('474946383961010001000000002c00000000010001000002024401003b', 'hex');
+      const res = await localService.saveMedia(bytes, 'image/gif');
+      expect(res.url).toMatch(/\.gif$/);
+      expect(res.key).toMatch(/^catalog\/\d{4}\/[0-9a-f-]{36}\.gif$/);
+      expect(await readFile(join(dir, res.key))).toEqual(bytes);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('rejects unsupported types and empty bodies', async () => {
-    await expect(service.saveMedia(Buffer.from('x'), 'image/gif')).rejects.toThrow(/Unsupported media type/);
+    await expect(service.saveMedia(Buffer.from('x'), 'image/bmp')).rejects.toThrow(/Unsupported media type/);
     await expect(service.saveMedia(Buffer.alloc(0), 'image/jpeg')).rejects.toThrow(/Empty upload/);
   });
 

@@ -93,7 +93,7 @@ export function MediaAddRow({ disabled = false, onAddMedia, batchUpload, targetK
         <button type="button" className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg border border-cta/40 px-3 text-sm font-semibold text-cta hover:bg-primary-light/40 disabled:cursor-not-allowed disabled:border-border disabled:text-ink-muted" onClick={() => fileRef.current?.click()} disabled={disabled || busy} aria-busy={ownBusy}>
           {t("product_media_batch_upload")}
         </button>
-        <input ref={fileRef} type="file" multiple accept={`${ACCEPT_ATTRS.image},${ACCEPT_ATTRS.video},.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov`} className="hidden" aria-label={t("product_media_batch_input_aria")} disabled={disabled || busy} onChange={(event) => void handleFiles(event.target.files)} />
+        <input ref={fileRef} type="file" multiple accept={`${ACCEPT_ATTRS.image},${ACCEPT_ATTRS.video},.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.mov`} className="hidden" aria-label={t("product_media_batch_input_aria")} disabled={disabled || busy} onChange={(event) => void handleFiles(event.target.files)} />
         {scopeOptions && onScopeChange ? (
           <label className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-ink-secondary">
             {scopeLabel ?? t("product_detail_upload_scope")}

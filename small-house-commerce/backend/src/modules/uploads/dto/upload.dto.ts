@@ -5,6 +5,7 @@ export const presignUploadSchema = z.object({
     'image/jpeg',
     'image/png',
     'image/webp',
+    'image/gif',
     'video/mp4',
     'video/webm',
     'video/quicktime',

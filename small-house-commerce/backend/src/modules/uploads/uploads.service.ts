@@ -8,10 +8,13 @@ import { CosStorage, isCompleteCos, type CosSettings } from './cos-storage.js';
 import { buildR2PresignedPutUrl, type PresignResult, type R2Settings } from './r2-presign.js';
 import { VideoTranscoderService } from './video-transcoder.service.js';
 
-const EXTENSION_BY_TYPE: Record<string, 'jpg' | 'png' | 'webp' | 'mp4' | 'webm' | 'mov'> = {
+const EXTENSION_BY_TYPE: Record<string, 'jpg' | 'png' | 'webp' | 'gif' | 'mp4' | 'webm' | 'mov'> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
+  // Animated product media: the optimizer detects animated files and serves
+  // them untouched, so GIFs keep their frames on the storefront.
+  'image/gif': 'gif',
   // Gallery entries can be short product videos, not just photos.
   'video/mp4': 'mp4',
   'video/webm': 'webm',

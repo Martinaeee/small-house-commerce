@@ -27,6 +27,11 @@ describe("resolveUploadType", () => {
     expect(resolveUploadType("shot.webp", "", "image")).toBe("image/webp");
   });
 
+  it("accepts animated GIFs typed by the browser or only by the extension", () => {
+    expect(resolveUploadType("loop.gif", "image/gif", "image")).toBe("image/gif");
+    expect(resolveUploadType("loop.GIF", "", "image")).toBe("image/gif");
+  });
+
   it("still rejects a genuinely unsupported file", () => {
     expect(resolveUploadType("notes.pdf", "application/pdf", "video")).toBeNull();
     expect(resolveUploadType("movie.avi", "", "video")).toBeNull();
