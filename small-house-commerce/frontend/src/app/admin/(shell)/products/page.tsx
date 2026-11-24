@@ -22,7 +22,7 @@ import { Pagination } from "@/components/admin/Pagination";
 import { TableSkeleton } from "@/components/admin/Skeleton";
 import { PlaceholderImage } from "@/components/ui/PlaceholderImage";
 import { ProductQuickView } from "@/components/admin/ProductQuickView";
-import { BANNER_DEFAULT_BACKGROUND, BANNER_HEX_COLOR, PdpBannerFields, type PdpBannerDraft } from "@/components/admin/product-form/PdpBannerFields";
+import { BANNER_DEFAULT_BACKGROUND, BANNER_HEX_COLOR, PdpBannerFields, usePdpBannerHistory, type PdpBannerDraft } from "@/components/admin/product-form/PdpBannerFields";
 import { Button } from "@/components/ui/Button";
 import {
   ADMIN_PRODUCT_ATTENTION,
@@ -179,6 +179,7 @@ function ProductsPageContent() {
   const { t } = useAdminI18n();
   const { hasPermission } = useAdminAuth();
   const canManage = hasPermission("PRODUCT_MANAGE");
+  const pdpBannerHistory = usePdpBannerHistory();
 
   const router = useRouter();
   const pathname = usePathname();
@@ -1474,7 +1475,7 @@ function ProductsPageContent() {
         <form onSubmit={(event) => { event.preventDefault(); void submitBanner(false); }}>
           <p className="text-sm text-ink-secondary">{t("products_banner_body", { count: selectedOnPage.length })}</p>
           <fieldset disabled={bannerPending}>
-            <PdpBannerFields id="bulk-pdp-banner" value={banner} onChange={(patch) => {
+            <PdpBannerFields id="bulk-pdp-banner" history={pdpBannerHistory} value={banner} onChange={(patch) => {
               setBanner((current) => ({ ...current, ...patch }));
               setBannerError(null);
             }} />

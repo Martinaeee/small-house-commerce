@@ -703,6 +703,59 @@ export class ProductsService {
     void warmProductImages(urls);
   }
 
+  /**
+   * Remember a banner the admin just saved so the form can offer it again.
+   * Best-effort: a history write must never fail or slow a product save.
+   */
+  private async rememberPdpBanner(banner: {
+    text?: string | null;
+    background?: string | null;
+    textColor?: string | null;
+  } | null | undefined): Promise<void> {
+    const text = (banner?.text ?? '').trim();
+    if (!text) return;
+    try {
+      const background = (banner?.background ?? '').trim();
+      const textColor = (banner?.textColor ?? '').trim();
+      await this.prisma.pdpBannerHistory.upsert({
+        where: { text_background_textColor: { text, background, textColor } },
+        create: { text, background, textColor },
+        update: { useCount: { increment: 1 }, lastUsedAt: new Date() },
+      });
+    } catch {
+      // History is a convenience; the save already succeeded without it.
+    }
+  }
+
+  /** Remember whichever banner fields this update payload carried. */
+  private async rememberBannerFromInput(input: {
+    pdpBannerText?: string | null;
+    pdpBannerBackground?: string | null;
+    pdpBannerTextColor?: string | null;
+  }): Promise<void> {
+    if (
+      input.pdpBannerText === undefined &&
+      input.pdpBannerBackground === undefined &&
+      input.pdpBannerTextColor === undefined
+    ) {
+      return;
+    }
+    await this.rememberPdpBanner({
+      text: input.pdpBannerText,
+      background: input.pdpBannerBackground,
+      textColor: input.pdpBannerTextColor,
+    });
+  }
+
+  /** Banners already used, most recent first — the admin re-use picker. */
+  async listPdpBannerHistory(limit = 20) {
+    const take = Math.max(1, Math.min(Math.trunc(limit) || 20, 50));
+    return this.prisma.pdpBannerHistory.findMany({
+      orderBy: [{ lastUsedAt: 'desc' }, { id: 'desc' }],
+      take,
+    });
+  }
+
   async create(input: CreateProductInput) {
     await this.ensureCategory(input.categoryId);
     const images = prepareLegacySceneImages([], input.images);
@@ -792,6 +845,7 @@ export class ProductsService {
       });
       await revalidateCache([CACHE_TAGS.STOREFRONT]);
       this.warmImagesForProduct(created);
+      await this.rememberBannerFromInput(input);
       const [enriched] = await this.withFaq(await this.withStock([created]));
       return enriched;
     } catch (error) {
@@ -893,6 +947,7 @@ export class ProductsService {
           images: graphUpdated.media,
           detailBlocks: graphUpdated.detailBlocks,
         });
+        await this.rememberBannerFromInput(input);
         const [enriched] = await this.withFaq(
           await this.withStock([graphUpdated]),
         );
@@ -944,6 +999,7 @@ export class ProductsService {
       ) {
         this.warmImagesForProduct(updated);
       }
+      await this.rememberBannerFromInput(input);
       // Same shape as get(): the edit form adopts this response as its new
       // server truth, so a missing onHand would re-render the stock box as
       // "undefined" and block the next save client-side. A scalar-only save
@@ -1272,7 +1328,10 @@ export class ProductsService {
             pdpBannerTextColor: null,
           },
     });
-    if (result.count > 0) await revalidateCache([CACHE_TAGS.STOREFRONT]);
+    if (result.count > 0) {
+      await revalidateCache([CACHE_TAGS.STOREFRONT]);
+      if (banner) await this.rememberPdpBanner(banner);
+    }
     return { updated: result.count, notFound: uniqueIds.length - result.count };
   }
 

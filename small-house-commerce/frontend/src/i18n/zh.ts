@@ -1782,6 +1782,8 @@ export const zh = {
   product_pdp_banner_text_color_label: "文字色",
   product_pdp_banner_color_auto: "自动",
   product_pdp_banner_preview: "预览",
+  product_pdp_banner_history_label: "历史横幅",
+  product_pdp_banner_history_placeholder: "选择用过的横幅…",
   product_err_pdp_banner_text_max: "横幅文案不能超过 60 个字",
   product_err_pdp_banner_color: "请填 #rrggbb 格式的颜色，例如 #244c3c",
 

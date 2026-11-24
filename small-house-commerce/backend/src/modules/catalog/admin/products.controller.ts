@@ -53,6 +53,15 @@ export class AdminProductsController {
     return this.products.counts();
   }
 
+  // Banners already used on any product; the edit form's re-use dropdown.
+  @Get('pdp-banner-history')
+  bannerHistory(@Query('limit') limit?: string) {
+    const parsed = Number.parseInt(limit ?? '', 10);
+    return this.products.listPdpBannerHistory(
+      Number.isFinite(parsed) ? parsed : 20,
+    );
+  }
+
   @Get(':id')
   get(@Param('id') id: string) {
     return this.products.get(id);

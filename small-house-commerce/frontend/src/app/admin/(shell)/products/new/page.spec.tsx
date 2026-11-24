@@ -41,6 +41,7 @@ vi.mock("@/lib/admin-api", () => ({
     setStockBatch: (...args: unknown[]) => setStockBatch(...args),
     searchBundleSkus: (...args: unknown[]) => searchBundleSkus(...args),
     setBundleComponents: (...args: unknown[]) => setBundleComponents(...args),
+    listPdpBannerHistory: vi.fn(async () => []),
   },
   formatAmount: (value: unknown) =>
     value === null || value === undefined ? "—" : `₱${value}`,

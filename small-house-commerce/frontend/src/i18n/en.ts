@@ -1801,6 +1801,8 @@ export const en: Record<ZhKey, string> = {
   product_pdp_banner_text_color_label: "Text colour",
   product_pdp_banner_color_auto: "Auto",
   product_pdp_banner_preview: "Preview",
+  product_pdp_banner_history_label: "Re-use a past banner",
+  product_pdp_banner_history_placeholder: "Choose a banner you used before…",
   product_err_pdp_banner_text_max: "Banner text must be 60 characters or fewer",
   product_err_pdp_banner_color: "Use a #rrggbb colour, e.g. #244c3c",
 

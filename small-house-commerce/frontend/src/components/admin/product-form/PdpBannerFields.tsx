@@ -1,7 +1,9 @@
 "use client";
 
-import { Field, TextInput } from "@/components/admin/Field";
+import { useEffect, useState } from "react";
+import { Field, Select, TextInput } from "@/components/admin/Field";
 import { readableTextColor } from "@/components/product/pdp-banner";
+import { adminApi } from "@/lib/admin-api";
 import { useAdminI18n } from "@/lib/admin-i18n";
 
 export interface PdpBannerDraft {
@@ -13,11 +15,43 @@ export interface PdpBannerDraft {
 export const BANNER_DEFAULT_BACKGROUND = "#a85238";
 export const BANNER_HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
-export function PdpBannerFields({ id, value, onChange, errors = {} }: {
+/**
+ * Banners the admin has saved before (backed by the server's banner history).
+ * Fetched once per mount, best-effort: a history failure hides the picker
+ * instead of blocking the form.
+ */
+export function usePdpBannerHistory(): PdpBannerDraft[] {
+  const [history, setHistory] = useState<PdpBannerDraft[]>([]);
+  useEffect(() => {
+    let alive = true;
+    adminApi
+      .listPdpBannerHistory()
+      .then((rows) => {
+        if (!alive) return;
+        setHistory(
+          rows.map((row) => ({
+            text: row.text,
+            background: row.background ?? "",
+            textColor: row.textColor ?? "",
+          })),
+        );
+      })
+      .catch(() => {
+        /* the picker simply stays hidden */
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return history;
+}
+
+export function PdpBannerFields({ id, value, onChange, errors = {}, history = [] }: {
   id: string;
   value: PdpBannerDraft;
   onChange: (patch: Partial<PdpBannerDraft>) => void;
   errors?: Partial<Record<keyof PdpBannerDraft, string>>;
+  history?: PdpBannerDraft[];
 }) {
   const { t } = useAdminI18n();
   const background = BANNER_HEX_COLOR.test(value.background.trim())
@@ -26,6 +60,32 @@ export function PdpBannerFields({ id, value, onChange, errors = {} }: {
     ? value.textColor.trim() : readableTextColor(background);
   return (
     <div className="mt-3 grid gap-3">
+      {history.length > 0 && (
+        // Controlled to the placeholder so the same banner can be re-picked
+        // after edits; choosing one fills all three fields in one step.
+        <Field label={t("product_pdp_banner_history_label")} htmlFor={`${id}-history`}>
+          <Select
+            id={`${id}-history`}
+            value=""
+            onChange={(event) => {
+              const entry = history[Number(event.target.value)];
+              if (!entry) return;
+              onChange({
+                text: entry.text,
+                background: entry.background,
+                textColor: entry.textColor,
+              });
+            }}
+          >
+            <option value="">{t("product_pdp_banner_history_placeholder")}</option>
+            {history.map((entry, index) => (
+              <option key={`${entry.text}-${entry.background}-${index}`} value={String(index)}>
+                {entry.text}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       <Field label={t("product_pdp_banner_text_label")} htmlFor={`${id}-text`} error={errors.text}>
         <TextInput
           id={`${id}-text`} value={value.text} maxLength={60}

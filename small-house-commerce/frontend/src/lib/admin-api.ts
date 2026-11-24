@@ -1959,6 +1959,16 @@ export interface AdminRole {
   permissionCodes: string[];
 }
 
+export interface AdminPdpBannerHistoryEntry {
+  id: string;
+  text: string;
+  background: string;
+  textColor: string;
+  useCount: number;
+  lastUsedAt: string;
+  createdAt: string;
+}
+
 export interface AdminTeamMember {
   id: string;
   name: string;
@@ -2518,6 +2528,12 @@ export const adminApi = {
         page: p.page,
         pageSize: p.pageSize,
       })}`,
+    ),
+
+  /** PDP banners previously saved on any product, most recent first. */
+  listPdpBannerHistory: (): Promise<AdminPdpBannerHistoryEntry[]> =>
+    adminAuthedFetch<AdminPdpBannerHistoryEntry[]>(
+      "/api/v1/admin/products/pdp-banner-history",
     ),
 
   listProducts: (p: {
