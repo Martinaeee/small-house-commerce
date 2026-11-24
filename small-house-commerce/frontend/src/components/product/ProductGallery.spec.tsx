@@ -142,6 +142,25 @@ describe("ProductGallery phone presentation", () => {
     expect(strip).toHaveClass("lg:flex");
   });
 
+  it("shows a JD-style position counter over the phone gallery", () => {
+    installDesktopViewport(false);
+    const three = Array.from({ length: 3 }, (_, index) => ({ ...media[0], id: `photo-${index}`, sortOrder: index }));
+    const { rerender } = render(<ProductGallery images={three} active={0} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+    const counter = screen.getByTestId("gallery-counter");
+    expect(counter).toHaveTextContent("1/3");
+    // Phones only: the desktop gallery already shows position via its thumbs.
+    expect(counter).toHaveClass("lg:hidden");
+
+    rerender(<ProductGallery images={three} active={2} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+    expect(screen.getByTestId("gallery-counter")).toHaveTextContent("3/3");
+  });
+
+  it("omits the counter when there is only one image", () => {
+    installDesktopViewport(false);
+    render(<ProductGallery images={[media[0]]} active={0} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+    expect(screen.queryByTestId("gallery-counter")).toBeNull();
+  });
+
   it("renders every mobile thumbnail and lets the final media be selected without a lightbox", async () => {
     installDesktopViewport(false);
     const user = userEvent.setup();

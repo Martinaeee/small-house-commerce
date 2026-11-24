@@ -216,6 +216,16 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox }: Pro
           </button>
         ))}
       </div>
+      {images.length > 1 && (
+        // JD-style position pill: phones lost the thumbnail strip, so this
+        // tells the shopper where they are in the gallery.
+        <span
+          data-testid="gallery-counter"
+          className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-ink/60 px-2.5 py-1 text-xs font-medium leading-none text-white lg:hidden"
+        >
+          {active + 1}/{images.length}
+        </span>
+      )}
       </div>
 
       {images.length > 1 && (
