@@ -154,12 +154,10 @@ describe('UploadsService COS storage', () => {
     ),
   };
 
-  it('uploads a catalog image to COS and returns its public URL', async () => {
+  it('uploads a catalog image to COS and keeps a relative /uploads URL', async () => {
     const service = new UploadsService(config as never);
     const res = await service.saveMedia(Buffer.from('png'), 'image/png');
-    expect(res.url).toMatch(
-      /^https:\/\/luwagshop-1257828062\.cos\.ap-singapore\.myqcloud\.com\/catalog\/\d{4}\/[0-9a-f-]{36}\.png$/,
-    );
+    expect(res.url).toMatch(/^\/uploads\/catalog\/\d{4}\/[0-9a-f-]{36}\.png$/);
     expect(res.key).toMatch(/^catalog\/\d{4}\/[0-9a-f-]{36}\.png$/);
     expect(cosMock.putObject).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -176,9 +174,7 @@ describe('UploadsService COS storage', () => {
     const service = new UploadsService(config as never);
     const res = await service.saveProcessed(Buffer.from('webp'), 'image/webp', 'brand');
     expect(res).toMatchObject({ storage: 'COS', durable: true });
-    expect(res.url).toMatch(
-      /^https:\/\/luwagshop-1257828062\.cos\.ap-singapore\.myqcloud\.com\/brand\/\d{4}\/[0-9a-f-]{36}\.webp$/,
-    );
+    expect(res.url).toMatch(/^\/uploads\/brand\/\d{4}\/[0-9a-f-]{36}\.webp$/);
   });
 });
 

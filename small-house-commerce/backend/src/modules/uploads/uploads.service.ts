@@ -115,8 +115,10 @@ export class UploadsService {
     const cos = this.cos();
     if (cos) {
       await this.putCos(cos, key, buffer, contentType);
+      // Relative URL on purpose: the backend's COS fallback serves
+      // /uploads/<key>, and the image optimizer keeps producing WebP for it.
       return {
-        url: cos.publicUrl(key),
+        url: `/uploads/${key}`,
         key,
         storage: 'COS',
         durable: true,
@@ -205,7 +207,8 @@ export class UploadsService {
     const cos = this.cos();
     if (cos) {
       await this.putCos(cos, key, payload, payloadType);
-      return { url: cos.publicUrl(key), key };
+      // Same relative URL contract as the local branch: see cos-fallback.ts.
+      return { url: `/uploads/${key}`, key };
     }
 
     const dir = this.config.get<string>('upload.dir') ?? join(process.cwd(), 'uploads');
