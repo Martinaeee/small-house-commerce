@@ -1,11 +1,11 @@
-.rail { position: absolute; inset: auto 0 0; z-index: 2; display: flex; height: 50px; border-top: 1px solid #ffffff44; background: rgb(248 247 243 / 30%); backdrop-filter: blur(18px); }
+.rail { display: flex; height: 52px; margin-top: 10px; overflow: hidden; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); }
 .railTrack { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; overflow-x: auto; scrollbar-width: none; }
 .railTrack::-webkit-scrollbar { display: none; }
-.railValue { display: flex; flex-shrink: 0; align-items: center; gap: 7px; min-width: 128px; height: 38px; padding: 4px 10px 4px 4px; border: 1px solid rgb(205 213 197 / 66%); border-radius: 6px; background: rgb(255 255 255 / 32%); color: var(--color-ink); font-size: 12px; white-space: nowrap; }
-.railValue[aria-pressed="true"] { border-color: var(--color-cta); background: rgb(255 255 255 / 86%); color: var(--color-cta); font-weight: 600; }
+.railValue { display: flex; flex-shrink: 0; align-items: center; gap: 7px; min-width: 128px; height: 38px; padding: 4px 10px 4px 4px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-card); color: var(--color-ink); font-size: 12px; white-space: nowrap; }
+.railValue[aria-pressed="true"] { border-color: var(--color-cta); background: var(--color-card); color: var(--color-cta); font-weight: 600; }
 .railValue:disabled { opacity: .4; }
 .railValue img { width: 28px; height: 28px; border-radius: 3px; object-fit: cover; }
-.all { display: flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 7px; width: 64px; border-left: 1px solid #cdd5c550; background: rgb(248 247 243 / 32%); color: var(--color-cta); font-size: 12px; }
+.all { display: flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 7px; width: 64px; border-left: 1px solid var(--color-border); background: var(--color-card); color: var(--color-cta); font-size: 12px; }
 .info h1 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.34; overflow-wrap: anywhere; }
 .tagline { margin-top: 6px; color: var(--color-ink-secondary); font-size: 12px; line-height: 1.5; }
 .price { padding: 2px 0 12px; }

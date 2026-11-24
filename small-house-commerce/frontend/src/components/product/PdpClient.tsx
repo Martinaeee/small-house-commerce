@@ -739,7 +739,6 @@ export function PdpClient({
         {!purchaseOnly && <div data-pdp-gallery>
           <ProductGallery
             images={galleryImages}
-            mobileOverlay={!desktop ? <PdpVariantRail onOpen={openMobilePicker} preview={preview} /> : undefined}
             active={galleryActive}
             onSelect={(index) =>
               setGallerySelection({ scopeKey: requestedMediaScopeKey, index })
@@ -748,6 +747,9 @@ export function PdpClient({
               setLightboxSelection({ scopeKey: requestedMediaScopeKey, index })
             }
           />
+          {/* The quick-variant rail lives BELOW the gallery, not on top of the
+              photo: an overlay covered the picture shoppers came to see. */}
+          {!desktop && <PdpVariantRail onOpen={openMobilePicker} preview={preview} />}
           {mediaError && requestedMediaScope && (
             <button
               type="button"

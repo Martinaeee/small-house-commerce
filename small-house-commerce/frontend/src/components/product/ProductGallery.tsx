@@ -1,7 +1,7 @@
 // src/components/product/ProductGallery.tsx
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDesktopViewport } from "./useDesktopViewport";
 import type { ProductImage } from "@/lib/api";
 import { PlaceholderImage } from "@/components/ui/PlaceholderImage";
@@ -13,7 +13,6 @@ interface Props {
   active: number;
   onSelect: (index: number) => void;
   onOpenLightbox: (index: number) => void;
-  mobileOverlay?: ReactNode;
 }
 
 /** A tap that moved the track more than this is a swipe, not an open. */
@@ -69,7 +68,7 @@ function scrollTrackTo(track: HTMLDivElement, left: number) {
  * Gallery entries can be photos or short videos — only the active video is
  * mounted, with a play badge until its inline preview starts playing.
  */
-export function ProductGallery({ images, active, onSelect, onOpenLightbox, mobileOverlay }: Props) {
+export function ProductGallery({ images, active, onSelect, onOpenLightbox }: Props) {
   const desktop = useDesktopViewport();
   const hasRealImages = images.length > 0 && images.some((image) => image.url);
   const directCount = desktop && images.length > 5 ? 4 : images.length;
@@ -125,7 +124,6 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, mobil
     return (
       <div className="relative -mx-4 overflow-hidden sm:mx-0">
         <PlaceholderImage label="" className="aspect-square w-full" />
-        {mobileOverlay}
       </div>
     );
   }
@@ -218,7 +216,6 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, mobil
           </button>
         ))}
       </div>
-      {mobileOverlay}
       </div>
 
       {images.length > 1 && (
