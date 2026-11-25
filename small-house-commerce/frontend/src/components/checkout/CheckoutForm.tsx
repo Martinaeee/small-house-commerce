@@ -158,6 +158,10 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
   // Address-first checkout: the address is collected in a modal (Shopee-style)
   // and the page keeps a compact card once it is saved.
   const [addressOpen, setAddressOpen] = useState(false);
+  // Set when PLACE ORDER (not an edit action) opened the address dialog: its
+  // Submit then continues straight into the order confirmation instead of
+  // silently closing — shoppers used to assume that Submit had ordered.
+  const placeAfterAddressRef = useRef(false);
   const addressReady = Boolean(
     form.name.trim() &&
       form.phone.trim() &&
@@ -472,6 +476,12 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
       return;
     }
     setAddressOpen(false);
+    if (placeAfterAddressRef.current) {
+      // The dialog was the PLACE ORDER attempt's next step: completing it
+      // finishes that attempt, exactly as a second PLACE ORDER click would.
+      placeAfterAddressRef.current = false;
+      goToReview();
+    }
   }
 
   function goToReview() {
@@ -485,7 +495,9 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
       const focusId = firstInvalid ? FIELD_ELEMENT_ID[firstInvalid] : undefined;
       if (!addressReady) {
         // The address fields live in the modal; open it so the shopper sees
-        // the errors instead of a focus() into an unmounted input.
+        // the errors instead of a focus() into an unmounted input. The
+        // pending place-order intent makes the dialog's Submit continue.
+        placeAfterAddressRef.current = true;
         setAddressOpen(true);
       } else if (focusId) {
         document.getElementById(focusId)?.focus();
@@ -866,7 +878,10 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
         onCityChange={handleCityChange}
         onBarangayChange={handleBarangayChange}
         onUseMyLocation={handleUseMyLocation}
-        onCancel={() => setAddressOpen(false)}
+        onCancel={() => {
+          placeAfterAddressRef.current = false;
+          setAddressOpen(false);
+        }}
         onSubmit={submitAddress}
       />
     </div>
