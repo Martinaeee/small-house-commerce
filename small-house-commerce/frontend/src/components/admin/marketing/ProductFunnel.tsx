@@ -52,7 +52,10 @@ export function ProductFunnel({
   const { admin } = useAdminAuth(),
     { t } = useAdminI18n();
   const [filters, setFilters] = useState(() => ({
-    ...quickDateRange("LAST_7_DAYS"),
+    // The workbench opens on the current Manila day: today's ad traffic is
+    // what the operator checks first, and the picker still offers wider
+    // ranges one click away.
+    ...quickDateRange("TODAY"),
     traffic: "ALL" as FunnelFilters["traffic"],
     ownerUserId: ownerUserId ?? "",
     productId,
