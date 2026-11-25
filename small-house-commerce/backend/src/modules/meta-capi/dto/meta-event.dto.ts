@@ -5,8 +5,10 @@ import { z } from 'zod';
  *
  * The endpoint is public, so the event name and every piece of custom data
  * are whitelisted. Purchase is deliberately absent: only the backend order
- * flow may enqueue the money event. `consent` must be explicitly true — the
- * browser never sends an unconsented event, and anything else is refused.
+ * flow may enqueue the money event. Server-side measurement is independent
+ * of the cookie choice (the owner's decision): `consent` is recorded but no
+ * longer gates the queue, and a landing `fbclid` lets the server rebuild the
+ * click id when no _fbc cookie exists yet.
  */
 export const metaBridgeEventNames = [
   'ViewContent',
@@ -39,7 +41,16 @@ export const metaEventSchema = z
     customData: customDataSchema,
     fbp: metaCookie(200).nullable().optional(),
     fbc: metaCookie(300).nullable().optional(),
-    consent: z.boolean(),
+    // Raw click id from the landing URL: the server builds `fb.1.<ts>.<id>`
+    // so matching survives a visitor who never accepted advertising cookies.
+    fbclid: z
+      .string()
+      .min(8)
+      .max(512)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .nullable()
+      .optional(),
+    consent: z.boolean().optional(),
   })
   .strict();
 

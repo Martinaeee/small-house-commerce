@@ -200,11 +200,11 @@ describe('MetaCapiService.enqueuePurchase', () => {
     }
   });
 
-  it('never sends a purchase without ads consent', async () => {
+  it('queues the purchase even when the shopper did not consent', async () => {
     const prisma = makePrisma();
     const service = new MetaCapiService(prisma as never, makeClient() as never);
     await service.enqueuePurchase({ ...purchase, consent: false });
-    expect(prisma.metaConversionEvent.create).not.toHaveBeenCalled();
+    expect(prisma.metaConversionEvent.create).toHaveBeenCalledTimes(1);
   });
 
   it('skips orders entered from the admin, where no ad click can exist', async () => {

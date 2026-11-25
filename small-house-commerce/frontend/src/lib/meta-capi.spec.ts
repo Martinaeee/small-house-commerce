@@ -43,6 +43,7 @@ describe("server-side event bridge", () => {
       eventSourceUrl: "http://localhost:3000/products/chair",
       fbp: FBP,
       fbc: null,
+      fbclid: null,
       consent: true,
     });
   });
@@ -56,10 +57,18 @@ describe("server-side event bridge", () => {
     expect(document.cookie).toContain("_fbc=fb.1.");
   });
 
-  it("does nothing without ads consent", () => {
+  it("still mirrors the event without ads consent, passing the landing fbclid instead of writing cookies", () => {
     consent.hasAdsConsent.mockReturnValue(false);
+    window.history.replaceState({}, "", "/products/chair?fbclid=IwARtestClick");
     sendMetaServerEvent({ name: "AddToCart", eventId: "evt-0003-abcd", data: {} });
-    expect(fetchMock).not.toHaveBeenCalled();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.fbclid).toBe("IwARtestClick");
+    expect(body.fbc).toBeNull();
+    expect(body.consent).toBe(false);
+    // Pre-consent visits must not leave advertising cookies behind.
+    expect(document.cookie).not.toContain("_fbc=");
   });
 
   it("refuses malformed tracking cookies instead of forwarding them", () => {
