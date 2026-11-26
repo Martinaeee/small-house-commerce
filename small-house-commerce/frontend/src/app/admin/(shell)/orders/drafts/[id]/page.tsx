@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/admin/PageHeader";
 import { TableSkeleton } from "@/components/admin/Skeleton";
 import { useAdminAuth } from "@/components/admin/AdminAuthProvider";
 import { useAdminI18n } from "@/lib/admin-i18n";
+import { placementLabel } from "@/lib/placement-label";
 import { FOLLOW_UP_NOTE_TEMPLATES, followUpNoteFromTemplate } from "@/lib/checkout-draft-follow-up";
 import {
   adminApi,
@@ -195,6 +196,14 @@ export default function CheckoutDraftDetailPage() {
           <Row
             label={t("checkout_drafts_field_note")}
             value={draft.snapshot?.customerNote ?? ""}
+          />
+          <Row
+            label={t("checkout_drafts_col_adid")}
+            value={draft.adid ?? ""}
+          />
+          <Row
+            label={t("checkout_drafts_col_placement")}
+            value={placementLabel(t, draft.platform) ?? ""}
           />
         </dl>
       </section>

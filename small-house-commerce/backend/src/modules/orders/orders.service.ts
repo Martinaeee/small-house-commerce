@@ -25,7 +25,9 @@ import {
 } from '../inventory/bundle-inventory.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { MarketingTouchService } from '../marketing/marketing-touch.service.js';
+import { placementFromSignals } from '../marketing/marketing-attribution.js';
 import type { AdIdMissingReason, AdidSource } from '../marketing/marketing-attribution.js';
+import { draftAttributionToCheckout } from '../checkout-drafts/converted-draft.js';
 import { MetaCapiService } from '../meta-capi/meta-capi.service.js';
 import { QianyiSyncService } from '../qianyi/qianyi-sync.service.js';
 import { PaymentMethodsService } from '../payments/payment-methods.service.js';
@@ -681,10 +683,24 @@ export class OrdersService {
           | 'NO_TOUCH'
           | 'TOKEN_INVALID'
           | null = null;
+        // A valid replayed click from a checkout draft: numeric Meta ad id or
+        // a raw fbclick id. Raw non-click fields never recover ownership.
+        const inputAdIdRaw = typeof input.attribution.adId === 'string'
+          ? input.attribution.adId.trim()
+          : '';
+        const replayedAdClick =
+          !touch && (/^\d{6,20}$/.test(inputAdIdRaw) || Boolean(input.attribution.fbclid));
         if (!touch) {
           adidMissingReason = input.marketingCredential || input.marketingFirstCredential
             ? 'TOKEN_INVALID'
             : 'NO_TOUCH';
+          // A draft conversion replays the click frozen at checkout time; the
+          // input's ad id is then the only source (no signed touch exists).
+          if (/^\d{6,20}$/.test(inputAdIdRaw)) {
+            adid = inputAdIdRaw;
+            adidSource = 'META_DYNAMIC';
+            adidMissingReason = null;
+          }
         } else if (touch.legacy && touch.sourceType === 'META_AD') {
           if (dynamicAdId) {
             adid = dynamicAdId;
@@ -728,6 +744,11 @@ export class OrdersService {
             || (touch.sourceType === 'ORGANIC' && touch.linkId !== null);
           adidMissingReason = certifiedOrganic ? 'ORGANIC_TOUCH' : 'MISSING_META_AD_ID';
         }
+        // The surface the click came from: the signed touch carries the
+        // landing utm/referrer; a replayed draft carries its own platform.
+        const placement = touch
+          ? placementFromSignals(touch.utmSource, touch.referrer ?? null)
+          : (input.attribution.placement ?? placementFromSignals(input.attribution.utmSource, null));
         const effectiveCredential = lastPaidTouch ? lastCredential : firstTouch ? firstCredential : null;
         const attributionTouchId = touch && effectiveCredential
           ? createHash('sha256').update(effectiveCredential).digest('hex')
@@ -852,10 +873,14 @@ export class OrdersService {
           },
           attribution: {
             create: {
-              sourceType: touch?.sourceType ?? (input.attribution.sourceType === 'OTHER' ? 'OTHER' : 'ORGANIC'),
+              // Raw request fields never recover link/optimizer ownership;
+              // only a valid replayed click (numeric ad id or fbclid) marks
+              // the source as META_AD when no signed touch exists.
+              sourceType: touch?.sourceType ?? (input.attribution.sourceType === 'OTHER' ? 'OTHER' : replayedAdClick ? 'META_AD' : 'ORGANIC'),
               adid,
               adidSource,
               adidMissingReason,
+              placement,
               aidSnapshot: touch?.aid ?? null,
               optimizerId: touch?.ownerUserId ?? null,
               ownerNameSnapshot: touch?.ownerName ?? null,
@@ -870,16 +895,16 @@ export class OrdersService {
               campaignId: touch?.campaignId ?? null,
               adsetId: touch?.adsetId ?? null,
               adId: touch?.adId ?? null,
-              fbclid: touch?.fbclid ?? null,
+              fbclid: touch?.fbclid ?? input.attribution.fbclid ?? null,
               ...(firstTouch ? { firstTouch: touchSnapshot(firstTouch) } : {}),
               ...(lastPaidTouch ? { lastPaidTouch: touchSnapshot(lastPaidTouch) } : {}),
               attributionModel,
               attributionCapturedAt: touch ? new Date(touch.touchedAt) : null,
               attributionTouchId,
               landingPageId: touch?.landingPageId ?? null,
-              utmSource: touch?.utmSource ?? null,
-              utmMedium: touch?.utmMedium ?? null,
-              utmCampaign: touch?.utmCampaign ?? null,
+              utmSource: touch?.utmSource ?? input.attribution.utmSource ?? null,
+              utmMedium: touch?.utmMedium ?? input.attribution.utmMedium ?? null,
+              utmCampaign: touch?.utmCampaign ?? input.attribution.utmCampaign ?? null,
               utmContent: touch?.utmContent ?? null,
               utmTerm: touch?.utmTerm ?? null,
             },
@@ -1212,7 +1237,8 @@ export class OrdersService {
     }
 
     // No request metadata: an operator conversion must never reach Meta as a
-    // shopper Purchase, and has no attribution of its own.
+    // shopper Purchase. The attribution the shopper's browser froze on the
+    // draft is replayed, so the order keeps its ad number and placement.
     const raw = {
       customer: {
         name: customer.name,
@@ -1225,7 +1251,7 @@ export class OrdersService {
         landmark: customer.landmark || null,
       },
       items: items.map((item) => ({ skuId: item.skuId, quantity: item.quantity })),
-      attribution: { sourceType: 'OTHER' as const },
+      attribution: draftAttributionToCheckout(draft.attribution),
       customerNote: options.customerNote !== undefined ? options.customerNote : snapshot.customerNote || null,
       preferredDeliveryDate: options.preferredDeliveryDate !== undefined ? options.preferredDeliveryDate : snapshot.preferredDeliveryDate ?? null,
       // Only a code the shopper actually applied; raw typing is not a discount.
@@ -2770,6 +2796,7 @@ export class OrdersService {
             select: {
               adid: true, adId: true, aidSnapshot: true, campaignId: true, adsetId: true,
               fbclid: true, sourceType: true, touchedAt: true,
+              placement: true, utmSource: true,
               firstTouch: true, lastPaidTouch: true,
               attributionModel: true, attributionCapturedAt: true, attributionTouchId: true,
             },
@@ -2825,6 +2852,10 @@ export class OrdersService {
         ...rest,
         adid: attribution?.adId ?? attribution?.adid ?? null,
         adId: attribution?.adId ?? null,
+        // Stored at attribution time; older rows fall back to the utm source.
+        placement:
+          attribution?.placement ??
+          placementFromSignals(attribution?.utmSource, null),
         campaignId: attribution?.campaignId ?? null,
         attributionDetail: attribution,
         // The table shows a photo per line; the nested product rows never leave

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { currentMarketingCredential, readAttribution } from "./tracking";
+import { currentMarketingCredential, readAttribution, readMarketingSnapshot, recordMarketingTouch } from "./tracking";
 
 const KEY = "sh:marketing-touch";
 
@@ -174,5 +174,32 @@ describe("currentMarketingCredential", () => {
       window.localStorage.setItem(KEY, value);
       expect(currentMarketingCredential()).toBeNull();
     }
+  });
+});
+
+describe("marketing snapshot for checkout drafts", () => {
+  beforeEach(() => { window.localStorage.clear(); window.history.replaceState({}, "", "/"); });
+
+  it("freezes the landing click even when the touch call later fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    await recordMarketingTouch({
+      path: "/products/chair",
+      search: "?cl=Hs0R9-V8JFCTdVTy&aid=OP-2D88029D53F6&adid=120251045353870075&fbclid=IwARtestClick&utm_source=fb&utm_medium=paid&utm_campaign=120251044172200075",
+    });
+    expect(readMarketingSnapshot()).toEqual({
+      adId: "120251045353870075",
+      fbclid: "IwARtestClick",
+      linkCode: "Hs0R9-V8JFCTdVTy",
+      utmSource: "fb",
+      utmMedium: "paid",
+      utmCampaign: "120251044172200075",
+      platform: "FACEBOOK",
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it("records nothing for an organic visit without marketing params", async () => {
+    await recordMarketingTouch({ path: "/checkout", search: "" });
+    expect(readMarketingSnapshot()).toBeNull();
   });
 });

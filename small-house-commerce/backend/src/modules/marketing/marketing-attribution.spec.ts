@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normaliseAid } from './marketing-attribution.js';
+import { normaliseAid, placementFromSignals } from './marketing-attribution.js';
 
 describe('normaliseAid', () => {
   it('trims and upper-cases a well-formed AID', () => {
@@ -27,5 +27,25 @@ describe('normaliseAid', () => {
 
   it('accepts a value at the 64 character limit', () => {
     expect(normaliseAid('a'.repeat(64))).toBe('A'.repeat(64));
+  });
+});
+
+describe('placementFromSignals', () => {
+  it('maps Meta utm sources to their surface', () => {
+    expect(placementFromSignals('fb', null)).toBe('FACEBOOK');
+    expect(placementFromSignals('ig', 'https://l.facebook.com/')).toBe('INSTAGRAM');
+    expect(placementFromSignals('messenger', null)).toBe('MESSENGER');
+    expect(placementFromSignals('an', null)).toBe('AUDIENCE_NETWORK');
+  });
+
+  it('falls back to the referrer when the advertiser left utm_source blank', () => {
+    expect(placementFromSignals(null, 'https://m.facebook.com/')).toBe('FACEBOOK');
+    expect(placementFromSignals('', 'https://instagram.com/')).toBe('INSTAGRAM');
+  });
+
+  it('never guesses: unknown utm sources and non-Meta referrers stay null', () => {
+    expect(placementFromSignals('google', 'https://luwag.shop/')).toBeNull();
+    expect(placementFromSignals(null, 'https://www.google.com/')).toBeNull();
+    expect(placementFromSignals(null, null)).toBeNull();
   });
 });

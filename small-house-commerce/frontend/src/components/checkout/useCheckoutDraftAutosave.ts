@@ -8,6 +8,7 @@ import {
   type CheckoutAutosaveSnapshot,
   type CheckoutAutosaveStatus,
 } from "@/lib/checkoutAutosave";
+import { readMarketingSnapshot } from "@/lib/tracking";
 
 const DEBOUNCE_MS = 600;
 const BACKOFF_MS = [2_000, 5_000, 15_000];
@@ -31,6 +32,9 @@ export function useCheckoutDraftAutosave({
   const stoppedRef = useRef(false);
   const backoffRef = useRef(0);
   const bodyRef = useRef("");
+  // The landing ad click rides along with every save: the draft keeps the
+  // same advertising number and placement a formal order would record.
+  const attributionRef = useRef(readMarketingSnapshot());
   const snapshotRef = useRef(snapshot);
   const timerRef = useRef<number | null>(null);
   const retryRef = useRef<number | null>(null);
@@ -151,7 +155,11 @@ export function useCheckoutDraftAutosave({
     lastQueuedRef.current = serialized;
     revisionRef.current = Math.max(revisionRef.current, readAutosaveRevision(attempt)) + 1;
     writeAutosave(attempt, revisionRef.current, snapshotRef.current);
-    bodyRef.current = JSON.stringify({ revision: revisionRef.current, ...JSON.parse(serialized) });
+    bodyRef.current = JSON.stringify({
+      revision: revisionRef.current,
+      ...JSON.parse(serialized),
+      ...(attributionRef.current ? { attribution: attributionRef.current } : {}),
+    });
     if (stoppedRef.current) return;
     if (timerRef.current) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {

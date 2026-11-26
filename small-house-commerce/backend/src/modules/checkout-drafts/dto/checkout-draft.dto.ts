@@ -13,6 +13,26 @@ export const checkoutDraftCustomerSchema = z
   })
   .strict();
 
+/**
+ * Marketing signals the shopper's browser froze when they opened checkout on
+ * (or navigated from) the ad landing page. Stored on the draft so an operator
+ * conversion can replay the attribution onto the order.
+ */
+export const checkoutDraftAttributionSchema = z
+  .object({
+    adId: z.string().max(64).nullable().optional(),
+    fbclid: z.string().max(512).nullable().optional(),
+    linkCode: z.string().max(64).nullable().optional(),
+    utmSource: z.string().max(120).nullable().optional(),
+    utmMedium: z.string().max(120).nullable().optional(),
+    utmCampaign: z.string().max(120).nullable().optional(),
+    platform: z
+      .enum(['FACEBOOK', 'INSTAGRAM', 'MESSENGER', 'AUDIENCE_NETWORK'])
+      .nullable()
+      .optional(),
+  })
+  .strict();
+
 export const checkoutDraftSaveSchema = z
   .object({
     revision: z.number().int().min(1).max(1_000_000),
@@ -33,6 +53,7 @@ export const checkoutDraftSaveSchema = z
     promoCodeInput: z.string().max(32),
     promoCodeApplied: z.string().max(32).nullable(),
     customerNote: z.string().max(200),
+    attribution: checkoutDraftAttributionSchema.nullable().optional(),
   })
   .strict();
 

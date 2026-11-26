@@ -58,3 +58,33 @@ export function adIdProvenance(
     adIdMissingReason: raw ? 'INVALID_META_AD_ID' : paid ? 'MISSING_META_AD_ID' : 'ORGANIC_TOUCH',
   };
 }
+
+/** The Meta surface an ad click happened on. */
+export type AdPlacement =
+  | 'FACEBOOK'
+  | 'INSTAGRAM'
+  | 'MESSENGER'
+  | 'AUDIENCE_NETWORK';
+
+/**
+ * Meta ads land with `utm_source` naming the surface (`fb`, `ig`) — the
+ * advertiser's URL template. When that is blank the referrer still tells the
+ * app the click came from. Unknown utm sources never fall through to the
+ * referrer: a Google click must not be recorded as a Meta placement.
+ */
+export function placementFromSignals(
+  utmSource?: string | null,
+  referrer?: string | null,
+): AdPlacement | null {
+  const source = (utmSource ?? '').trim().toLowerCase();
+  if (source === 'fb' || source === 'facebook' || source === 'facebook.com') return 'FACEBOOK';
+  if (source === 'ig' || source === 'instagram' || source === 'instagram.com') return 'INSTAGRAM';
+  if (source === 'messenger' || source === 'msgr') return 'MESSENGER';
+  if (source === 'an' || source === 'audience_network') return 'AUDIENCE_NETWORK';
+  if (source !== '') return null;
+  const ref = (referrer ?? '').toLowerCase();
+  if (ref.includes('instagram.com')) return 'INSTAGRAM';
+  if (ref.includes('messenger.com') || ref.includes('m.me')) return 'MESSENGER';
+  if (ref.includes('facebook.com')) return 'FACEBOOK';
+  return null;
+}

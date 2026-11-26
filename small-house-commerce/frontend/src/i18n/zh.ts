@@ -964,6 +964,7 @@ export const zh = {
   orders_payment_last_query: "最近查询",
   orders_payment_awaiting_30m: "等待付款已超过 30 分钟",
   orders_col_adid: "广告编号",
+  orders_col_placement: "版位",
   orders_col_optimizer: "优化师",
   orders_col_campaign: "广告系列",
   orders_attribution: "归因",
@@ -3843,6 +3844,8 @@ export const zh = {
   checkout_drafts_col_status: "状态",
   checkout_drafts_col_updated: "最近保存",
   checkout_drafts_col_order: "正式订单",
+  checkout_drafts_col_adid: "广告编号",
+  checkout_drafts_col_placement: "版位",
   checkout_drafts_followup_title: "客服跟进",
   checkout_drafts_followup_status: "跟进结果",
   checkout_drafts_followup_assignee: "负责人",
@@ -3976,6 +3979,11 @@ export const zh = {
   marketing_post_clear_product: "清除商品筛选",
   marketing_post_create_uncertain: "请求结果未确认。请先关闭并刷新列表核对，不要立即重复创建。",
   common_done: "完成",
+  placement_facebook: "Facebook",
+  placement_instagram: "Instagram",
+  placement_messenger: "Messenger",
+  placement_audience_network: "Audience Network",
+
 } as const;
 
 export type ZhKey = keyof typeof zh;

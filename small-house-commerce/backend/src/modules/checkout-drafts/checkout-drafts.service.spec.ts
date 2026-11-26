@@ -45,6 +45,33 @@ function harness(row: Record<string, unknown> | null = null) {
 }
 
 describe('CheckoutDraftsService.save', () => {
+  it('persists the marketing attribution snapshot sent by the browser', async () => {
+    const { service, prisma } = harness();
+    await service.save(TOKEN, {
+      ...EMPTY_INPUT,
+      revision: 2,
+      attribution: { adId: '120251045353870075', fbclid: 'IwARtestClick', platform: 'FACEBOOK', utmSource: 'fb' },
+    }, NOW);
+    const data = prisma.checkoutDraft.create.mock.calls[0][0].data as Record<string, unknown>;
+    expect(data.attribution).toEqual({
+      adId: '120251045353870075',
+      fbclid: 'IwARtestClick',
+      platform: 'FACEBOOK',
+      utmSource: 'fb',
+    });
+  });
+
+  it('keeps a stored attribution when a later save does not carry one', async () => {
+    const existingRow = {
+      id: 'draft-1', status: 'OPEN', hasUserInput: true, clientRevision: 1,
+      snapshot: {}, productSnapshot: [], attribution: { adId: '120251045353870075' },
+      createdAt: NOW, updatedAt: NOW, expiresAt: new Date(NOW.getTime() + 864e5), tokenIssuedAt: NOW,
+    };
+    const { service, prisma } = harness(existingRow);
+    await service.save(TOKEN, { ...EMPTY_INPUT, revision: 2 }, NOW);
+    const data = prisma.checkoutDraft.updateMany.mock.calls[0][0].data as Record<string, unknown>;
+    expect('attribution' in data).toBe(false);
+  });
   it('creates an empty draft on first visit', async () => {
     const { service, prisma } = harness();
     const result = await service.save(TOKEN, EMPTY_INPUT, NOW);

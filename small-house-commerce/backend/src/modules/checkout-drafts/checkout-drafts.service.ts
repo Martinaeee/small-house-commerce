@@ -58,6 +58,10 @@ export interface AdminCheckoutDraftSummary {
   hasUserInput: boolean;
   contactName: string | null;
   contactPhone: string | null;
+  /** Advertising number frozen with the draft; null for organic visits. */
+  adid: string | null;
+  /** Meta surface (FACEBOOK/INSTAGRAM/…) recorded with the draft. */
+  platform: string | null;
   itemCount: number;
   firstItemName: string | null;
   firstItemThumbnail: string | null;
@@ -96,6 +100,7 @@ interface AdminDraftRow {
   hasUserInput: boolean;
   contactName: string | null;
   contactPhone: string | null;
+  attribution?: unknown;
   productSnapshot: unknown;
   orderId: string | null;
   order: { id: string; orderNumber: string; createdAt?: Date } | null;
@@ -114,12 +119,17 @@ function toSummary(row: AdminDraftRow): AdminCheckoutDraftSummary {
   const products = Array.isArray(row.productSnapshot)
     ? (row.productSnapshot as CheckoutDraftProductLine[])
     : [];
+  const attribution = (row.attribution && typeof row.attribution === 'object'
+    ? row.attribution
+    : null) as Record<string, unknown> | null;
   return {
     id: row.id,
     status: row.status,
     hasUserInput: row.hasUserInput,
     contactName: row.contactName,
     contactPhone: row.contactPhone,
+    adid: typeof attribution?.adId === 'string' ? attribution.adId : null,
+    platform: typeof attribution?.platform === 'string' ? attribution.platform : null,
     itemCount: products.length,
     firstItemName: products[0]?.productName ?? null,
     firstItemThumbnail: products[0]?.thumbnailUrl ?? null,
@@ -135,6 +145,18 @@ function toSummary(row: AdminDraftRow): AdminCheckoutDraftSummary {
     updatedAt: row.updatedAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
   };
+}
+
+/** Trimmed copy of the browser's marketing snapshot; empty means "no ads". */
+function sanitizeDraftAttribution(
+  raw: CheckoutDraftSaveInput['attribution'],
+): Record<string, unknown> | null {
+  if (!raw) return null;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === 'string' && value.trim() !== '') out[key] = value.trim();
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 @Injectable()
@@ -174,6 +196,7 @@ export class CheckoutDraftsService {
 
     const snapshot = buildCheckoutDraftSnapshot(input);
     const contact = contactOf(snapshot);
+    const attribution = sanitizeDraftAttribution(input.attribution);
     const hasUserInput = Boolean(existing?.hasUserInput ||
       Object.values(snapshot.customer).some((value) => value.trim() !== '') ||
       snapshot.customerNote.trim() || snapshot.promoCodeInput.trim() || snapshot.promoCodeApplied ||
@@ -205,6 +228,7 @@ export class CheckoutDraftsService {
             snapshot: snapshot as unknown as Prisma.InputJsonValue,
             productSnapshot: (await this.productSnapshot(input.items)) as unknown as Prisma.InputJsonValue,
             expiresAt: hasUserInput ? tokenExpiresAt : emptyExpiresAt,
+            ...(attribution ? { attribution: attribution as Prisma.InputJsonValue } : {}),
           },
         });
         return { status: 'OPEN', revision: created.clientRevision, converted: false };
@@ -245,6 +269,7 @@ export class CheckoutDraftsService {
         snapshot: snapshot as unknown as Prisma.InputJsonValue,
         productSnapshot: productSnapshot as unknown as Prisma.InputJsonValue,
         expiresAt: hasUserInput ? tokenExpiresAt : existing.expiresAt,
+        ...(attribution ? { attribution: attribution as Prisma.InputJsonValue } : {}),
       },
     });
     if (updated.count === 0) {
@@ -314,6 +339,7 @@ export class CheckoutDraftsService {
           hasUserInput: true,
           contactName: true,
           contactPhone: true,
+          attribution: true,
           productSnapshot: true,
           orderId: true,
           followUpStatus: true,

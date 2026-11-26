@@ -1,4 +1,5 @@
 import type { Prisma } from '../../generated/prisma/client.js';
+import { placementFromSignals, type AdPlacement } from '../marketing/marketing-attribution.js';
 import {
   CHECKOUT_DRAFT_MAX_AGE_MS,
   tryHashCheckoutDraftToken,
@@ -64,4 +65,46 @@ export async function persistConvertedDraft(
     ],
     skipDuplicates: true,
   });
+}
+
+const PLATFORMS = new Set(['FACEBOOK', 'INSTAGRAM', 'MESSENGER', 'AUDIENCE_NETWORK']);
+const META_AD_ID = /^\d{6,20}$/;
+
+export interface DraftCheckoutAttribution {
+  sourceType: 'META_AD' | 'OTHER';
+  adId?: string | null;
+  fbclid?: string | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  placement?: AdPlacement | null;
+}
+
+function text(value: unknown, max: number): string | null {
+  return typeof value === 'string' && value.trim() !== ''
+    ? value.trim().slice(0, max)
+    : null;
+}
+
+/**
+ * The draft froze the shopper's marketing signals while they were on the ad
+ * landing page. An operator conversion replays them, so the resulting order
+ * keeps its advertising number and placement instead of reading as organic.
+ * Malformed values are dropped rather than stored.
+ */
+export function draftAttributionToCheckout(raw: unknown): DraftCheckoutAttribution {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const adIdRaw = text(value.adId, 64);
+  const adId = adIdRaw && META_AD_ID.test(adIdRaw) ? adIdRaw : null;
+  const fbclid = text(value.fbclid, 512);
+  const utmSource = text(value.utmSource, 120);
+  const utmMedium = text(value.utmMedium, 120);
+  const utmCampaign = text(value.utmCampaign, 120);
+  const platformRaw = typeof value.platform === 'string' ? value.platform : null;
+  const platform = platformRaw && PLATFORMS.has(platformRaw)
+    ? (platformRaw as AdPlacement)
+    : null;
+  const placement = platform ?? placementFromSignals(utmSource, null);
+  if (!adId && !fbclid) return { sourceType: 'OTHER' };
+  return { sourceType: 'META_AD', adId, fbclid, utmSource, utmMedium, utmCampaign, placement };
 }

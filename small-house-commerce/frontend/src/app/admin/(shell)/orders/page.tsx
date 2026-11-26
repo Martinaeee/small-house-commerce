@@ -19,6 +19,7 @@ import { ProductThumbnail } from "@/components/admin/ProductPicker";
 import { TableSkeleton } from "@/components/admin/Skeleton";
 import { useAdminAuth } from "@/components/admin/AdminAuthProvider";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
+import { placementLabel } from "@/lib/placement-label";
 import { Button } from "@/components/ui/Button";
 import { VerificationDrawer, AssignTasksDialog } from "@/components/admin/orders/VerificationPanel";
 import {
@@ -757,6 +758,7 @@ function OrdersPageContent() {
       t("orders_col_optimizer"),
       t("orders_filter_aid"),
       t("orders_col_adid"),
+      t("orders_col_placement"),
       t("orders_filter_campaign_id"),
       t("orders_col_product"),
       t("orders_col_sku"),
@@ -777,6 +779,7 @@ function OrdersPageContent() {
         row.optimizerNameSnapshot ?? "",
         row.optimizerAidSnapshot ?? "",
         row.adid ?? "",
+        placementLabel(t, row.placement) ?? "",
         row.campaignId ?? "",
         row.items.map((item) => item.productNameSnapshot).join(" | "),
         row.items.map((item) => item.skuCodeSnapshot).join(" | "),

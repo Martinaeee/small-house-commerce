@@ -8,6 +8,7 @@ import { Pagination } from "@/components/admin/Pagination";
 import { TableSkeleton } from "@/components/admin/Skeleton";
 import { useAdminAuth } from "@/components/admin/AdminAuthProvider";
 import { useAdminI18n } from "@/lib/admin-i18n";
+import { placementLabel } from "@/lib/placement-label";
 import { adminApi, type AdminCheckoutDraftSummary, type CheckoutDraftFollowUpStatus } from "@/lib/admin-api";
 import { FOLLOW_UP_NOTE_TEMPLATES, followUpNoteFromTemplate } from "@/lib/checkout-draft-follow-up";
 
@@ -168,6 +169,8 @@ export default function CheckoutDraftsPage() {
             <tr className="border-b border-border text-left text-xs text-ink-muted">
               <th className="py-2 pr-3">{t("checkout_drafts_col_contact")}</th>
               <th className="py-2 pr-3">{t("checkout_drafts_col_items")}</th>
+              <th className="py-2 pr-3">{t("checkout_drafts_col_adid")}</th>
+              <th className="py-2 pr-3">{t("checkout_drafts_col_placement")}</th>
               <th className="py-2 pr-3">{t("checkout_drafts_col_status")}</th>
               <th className="py-2 pr-3">{t("checkout_drafts_followup_status")}</th>
               <th className="py-2 pr-3">{t("checkout_drafts_followup_assignee")}</th>
@@ -198,6 +201,12 @@ export default function CheckoutDraftsPage() {
                       String(row.itemCount),
                     )}
                   </div>
+                </td>
+                <td className="py-2 pr-3 font-mono text-xs text-ink-secondary">
+                  {row.adid ?? <span className="text-ink-muted">—</span>}
+                </td>
+                <td className="py-2 pr-3 text-xs">
+                  {placementLabel(t, row.platform) ?? <span className="text-ink-muted">—</span>}
                 </td>
                 <td className="py-2 pr-3">
                   {row.status === "CONVERTED"

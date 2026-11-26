@@ -87,6 +87,10 @@ export interface AdminCheckoutDraftSummary {
   hasUserInput: boolean;
   contactName: string | null;
   contactPhone: string | null;
+  /** Advertising number frozen with the draft; null for organic visits. */
+  adid: string | null;
+  /** Meta surface (FACEBOOK/INSTAGRAM/…) recorded with the draft. */
+  platform: string | null;
   itemCount: number;
   firstItemName: string | null;
   firstItemThumbnail: string | null;
@@ -379,6 +383,8 @@ export interface AdminOrderAttributionSummary {
   sourceType: SourceType;
   /** Stable advertising number; null on organic/direct orders. */
   adid: string | null;
+  /** Meta surface the click came from (FACEBOOK/INSTAGRAM/…), when known. */
+  placement: string | null;
   /** The real Meta ad ID, when a registered link or paid URL carried one. */
   adId: string | null;
   aidSnapshot: string | null;
@@ -399,6 +405,8 @@ export interface AdminOrderListRow extends AdminOrderRow {
   adid: string | null;
   /** The real Meta ad ID, without the stable-number fallback. */
   adId: string | null;
+  /** Meta surface (FACEBOOK/INSTAGRAM/…), null for organic/direct. */
+  placement: string | null;
   campaignId: string | null;
   attributionDetail: AdminOrderAttributionSummary | null;
   items: {

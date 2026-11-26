@@ -63,6 +63,7 @@ function row(overrides: Partial<AdminOrderListRow> = {}): AdminOrderListRow {
     handoverCompletedAt: null,
     customer: { id: "cust-1", name: "Jane", normalizedPhone: "639171234567" } as never,
     adid: null,
+    placement: null,
     adId: null,
     campaignId: null,
     attributionDetail: null,
