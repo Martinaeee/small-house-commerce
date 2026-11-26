@@ -3,6 +3,7 @@ import {
   CheckoutDraftConflictError,
   CheckoutDraftGoneError,
   CheckoutDraftsService,
+  deviceTypeFromUserAgent,
 } from './checkout-drafts.service.js';
 import { buildCheckoutDraftSnapshot } from './checkout-draft-snapshot.js';
 import type { CheckoutDraftSaveInput } from './dto/checkout-draft.dto.js';
@@ -209,4 +210,24 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe('deviceTypeFromUserAgent', () => {
+  it('classifies phones, tablets and desktops', () => {
+    expect(deviceTypeFromUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7) Mobile/15E148')).toBe('MOBILE');
+    expect(deviceTypeFromUserAgent('Mozilla/5.0 (Linux; Android 15; SM-A146P)')).toBe('MOBILE');
+    expect(deviceTypeFromUserAgent('Mozilla/5.0 (iPad; CPU OS 17_0) Mobile/15E148')).toBe('TABLET');
+    expect(deviceTypeFromUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('DESKTOP');
+    expect(deviceTypeFromUserAgent(null)).toBeNull();
+    expect(deviceTypeFromUserAgent('')).toBeNull();
+  });
+});
+
+describe('CheckoutDraftsService.save device capture', () => {
+  it('stores the device class with the draft', async () => {
+    const { service, prisma } = harness();
+    await service.save(TOKEN, { ...EMPTY_INPUT, revision: 2 }, NOW, '192.0.2.1', 'MOBILE');
+    const data = prisma.checkoutDraft.create.mock.calls[0][0].data as Record<string, unknown>;
+    expect(data.deviceType).toBe('MOBILE');
+  });
 });

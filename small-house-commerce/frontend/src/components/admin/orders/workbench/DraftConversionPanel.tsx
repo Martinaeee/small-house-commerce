@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/admin/Dialog";
 import { Button } from "@/components/ui/Button";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
+import { RegionPicker } from "@/components/checkout/RegionPicker";
 import {
   adminApi,
   type AdminCheckoutDraftDetail,
@@ -15,9 +16,6 @@ type Customer = AdminCheckoutDraftDetail["snapshot"]["customer"];
 const FIELDS: { key: keyof Customer; label: TKey; required?: boolean }[] = [
   { key: "name", label: "checkout_drafts_field_name", required: true },
   { key: "phone", label: "checkout_drafts_field_phone", required: true },
-  { key: "province", label: "orders_create_province", required: true },
-  { key: "city", label: "orders_create_city", required: true },
-  { key: "barangay", label: "orders_create_barangay" },
   { key: "postalCode", label: "orders_draft_postal_code" },
   { key: "streetAddress", label: "orders_create_street", required: true },
   { key: "landmark", label: "orders_draft_landmark" },
@@ -84,6 +82,18 @@ export function DraftConversionPanel({
       (risk.requiresReview && !reviewed)
     )
       return;
+    // The region picker is not a native required input; hold the submit here
+    // so an empty province/city can never reach the server.
+    if (
+      !customer.name.trim() ||
+      !customer.phone.trim() ||
+      !customer.province.trim() ||
+      !customer.city.trim() ||
+      !customer.streetAddress.trim()
+    ) {
+      setError(t("orders_draft_convert_missing"));
+      return;
+    }
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -222,6 +232,32 @@ export function DraftConversionPanel({
                 />
               </label>
             ))}
+          </div>
+          <div className="block text-xs text-ink-secondary">
+            <p>
+              {t("orders_draft_region_label")} *
+              <span className="ml-2 font-medium text-ink">
+                {[customer.province, customer.city, customer.barangay]
+                  .filter(Boolean)
+                  .join(" / ") || "—"}
+              </span>
+            </p>
+            {/* Same tabbed PSGC picker as the checkout address dialog. */}
+            <div className="mt-1 overflow-hidden rounded-lg border border-border bg-card">
+              <RegionPicker
+                values={customer}
+                onProvince={(value) =>
+                  setCustomer((c) => ({ ...c, province: value, city: "", barangay: "" }))
+                }
+                onCity={(value) =>
+                  setCustomer((c) => ({ ...c, city: value, barangay: "" }))
+                }
+                onBarangay={(value) =>
+                  setCustomer((c) => ({ ...c, barangay: value }))
+                }
+                onDone={() => undefined}
+              />
+            </div>
           </div>
           <label className="block text-xs text-ink-secondary">
             {t("checkout_drafts_field_date")}

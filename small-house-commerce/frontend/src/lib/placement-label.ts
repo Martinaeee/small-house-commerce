@@ -22,3 +22,20 @@ export function placementLabel(
       return null;
   }
 }
+
+/** Human label for the coarse device class captured with a draft/order. */
+export function deviceLabel(
+  t: (key: TKey) => string,
+  device: string | null | undefined,
+): string | null {
+  switch (device) {
+    case "MOBILE":
+      return t("device_mobile");
+    case "TABLET":
+      return t("device_tablet");
+    case "DESKTOP":
+      return t("device_desktop");
+    default:
+      return null;
+  }
+}

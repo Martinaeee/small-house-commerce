@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
 import { SlidingWindowRateLimiter, normalizeClientIp } from '../../common/rate-limit.window.js';
+import { normalizePhilippinePhone } from '../../common/phone.util.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import {
@@ -62,6 +63,10 @@ export interface AdminCheckoutDraftSummary {
   adid: string | null;
   /** Meta surface (FACEBOOK/INSTAGRAM/…) recorded with the draft. */
   platform: string | null;
+  /** Coarse device class at save time (MOBILE/TABLET/DESKTOP). */
+  deviceType: string | null;
+  /** Orders this phone number already placed; 0 = a new customer. */
+  customerOrders: number;
   itemCount: number;
   firstItemName: string | null;
   firstItemThumbnail: string | null;
@@ -101,6 +106,7 @@ interface AdminDraftRow {
   contactName: string | null;
   contactPhone: string | null;
   attribution?: unknown;
+  deviceType?: string | null;
   productSnapshot: unknown;
   orderId: string | null;
   order: { id: string; orderNumber: string; createdAt?: Date } | null;
@@ -115,7 +121,10 @@ interface AdminDraftRow {
   updatedAt: Date;
 }
 
-function toSummary(row: AdminDraftRow): AdminCheckoutDraftSummary {
+function toSummary(
+  row: AdminDraftRow,
+  orderCounts?: ReadonlyMap<string, number>,
+): AdminCheckoutDraftSummary {
   const products = Array.isArray(row.productSnapshot)
     ? (row.productSnapshot as CheckoutDraftProductLine[])
     : [];
@@ -130,6 +139,10 @@ function toSummary(row: AdminDraftRow): AdminCheckoutDraftSummary {
     contactPhone: row.contactPhone,
     adid: typeof attribution?.adId === 'string' ? attribution.adId : null,
     platform: typeof attribution?.platform === 'string' ? attribution.platform : null,
+    deviceType: row.deviceType ?? null,
+    customerOrders: row.contactPhone
+      ? (orderCounts?.get(normalizePhilippinePhone(row.contactPhone) ?? '') ?? 0)
+      : 0,
     itemCount: products.length,
     firstItemName: products[0]?.productName ?? null,
     firstItemThumbnail: products[0]?.thumbnailUrl ?? null,
@@ -145,6 +158,15 @@ function toSummary(row: AdminDraftRow): AdminCheckoutDraftSummary {
     updatedAt: row.updatedAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
   };
+}
+
+/** Coarse device class from the User-Agent; null when it cannot be told. */
+export function deviceTypeFromUserAgent(ua?: string | null): 'MOBILE' | 'TABLET' | 'DESKTOP' | null {
+  const value = (ua ?? '').toLowerCase();
+  if (value.trim() === '') return null;
+  if (/ipad|tablet/.test(value)) return 'TABLET';
+  if (/mobi|android|iphone/.test(value)) return 'MOBILE';
+  return 'DESKTOP';
 }
 
 /** Trimmed copy of the browser's marketing snapshot; empty means "no ads". */
@@ -170,6 +192,7 @@ export class CheckoutDraftsService {
     input: CheckoutDraftSaveInput,
     now: Date = new Date(),
     clientIp?: string,
+    deviceType?: 'MOBILE' | 'TABLET' | 'DESKTOP' | null,
   ): Promise<{ status: 'OPEN' | 'CONVERTED' | 'EXPIRED'; revision: number; converted: boolean }> {
     const token = this.parseToken(rawToken, now);
     const existing = await this.prisma.checkoutDraft.findUnique({
@@ -228,13 +251,14 @@ export class CheckoutDraftsService {
             snapshot: snapshot as unknown as Prisma.InputJsonValue,
             productSnapshot: (await this.productSnapshot(input.items)) as unknown as Prisma.InputJsonValue,
             expiresAt: hasUserInput ? tokenExpiresAt : emptyExpiresAt,
+            deviceType: deviceType ?? null,
             ...(attribution ? { attribution: attribution as Prisma.InputJsonValue } : {}),
           },
         });
         return { status: 'OPEN', revision: created.clientRevision, converted: false };
       } catch (error) {
         if (!this.isUniqueViolation(error)) throw error;
-        return this.save(rawToken, input, now, clientIp);
+        return this.save(rawToken, input, now, clientIp, deviceType);
       }
     }
 
@@ -269,6 +293,7 @@ export class CheckoutDraftsService {
         snapshot: snapshot as unknown as Prisma.InputJsonValue,
         productSnapshot: productSnapshot as unknown as Prisma.InputJsonValue,
         expiresAt: hasUserInput ? tokenExpiresAt : existing.expiresAt,
+        ...(deviceType ? { deviceType } : {}),
         ...(attribution ? { attribution: attribution as Prisma.InputJsonValue } : {}),
       },
     });
@@ -340,6 +365,7 @@ export class CheckoutDraftsService {
           contactName: true,
           contactPhone: true,
           attribution: true,
+          deviceType: true,
           productSnapshot: true,
           orderId: true,
           followUpStatus: true,
@@ -355,8 +381,25 @@ export class CheckoutDraftsService {
       }),
       this.prisma.checkoutDraft.count({ where }),
     ]);
+    // How many orders each phone already placed — the 新客/复购 column.
+    const normalizedPhones = [
+      ...new Set(
+        rows
+          .map((row) => (row.contactPhone ? normalizePhilippinePhone(row.contactPhone) : null))
+          .filter((value): value is string => Boolean(value)),
+      ),
+    ];
+    const customerCounts = normalizedPhones.length
+      ? await this.prisma.customer.findMany({
+          where: { normalizedPhone: { in: normalizedPhones } },
+          select: { normalizedPhone: true, _count: { select: { orders: true } } },
+        })
+      : [];
+    const orderCounts = new Map(
+      customerCounts.map((customer) => [customer.normalizedPhone, customer._count.orders]),
+    );
     return {
-      items: rows.map((row) => toSummary(row as AdminDraftRow)),
+      items: rows.map((row) => toSummary(row as AdminDraftRow, orderCounts)),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -378,8 +421,20 @@ export class CheckoutDraftsService {
     if (!row || row.status === 'EXPIRED' || (row.status === 'OPEN' && now >= row.expiresAt)) {
       throw new NotFoundException({ statusCode: 404, message: 'Checkout draft not found.' });
     }
+    const normalizedPhone = row.contactPhone
+      ? normalizePhilippinePhone(row.contactPhone)
+      : null;
+    const customer = normalizedPhone
+      ? await this.prisma.customer.findUnique({
+          where: { normalizedPhone },
+          select: { _count: { select: { orders: true } } },
+        })
+      : null;
+    const orderCounts = new Map<string, number>(
+      normalizedPhone ? [[normalizedPhone, customer?._count.orders ?? 0]] : [],
+    );
     return {
-      ...toSummary(row as unknown as AdminDraftRow),
+      ...toSummary(row as unknown as AdminDraftRow, orderCounts),
       clientRevision: row.clientRevision,
       snapshot: row.snapshot as unknown as CheckoutDraftSnapshot,
       productSnapshot: Array.isArray(row.productSnapshot)

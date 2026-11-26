@@ -14,7 +14,7 @@ import {
 import type { Request, Response } from 'express';
 import { Throttle, ThrottleGuard } from '../../../common/throttle.guard.js';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe.js';
-import { CheckoutDraftCapacityError, CheckoutDraftsService } from '../checkout-drafts.service.js';
+import { CheckoutDraftCapacityError, CheckoutDraftsService, deviceTypeFromUserAgent } from '../checkout-drafts.service.js';
 import {
   checkoutDraftSaveSchema,
   type CheckoutDraftSaveInput,
@@ -44,7 +44,14 @@ export class StorefrontCheckoutDraftsController {
     @Res({ passthrough: true }) response?: Response,
   ) {
     try {
-      return await this.drafts.save(requireToken(token), body, undefined, request?.ip);
+      const userAgent = request?.headers?.['user-agent'];
+      return await this.drafts.save(
+        requireToken(token),
+        body,
+        undefined,
+        request?.ip,
+        deviceTypeFromUserAgent(typeof userAgent === 'string' ? userAgent : null),
+      );
     } catch (error) {
       if (error instanceof CheckoutDraftCapacityError) {
         response?.setHeader('Retry-After', String(error.retryAfterSeconds));

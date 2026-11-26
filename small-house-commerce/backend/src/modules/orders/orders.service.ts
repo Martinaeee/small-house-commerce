@@ -2846,10 +2846,46 @@ export class OrdersService {
       ? await this.prisma.user.findMany({ where: { id: { in: assignedIds } }, select: { id: true, name: true } })
       : [];
     const nameById = new Map(operators.map((u) => [u.id, u.name]));
+
+    // Device class per row: the analytics session for shopper orders, the
+    // frozen draft for operator conversions (which have no session id).
+    const sessionIds = [
+      ...new Set(items.map((o) => o.trackingSessionId).filter((id): id is string => Boolean(id))),
+    ];
+    const convertedIds = items.filter((o) => o.draftConvertedManually).map((o) => o.id);
+    const [sessionRows, draftRows] = await Promise.all([
+      sessionIds.length
+        ? this.prisma.analyticsEvent.findMany({
+            where: { sessionId: { in: sessionIds } },
+            select: { sessionId: true, deviceType: true },
+            distinct: ['sessionId'],
+          })
+        : Promise.resolve([]),
+      convertedIds.length
+        ? this.prisma.checkoutDraft.findMany({
+            where: { orderId: { in: convertedIds } },
+            select: { orderId: true, deviceType: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const deviceBySession = new Map<string, string>();
+    for (const row of sessionRows) {
+      const value = row.deviceType?.toUpperCase();
+      if (value) deviceBySession.set(row.sessionId, value);
+    }
+    const deviceByOrder = new Map<string, string>();
+    for (const row of draftRows) {
+      if (row.orderId && row.deviceType) deviceByOrder.set(row.orderId, row.deviceType);
+    }
+
     const enriched = items.map((o) => {
       const { attribution, ...rest } = o;
       return {
         ...rest,
+        deviceType:
+          (o.trackingSessionId ? deviceBySession.get(o.trackingSessionId) : undefined) ??
+          deviceByOrder.get(o.id) ??
+          null,
         adid: attribution?.adId ?? attribution?.adid ?? null,
         adId: attribution?.adId ?? null,
         // Stored at attribution time; older rows fall back to the utm source.

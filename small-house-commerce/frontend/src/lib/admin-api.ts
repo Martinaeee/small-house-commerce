@@ -91,6 +91,10 @@ export interface AdminCheckoutDraftSummary {
   adid: string | null;
   /** Meta surface (FACEBOOK/INSTAGRAM/…) recorded with the draft. */
   platform: string | null;
+  /** Coarse device class at save time (MOBILE/TABLET/DESKTOP). */
+  deviceType: string | null;
+  /** Orders this phone already placed; 0 = a new customer. */
+  customerOrders: number;
   itemCount: number;
   firstItemName: string | null;
   firstItemThumbnail: string | null;
@@ -407,6 +411,8 @@ export interface AdminOrderListRow extends AdminOrderRow {
   adId: string | null;
   /** Meta surface (FACEBOOK/INSTAGRAM/…), null for organic/direct. */
   placement: string | null;
+  /** Coarse device class (MOBILE/TABLET/DESKTOP); null when unknown. */
+  deviceType: string | null;
   campaignId: string | null;
   attributionDetail: AdminOrderAttributionSummary | null;
   items: {

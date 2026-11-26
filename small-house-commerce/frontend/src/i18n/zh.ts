@@ -3984,6 +3984,16 @@ export const zh = {
   placement_messenger: "Messenger",
   placement_audience_network: "Audience Network",
 
+  orders_draft_region_label: "地区",
+  orders_draft_convert_missing: "转单前请填写姓名、电话、省份、城市和街道。",
+  orders_col_device: "设备",
+  checkout_drafts_col_device: "设备",
+  checkout_drafts_col_customer_type: "客户类型",
+  checkout_drafts_customer_new: "新客",
+  checkout_drafts_customer_returning: "复购",
+  device_mobile: "手机",
+  device_tablet: "平板",
+  device_desktop: "桌面",
 } as const;
 
 export type ZhKey = keyof typeof zh;

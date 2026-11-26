@@ -22,6 +22,8 @@ model CheckoutDraft {
   status          CheckoutDraftStatus @default(OPEN)
   /// 结账时冻结的投放归因快照（adid/fbclid/utm/版位），转单时回放给订单。
   attribution     Json?
+  /// 打开草稿的设备类别（MOBILE/TABLET/DESKTOP），保存时按 UA 归类。
+  deviceType      String?             @map("device_type") @db.VarChar(16)
   /// 顾客是否主动填写或选择过；系统默认值不计入。
   hasUserInput    Boolean             @default(false) @map("has_user_input")
   /// 客户端单调递增序号；用于幂等重试与旧请求防覆盖。
