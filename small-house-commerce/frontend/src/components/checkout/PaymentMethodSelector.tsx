@@ -11,7 +11,7 @@ export interface PaymentMethodSelectorProps {
   disabled?: boolean;
 }
 
-const LABELS: Record<PaymentMethodId, string> = {
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethodId, string> = {
   COD: "Cash on Delivery",
   CARD: "Credit or Debit Card",
   GCASH: "GCash",
@@ -59,7 +59,7 @@ export function PaymentMethodSelector({
               onChange={() => onChange(method.id)}
             />
             <span className="flex flex-col gap-0.5">
-              <span className="font-medium">{LABELS[method.id]}</span>
+              <span className="font-medium">{PAYMENT_METHOD_LABELS[method.id]}</span>
               <span className="text-xs text-ink-secondary">{HINTS[method.id]}</span>
             </span>
           </label>

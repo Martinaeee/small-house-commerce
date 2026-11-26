@@ -2,28 +2,33 @@
 
 import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
-import type { ProductImage } from "@/lib/api";
+import type { PaymentMethodId, ProductImage } from "@/lib/api";
 import { optimizedUploadImage } from "@/lib/image-url";
 import { Button } from "@/components/ui/Button";
 import { PdpMobilePrice } from "./PdpMobilePresentation";
 import { RestockNotifyAction } from "@/components/back-in-stock/RestockNotifyAction";
 import { useSiteSettings } from "@/components/site/SiteSettingsProvider";
 import { ProductOptionSelector } from "./ProductOptionSelector";
+import { PaymentMethodSelector, usePaymentMethods } from "@/components/checkout/PaymentMethodSelector";
 import { usePdpPurchase } from "./PdpPurchaseProvider";
 import styles from "./PdpMobile.module.css";
 
 type Intent = "ADD_TO_CART" | "ORDER_NOW";
 
-export function PdpMobileVariantDrawer({ intent = null, busy, image, notice, onIntent, onClose, onRestockSaved }: {
+export function PdpMobileVariantDrawer({ intent = null, busy, image, notice, payment, onPaymentChange, onIntent, onClose, onRestockSaved }: {
   intent?: Intent | null;
   busy: boolean;
   image: ProductImage | null;
   notice: string | null;
+  /** The payment chosen here rides into checkout with the order. */
+  payment: PaymentMethodId;
+  onPaymentChange(method: PaymentMethodId): void;
   onIntent(intent: Intent): void;
   onClose(): void;
   onRestockSaved(): Promise<void>;
 }) {
   const { product, primaryLine, primaryDerived, setQuantity } = usePdpPurchase();
+  const paymentMethods = usePaymentMethods();
   const { backInStockEnabled } = useSiteSettings();
   const nameWords = product.name.trim().split(/\s+/);
   const title = nameWords.slice(0, 3).join(" ") + (nameWords.length > 3 ? "…" : "");
@@ -69,6 +74,16 @@ export function PdpMobileVariantDrawer({ intent = null, busy, image, notice, onI
           <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
             <ProductOptionSelector lineId={primaryLine.clientLineId} instanceId="mobile-drawer" imageCards />
           </fieldset>
+          <div className="mt-3">
+            <p className="mb-1 text-xs font-medium text-ink-secondary">Payment method</p>
+            <fieldset disabled={busy || paymentMethods.loading || paymentMethods.error !== null} className="m-0 min-w-0 border-0 p-0">
+              <PaymentMethodSelector
+                methods={paymentMethods.methods}
+                value={payment}
+                onChange={onPaymentChange}
+              />
+            </fieldset>
+          </div>
           <div className={styles.quantity}>
             <span>Quantity</span>
             <div className={styles.stepper}>

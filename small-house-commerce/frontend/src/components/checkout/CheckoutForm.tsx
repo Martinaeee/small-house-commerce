@@ -33,7 +33,7 @@ import { CheckoutTrustStrip } from "./CheckoutTrustStrip";
 import { checkoutQueryString } from "./checkoutItems";
 import { PromoCodeField, type AppliedPromo } from "./PromoCodeField";
 import { CheckoutAddressDialog } from "./CheckoutAddressDialog";
-import { PaymentMethodSelector, usePaymentMethods } from "./PaymentMethodSelector";
+import { PAYMENT_METHOD_LABELS, PaymentMethodSelector, usePaymentMethods } from "./PaymentMethodSelector";
 import { NewsletterOfferPrompt } from "@/components/newsletter/NewsletterOfferPrompt";
 
 import {
@@ -65,6 +65,11 @@ interface CheckoutFormProps {
   qty?: string;
   itemsParam?: string;
   slug?: string;
+  /**
+   * The payment the shopper picked in the buy sheet before landing here.
+   * The page then shows only the address step; the selector is hidden.
+   */
+  preselectedPayment?: PaymentMethodId;
 }
 
 const FIELD_ELEMENT_ID: Partial<Record<CheckoutField, string>> = {
@@ -94,7 +99,7 @@ function CheckoutLoading({ label }: { label: string }) {
   );
 }
 
-export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps) {
+export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment }: CheckoutFormProps) {
   const router = useRouter();
   const { messengerUrl, supportEmail, supportHours } = useSiteSettings();
   const [errors, setErrors] = useState<Partial<Record<CheckoutField, string>>>({});
@@ -124,7 +129,9 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
   const [promoChecking, setPromoChecking] = useState(false);
   // The payment the shopper chooses. COD stays the default; the server owns
   // which methods exist at all.
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>("COD");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>(
+    preselectedPayment ?? "COD",
+  );
   const paymentMethods = usePaymentMethods();
 
   // The chosen method has to exist. When the server took it away, the page
@@ -203,6 +210,9 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
     if (!ready || !autosaveRestored || addressReady) return;
     if (addressAutoOpenedRef.current) return;
     addressAutoOpenedRef.current = true;
+    // First visit with no address: the dialog IS the checkout — completing
+    // it and pressing Submit finishes the order, no second PLACE ORDER.
+    placeAfterAddressRef.current = true;
     setAddressOpen(true);
   }, [ready, autosaveRestored, addressReady]);
   // Synchronous twin of draftTouched: the restore promise must not overwrite
@@ -727,15 +737,25 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
                 className="border-t border-border px-4 py-4 sm:px-5"
               >
                 {/* The payment choice sits above the totals: what the shopper
-                    pays by is part of what they are buying. */}
+                    pays by is part of what they are buying. When the buy
+                    sheet already chose it, the page only confirms it. */}
                 <div className="mb-4">
+                  {preselectedPayment ? (
+                    <p data-testid="payment-preselected" className="text-sm text-ink-secondary">
+                      Payment:{" "}
+                      <span className="font-medium text-ink">
+                        {PAYMENT_METHOD_LABELS[paymentMethod]}
+                      </span>
+                    </p>
+                  ) : (
+                  <>
                   <PaymentMethodSelector
                     methods={paymentMethods.methods}
                     value={paymentMethod}
                     onChange={setPaymentMethod}
                     disabled={paymentMethods.loading || paymentMethods.error !== null}
                   />
-                  {paymentMethods.error !== null && (
+                  {!preselectedPayment && paymentMethods.error !== null && (
                     <div
                       data-testid="payment-methods-error"
                       className="mt-2 flex items-center justify-between gap-3 text-xs text-sale"
@@ -749,6 +769,8 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
                         Try again
                       </button>
                     </div>
+                  )}
+                  </>
                   )}
                 </div>
                 <dl className="flex flex-col gap-2.5 text-sm">

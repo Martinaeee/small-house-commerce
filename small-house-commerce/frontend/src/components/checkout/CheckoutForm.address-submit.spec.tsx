@@ -140,6 +140,20 @@ describe("address dialog submit", () => {
     expect(routerMock.push.mock.calls[0][0]).toContain("auto=1");
   });
 
+  it("places the order straight from the auto-opened dialog once the address is complete", async () => {
+    const user = userEvent.setup();
+    validationMock.validateCheckoutForm.mockReturnValue({});
+    render(<CheckoutForm itemsParam="item-1" />);
+    const submit = await screen.findByTestId("checkout-address-submit", {}, { timeout: 3000 });
+
+    await user.click(submit);
+
+    await waitFor(() =>
+      expect(routerMock.push).toHaveBeenCalledWith(expect.stringContaining("/checkout/confirm")),
+    );
+    expect(routerMock.push.mock.calls[0][0]).toContain("auto=1");
+  });
+
   it("stays a plain editor when opened from Add address", async () => {
     const user = userEvent.setup();
     validationMock.validateCheckoutForm.mockReturnValue({});

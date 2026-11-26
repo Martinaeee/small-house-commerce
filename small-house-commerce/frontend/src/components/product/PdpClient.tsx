@@ -10,7 +10,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { Product, ProductImage } from "@/lib/api";
+import type { PaymentMethodId, Product, ProductImage } from "@/lib/api";
 import type { ProductMediaScope } from "@/lib/product-media";
 import { loadProductMedia } from "@/lib/product-media";
 import { Button } from "@/components/ui/Button";
@@ -204,6 +204,8 @@ export function PdpClient({
   const [busy, setBusy] = useState(false);
   const purchaseBusy = busy || purchaseLocked || preview;
   const [notice, setNotice] = useState<string | null>(null);
+  // Payment chosen in the mobile buy sheet; rides into checkout with the URL.
+  const [drawerPayment, setDrawerPayment] = useState<PaymentMethodId>("COD");
   const [toast, setToast] = useState<string | null>(null);
   const [gallerySelection, setGallerySelection] = useState({
     scopeKey: "shared",
@@ -560,7 +562,7 @@ export function PdpClient({
     setToast("We’ll notify you when it’s back in stock.");
   }, [keepOutOfStockItemInCart]);
 
-  const executeOrderNow = useCallback(() => {
+  const executeOrderNow = useCallback((payment?: PaymentMethodId) => {
     if (!sku || sku.availableInventory <= 0) {
       setNotice("This item is out of stock");
       // A purchase attempt hit an unavailable combination: diagnostic only,
@@ -584,7 +586,7 @@ export function PdpClient({
       }),
     );
     router.push(
-      `/checkout?skuId=${sku.id}&qty=${primaryLine.quantity}&slug=${encodeURIComponent(product.slug)}`,
+      `/checkout?skuId=${sku.id}&qty=${primaryLine.quantity}&slug=${encodeURIComponent(product.slug)}${payment ? `&payment=${payment}` : ""}`,
     );
   }, [
     primaryLine.quantity,
@@ -605,13 +607,13 @@ export function PdpClient({
       if (intent === "ADD_TO_CART") {
         if (await executeAddToCart({ openDrawer: true })) setMobilePickerOpen(false);
       } else {
-        executeOrderNow();
+        executeOrderNow(drawerPayment);
         setMobilePickerOpen(false);
       }
     } finally {
       intentExecutingRef.current = false;
     }
-  }, [purchaseBusy, resolvedVariant, primaryDerived.purchasableVariant, confirmLine, primaryLine.clientLineId, executeAddToCart, executeOrderNow]);
+  }, [purchaseBusy, resolvedVariant, primaryDerived.purchasableVariant, confirmLine, primaryLine.clientLineId, executeAddToCart, executeOrderNow, drawerPayment]);
 
   const requestIntent = useCallback(
     (intent: PurchaseIntent, trigger: HTMLElement) => {
@@ -975,6 +977,8 @@ export function PdpClient({
           intent={mobilePickerIntent}
           busy={purchaseBusy}
           image={stickyCoverMedia}
+          payment={drawerPayment}
+          onPaymentChange={setDrawerPayment}
           notice={notice}
           onIntent={intent => void confirmMobileIntent(intent)}
           onClose={closeMobilePicker}
