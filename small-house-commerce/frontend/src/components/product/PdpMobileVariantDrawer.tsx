@@ -75,7 +75,6 @@ export function PdpMobileVariantDrawer({ intent = null, busy, image, notice, pay
             <ProductOptionSelector lineId={primaryLine.clientLineId} instanceId="mobile-drawer" imageCards />
           </fieldset>
           <div className="mt-3">
-            <p className="mb-1 text-xs font-medium text-ink-secondary">Payment method</p>
             <fieldset disabled={busy || paymentMethods.loading || paymentMethods.error !== null} className="m-0 min-w-0 border-0 p-0">
               <PaymentMethodSelector
                 methods={paymentMethods.methods}
