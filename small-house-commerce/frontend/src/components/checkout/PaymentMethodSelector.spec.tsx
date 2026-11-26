@@ -11,6 +11,15 @@ const METHODS = [
 ];
 
 describe("PaymentMethodSelector", () => {
+  it("renders the compact rows without the hint line for the buy sheet", () => {
+    render(
+      <PaymentMethodSelector methods={METHODS} value="COD" onChange={() => undefined} compact />,
+    );
+
+    expect(screen.getByText("Cash on Delivery")).toBeInTheDocument();
+    expect(screen.queryByText("Pay when your order arrives.")).toBeNull();
+    expect(screen.getByTestId("payment-method-cod")).toBeChecked();
+  });
   it("lists only the methods the server offers", () => {
     render(
       <PaymentMethodSelector methods={METHODS} value="COD" onChange={() => undefined} />,
