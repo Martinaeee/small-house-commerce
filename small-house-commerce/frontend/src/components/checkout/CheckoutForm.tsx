@@ -210,6 +210,36 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
     setAddressOpen(true);
   }, [ready, autosaveRestored, addressReady]);
 
+  // The fixed submit bar follows the storefront's offset convention so the
+  // cookie banner, toasts and the chat bubble stack ABOVE it instead of
+  // covering the PLACE ORDER button. A callback ref (not a one-shot effect)
+  // because the first render is a loading state without the bar.
+  const submitBarObserverRef = useRef<ResizeObserver | null>(null);
+  const attachSubmitBar = useCallback((bar: HTMLDivElement | null) => {
+    submitBarObserverRef.current?.disconnect();
+    submitBarObserverRef.current = null;
+    if (!bar) {
+      document.documentElement.style.removeProperty("--sticky-bar-offset");
+      return;
+    }
+    const publish = () =>
+      document.documentElement.style.setProperty(
+        "--sticky-bar-offset",
+        `${bar.offsetHeight}px`,
+      );
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(bar);
+    submitBarObserverRef.current = observer;
+  }, []);
+  useEffect(
+    () => () => {
+      submitBarObserverRef.current?.disconnect();
+      document.documentElement.style.removeProperty("--sticky-bar-offset");
+    },
+    [],
+  );
+
   // Address dialog funnel: an open without a matching close (or a close
   // followed by abandonment) is exactly the bounce the operator asked about.
   const dialogWasOpenRef = useRef(false);
@@ -863,6 +893,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
       {/* A slim fixed bar keeps the submit button on screen without eating
           page height; the address dialog (z-70) stays above it. */}
       <div
+        ref={attachSubmitBar}
         data-testid="checkout-submit-bar"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
