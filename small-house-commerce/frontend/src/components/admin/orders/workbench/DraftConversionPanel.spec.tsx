@@ -157,6 +157,12 @@ describe("draft conversion panel", () => {
     expect(
       within(dialog).getByText(/Bulacan \/ Malolos \/ San Juan/),
     ).toBeInTheDocument();
+    expect(within(dialog).queryByPlaceholderText(/Search/)).toBeNull();
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Change region" }),
+    );
+    expect(within(dialog).getByPlaceholderText(/Search/)).toBeInTheDocument();
 
     const submit = within(dialog).getByRole("button", {
       name: "Convert and confirm order",

@@ -58,6 +58,7 @@ export function DraftConversionPanel({
   const [error, setError] = useState("");
   const [purchaseConfirmed, setPurchaseConfirmed] = useState(false);
   const [requiresPurchaseConfirm, setRequiresPurchaseConfirm] = useState(false);
+  const [regionOpen, setRegionOpen] = useState(false);
   const REQUIRED_CUSTOMER_FIELDS: (keyof Customer)[] = [
     "name",
     "phone",
@@ -121,6 +122,7 @@ export function DraftConversionPanel({
     }
     setRequiresPurchaseConfirm(missingNow.length > 0);
     setPurchaseConfirmed(false);
+    setRegionOpen(false);
     setError("");
     setOpen(true);
   }
@@ -307,36 +309,51 @@ export function DraftConversionPanel({
             })}
           </div>
           <div className="block text-xs text-ink-secondary">
-            <p>
-              {t("orders_draft_region_label")} *
-              <span className="ml-2 font-medium text-ink">
-                {customer.province.trim() && customer.city.trim()
-                  ? `${t("orders_draft_region_selected")} ${[
-                      customer.province,
-                      customer.city,
-                      customer.barangay,
-                    ]
-                      .filter(Boolean)
-                      .join(" / ")}`
-                  : t("orders_draft_region_missing")}
-              </span>
-            </p>
-            {/* Same tabbed PSGC picker as the checkout address dialog. */}
-            <div className="mt-1 overflow-hidden rounded-lg border border-border bg-card">
-              <RegionPicker
-                values={customer}
-                onProvince={(value) =>
-                  setCustomer((c) => ({ ...c, province: value, city: "", barangay: "" }))
-                }
-                onCity={(value) =>
-                  setCustomer((c) => ({ ...c, city: value, barangay: "" }))
-                }
-                onBarangay={(value) =>
-                  setCustomer((c) => ({ ...c, barangay: value }))
-                }
-                onDone={() => undefined}
-              />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p>
+                {t("orders_draft_region_label")} *
+                <span className="ml-2 font-medium text-ink">
+                  {customer.province.trim() && customer.city.trim()
+                    ? `${t("orders_draft_region_selected")} ${[
+                        customer.province,
+                        customer.city,
+                        customer.barangay,
+                      ]
+                        .filter(Boolean)
+                        .join(" / ")}`
+                    : t("orders_draft_region_missing")}
+                </span>
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                className="font-medium text-cta hover:underline disabled:opacity-60"
+                onClick={() => setRegionOpen((value) => !value)}
+              >
+                {regionOpen
+                  ? t("orders_draft_region_collapse")
+                  : customer.province.trim() && customer.city.trim()
+                    ? t("orders_draft_region_change")
+                    : t("orders_draft_region_select")}
+              </button>
             </div>
+            {regionOpen ? (
+              <div className="mt-1 overflow-hidden rounded-lg border border-border bg-card">
+                <RegionPicker
+                  values={customer}
+                  onProvince={(value) =>
+                    setCustomer((c) => ({ ...c, province: value, city: "", barangay: "" }))
+                  }
+                  onCity={(value) =>
+                    setCustomer((c) => ({ ...c, city: value, barangay: "" }))
+                  }
+                  onBarangay={(value) =>
+                    setCustomer((c) => ({ ...c, barangay: value }))
+                  }
+                  onDone={() => setRegionOpen(false)}
+                />
+              </div>
+            ) : null}
           </div>
           <label className="block text-xs text-ink-secondary">
             {t("checkout_drafts_field_date")}
