@@ -6,6 +6,11 @@ import { CheckoutForm } from "./CheckoutForm";
 
 const eventsMock = vi.hoisted(() => ({ recordSubmitAttempt: vi.fn(), recordSubmitFailure: vi.fn() }));
 vi.mock("@/lib/checkout-events", () => eventsMock);
+const analyticsMock = vi.hoisted(() => ({ trackFirstParty: vi.fn() }));
+vi.mock("@/lib/analytics", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/analytics")>();
+  return { ...actual, trackFirstParty: analyticsMock.trackFirstParty };
+});
 const apiMock = vi.hoisted(() => ({
   previewPromoCode: vi.fn(),
   getPaymentMethods: vi.fn(),
@@ -452,8 +457,32 @@ describe("CheckoutForm mobile summary order", () => {
   });
 });
 
-describe("CheckoutForm Buy Now item load failure", () => {
-  it("offers an explicit retry instead of a dead end", async () => {
+describe("CheckoutForm address validation telemetry", () => {
+  it("records the dialog opening and a blocked address submit", async () => {
+    validationMock.validateCheckoutForm.mockReturnValue({
+      province: "Choose a province",
+      city: "Choose a city",
+    });
+    render(<CheckoutForm itemsParam="item-1" />);
+    await screen.findByRole("dialog");
+    expect(analyticsMock.trackFirstParty).toHaveBeenCalledWith(
+      "ADDRESS_DIALOG_OPEN",
+      expect.objectContaining({
+        metadata: expect.objectContaining({ trigger: "auto" }),
+      }),
+    );
+
+    await userEvent.setup().click(screen.getByTestId("checkout-address-submit"));
+    expect(analyticsMock.trackFirstParty).toHaveBeenCalledWith(
+      "CHECKOUT_VALIDATION_BLOCKED",
+      expect.objectContaining({
+        metadata: expect.objectContaining({ step: "address" }),
+      }),
+    );
+  });
+});
+
+describe("CheckoutForm Buy Now item load failure", () => {  it("offers an explicit retry instead of a dead end", async () => {
     const retry = vi.fn();
     checkoutLinesMock.mockReturnValue({
       isBuyNow: true,

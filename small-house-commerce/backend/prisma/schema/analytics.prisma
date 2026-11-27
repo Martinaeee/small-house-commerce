@@ -34,9 +34,14 @@ enum AnalyticsEventName {
   /// count stuck-at-Loading-item sessions the server logs cannot see.
   CHECKOUT_ITEM_TIMEOUT
   /// Address dialog funnel: open/close pairs show whether shoppers bail at
-  /// the first checkout interaction (dialog viewed) or after it.
+  /// the first checkout interaction (dialog viewed) or after it. Region
+  /// picker/selection and validation-blocked events show where inside the
+  /// dialog they stopped.
   ADDRESS_DIALOG_OPEN
   ADDRESS_DIALOG_CLOSE
+  CHECKOUT_REGION_PICKER_OPENED
+  CHECKOUT_REGION_SELECTED
+  CHECKOUT_VALIDATION_BLOCKED
 }
 
 model AnalyticsEvent {

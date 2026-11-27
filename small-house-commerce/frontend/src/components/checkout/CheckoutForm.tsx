@@ -166,6 +166,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
   // Address-first checkout: the address is collected in a modal (Shopee-style)
   // and the page keeps a compact card once it is saved.
   const [addressOpen, setAddressOpen] = useState(false);
+  const addressOpenTriggerRef = useRef<"auto" | "manual" | "validation">("manual");
   const addressReady = Boolean(
     form.name.trim() &&
       form.phone.trim() &&
@@ -207,6 +208,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
     if (!ready || !autosaveRestored || addressReady) return;
     if (addressAutoOpenedRef.current) return;
     addressAutoOpenedRef.current = true;
+    addressOpenTriggerRef.current = "auto";
     setAddressOpen(true);
   }, [ready, autosaveRestored, addressReady]);
 
@@ -246,7 +248,9 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
   useEffect(() => {
     if (addressOpen && !dialogWasOpenRef.current) {
       dialogWasOpenRef.current = true;
-      trackFirstParty("ADDRESS_DIALOG_OPEN");
+      trackFirstParty("ADDRESS_DIALOG_OPEN", {
+        metadata: { trigger: addressOpenTriggerRef.current },
+      });
     } else if (!addressOpen && dialogWasOpenRef.current) {
       dialogWasOpenRef.current = false;
       trackFirstParty("ADDRESS_DIALOG_CLOSE");
@@ -517,6 +521,9 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
     const validation = validateCheckoutForm(form);
     setErrors(validation);
     if (Object.keys(validation).length > 0) {
+      trackFirstParty("CHECKOUT_VALIDATION_BLOCKED", {
+        metadata: { step: "address", missing: Object.keys(validation) },
+      });
       const firstInvalid = CHECKOUT_FIELD_ORDER.find((field) => validation[field]);
       const focusId = firstInvalid ? FIELD_ELEMENT_ID[firstInvalid] : undefined;
       if (focusId) document.getElementById(focusId)?.focus();
@@ -537,6 +544,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
       if (!addressReady) {
         // The address fields live in the modal; open it so the shopper sees
         // the errors instead of a focus() into an unmounted input.
+        addressOpenTriggerRef.current = "validation";
         setAddressOpen(true);
       } else if (focusId) {
         document.getElementById(focusId)?.focus();
@@ -688,7 +696,10 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
             <button
               type="button"
               data-testid="checkout-open-address"
-              onClick={() => setAddressOpen(true)}
+              onClick={() => {
+                addressOpenTriggerRef.current = "manual";
+                setAddressOpen(true);
+              }}
               className="text-[13px] font-medium text-cta hover:underline"
             >
               {addressReady ? "Change" : "Add address"}

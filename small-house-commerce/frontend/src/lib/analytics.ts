@@ -29,7 +29,10 @@ export type FirstPartyEventName =
   | "CHECKOUT_SUBMIT_FAILED"
   | "CHECKOUT_ITEM_TIMEOUT"
   | "ADDRESS_DIALOG_OPEN"
-  | "ADDRESS_DIALOG_CLOSE";
+  | "ADDRESS_DIALOG_CLOSE"
+  | "CHECKOUT_REGION_PICKER_OPENED"
+  | "CHECKOUT_REGION_SELECTED"
+  | "CHECKOUT_VALIDATION_BLOCKED";
 
 export type DeviceType = "desktop" | "tablet" | "mobile";
 

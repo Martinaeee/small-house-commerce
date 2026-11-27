@@ -1,7 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CheckoutAddressDialog } from "./CheckoutAddressDialog";
+
+const analyticsMock = vi.hoisted(() => ({ trackFirstParty: vi.fn() }));
+vi.mock("@/lib/analytics", () => analyticsMock);
 
 const VALUES = {
   name: "Ana",
@@ -52,6 +55,10 @@ function barangayResponse(names: string[]): Response {
 
 afterEach(() => vi.unstubAllGlobals());
 
+beforeEach(() => {
+  analyticsMock.trackFirstParty.mockClear();
+});
+
 describe("CheckoutAddressDialog barangay loading", () => {
   it("offers a retry when the list fails to load instead of showing an empty result", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("boom", { status: 500 }));
@@ -82,5 +89,22 @@ describe("CheckoutAddressDialog barangay loading", () => {
     );
     expect(document.getElementById("checkout-postal-code")).toHaveClass("text-base");
     expect(document.getElementById("checkout-landmark")).toHaveClass("text-base");
+  });
+
+  it("records the region-picker funnel so blocked shoppers can be diagnosed", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(barangayResponse(["Barangay 1"])));
+    renderDialog();
+
+    await openRegionPicker();
+    expect(analyticsMock.trackFirstParty).toHaveBeenCalledWith(
+      "CHECKOUT_REGION_PICKER_OPENED",
+    );
+
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Province" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Metro Manila" }));
+    expect(analyticsMock.trackFirstParty).toHaveBeenCalledWith(
+      "CHECKOUT_REGION_SELECTED",
+      expect.objectContaining({ metadata: { level: "province" } }),
+    );
   });
 });
