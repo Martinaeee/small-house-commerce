@@ -27,7 +27,9 @@ export type FirstPartyEventName =
   | "SEARCH"
   | "CHECKOUT_SUBMIT_ATTEMPT"
   | "CHECKOUT_SUBMIT_FAILED"
-  | "CHECKOUT_ITEM_TIMEOUT";
+  | "CHECKOUT_ITEM_TIMEOUT"
+  | "ADDRESS_DIALOG_OPEN"
+  | "ADDRESS_DIALOG_CLOSE";
 
 export type DeviceType = "desktop" | "tablet" | "mobile";
 

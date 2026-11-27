@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CheckoutForm } from "./CheckoutForm";
 
@@ -114,10 +114,8 @@ async function waitForAutoDialog() {
 }
 
 describe("address dialog submit", () => {
-  it("continues into the order confirmation when PLACE ORDER opened the dialog", async () => {
+  it("closes the dialog without placing the order; the fixed bar button submits instead", async () => {
     const user = userEvent.setup();
-    // First PLACE ORDER attempt fails validation (dialog opens); every later
-    // validation passes, so the dialog Submit can continue the order.
     validationMock.validateCheckoutForm
       .mockReturnValueOnce({ phone: "Please enter your mobile number." })
       .mockReturnValue({});
@@ -131,16 +129,19 @@ describe("address dialog submit", () => {
     await act(async () => {
       await user.click(submit);
     });
+    await waitFor(() => expect(screen.queryByTestId("checkout-address-submit")).toBeNull());
+    expect(routerMock.push).not.toHaveBeenCalled();
 
+    // The submit lives in the slim fixed bar and stays reachable.
+    const bar = screen.getByTestId("checkout-submit-bar");
+    await user.click(within(bar).getByTestId("review-order"));
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith(
-        expect.stringContaining("/checkout/confirm"),
-      ),
+      expect(routerMock.push).toHaveBeenCalledWith(expect.stringContaining("/checkout/confirm")),
     );
     expect(routerMock.push.mock.calls[0][0]).toContain("auto=1");
   });
 
-  it("places the order straight from the auto-opened dialog once the address is complete", async () => {
+  it("never places the order from the auto-opened dialog", async () => {
     const user = userEvent.setup();
     validationMock.validateCheckoutForm.mockReturnValue({});
     render(<CheckoutForm itemsParam="item-1" />);
@@ -148,10 +149,8 @@ describe("address dialog submit", () => {
 
     await user.click(submit);
 
-    await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith(expect.stringContaining("/checkout/confirm")),
-    );
-    expect(routerMock.push.mock.calls[0][0]).toContain("auto=1");
+    await waitFor(() => expect(screen.queryByTestId("checkout-address-submit")).toBeNull());
+    expect(routerMock.push).not.toHaveBeenCalled();
   });
 
   it("stays a plain editor when opened from Add address", async () => {

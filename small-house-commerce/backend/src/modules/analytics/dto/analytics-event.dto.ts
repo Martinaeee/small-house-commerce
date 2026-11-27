@@ -20,6 +20,8 @@ export const analyticsEventNames = [
   'CHECKOUT_SUBMIT_ATTEMPT',
   'CHECKOUT_SUBMIT_FAILED',
   'CHECKOUT_ITEM_TIMEOUT',
+  'ADDRESS_DIALOG_OPEN',
+  'ADDRESS_DIALOG_CLOSE',
 ] as const;
 
 export const analyticsEventSchema = z

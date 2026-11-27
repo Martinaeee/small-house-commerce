@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { trackFirstParty } from "@/lib/analytics";
 import {
   defaultPreferredDeliveryDate,
   deliveryWindowFor,
@@ -165,10 +166,6 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
   // Address-first checkout: the address is collected in a modal (Shopee-style)
   // and the page keeps a compact card once it is saved.
   const [addressOpen, setAddressOpen] = useState(false);
-  // Set when PLACE ORDER (not an edit action) opened the address dialog: its
-  // Submit then continues straight into the order confirmation instead of
-  // silently closing — shoppers used to assume that Submit had ordered.
-  const placeAfterAddressRef = useRef(false);
   const addressReady = Boolean(
     form.name.trim() &&
       form.phone.trim() &&
@@ -210,11 +207,21 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
     if (!ready || !autosaveRestored || addressReady) return;
     if (addressAutoOpenedRef.current) return;
     addressAutoOpenedRef.current = true;
-    // First visit with no address: the dialog IS the checkout — completing
-    // it and pressing Submit finishes the order, no second PLACE ORDER.
-    placeAfterAddressRef.current = true;
     setAddressOpen(true);
   }, [ready, autosaveRestored, addressReady]);
+
+  // Address dialog funnel: an open without a matching close (or a close
+  // followed by abandonment) is exactly the bounce the operator asked about.
+  const dialogWasOpenRef = useRef(false);
+  useEffect(() => {
+    if (addressOpen && !dialogWasOpenRef.current) {
+      dialogWasOpenRef.current = true;
+      trackFirstParty("ADDRESS_DIALOG_OPEN");
+    } else if (!addressOpen && dialogWasOpenRef.current) {
+      dialogWasOpenRef.current = false;
+      trackFirstParty("ADDRESS_DIALOG_CLOSE");
+    }
+  }, [addressOpen]);
   // Synchronous twin of draftTouched: the restore promise must not overwrite
   // a field the shopper has already edited in this visit.
   const draftTouchedRef = useRef(false);
@@ -486,12 +493,6 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
       return;
     }
     setAddressOpen(false);
-    if (placeAfterAddressRef.current) {
-      // The dialog was the PLACE ORDER attempt's next step: completing it
-      // finishes that attempt, exactly as a second PLACE ORDER click would.
-      placeAfterAddressRef.current = false;
-      goToReview();
-    }
   }
 
   function goToReview() {
@@ -505,9 +506,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
       const focusId = firstInvalid ? FIELD_ELEMENT_ID[firstInvalid] : undefined;
       if (!addressReady) {
         // The address fields live in the modal; open it so the shopper sees
-        // the errors instead of a focus() into an unmounted input. The
-        // pending place-order intent makes the dialog's Submit continue.
-        placeAfterAddressRef.current = true;
+        // the errors instead of a focus() into an unmounted input.
         setAddressOpen(true);
       } else if (focusId) {
         document.getElementById(focusId)?.focus();
@@ -615,7 +614,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
   }
 
   return (
-    <div data-checkout-page className="mx-auto max-w-[760px] px-4 py-6 sm:px-6 sm:py-8">
+    <div data-checkout-page className="mx-auto max-w-[760px] px-4 py-6 pb-32 sm:px-6 sm:py-8 sm:pb-32">
       <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <h1 className="text-[2rem] font-bold tracking-[-0.02em] text-ink sm:text-[2.25rem]">Checkout</h1>
         <p
@@ -852,22 +851,6 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
           </div>
         </section>
 
-        {/* 3. Submit — the address and summary were just reviewed, so the
-            confirmation step places the order itself. */}
-        <div>
-          <Button
-            onClick={goToReview}
-            className="w-full"
-            data-testid="review-order"
-            disabled={promoChecking || paymentMethods.loading || paymentMethods.error !== null}
-          >
-            PLACE ORDER
-          </Button>
-          <p className="mt-2 text-center text-xs text-ink-muted">
-            {paymentMethod === "COD" ? "Cash on Delivery" : "Paid online"}
-          </p>
-        </div>
-
         <CheckoutTrustStrip
           deliveryRange={
             form.province.trim()
@@ -875,6 +858,25 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
               : "as fast as 7 days"
           }
         />
+      </div>
+
+      {/* A slim fixed bar keeps the submit button on screen without eating
+          page height; the address dialog (z-70) stays above it. */}
+      <div
+        data-testid="checkout-submit-bar"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
+        <div className="mx-auto w-full max-w-[760px] px-4 py-2 sm:px-6">
+          <Button
+            onClick={goToReview}
+            className="h-11 w-full"
+            data-testid="review-order"
+            disabled={promoChecking || paymentMethods.loading || paymentMethods.error !== null}
+          >
+            PLACE ORDER
+          </Button>
+        </div>
       </div>
 
       <CheckoutAddressDialog
@@ -900,10 +902,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
         onCityChange={handleCityChange}
         onBarangayChange={handleBarangayChange}
         onUseMyLocation={handleUseMyLocation}
-        onCancel={() => {
-          placeAfterAddressRef.current = false;
-          setAddressOpen(false);
-        }}
+        onCancel={() => setAddressOpen(false)}
         onSubmit={submitAddress}
       />
     </div>

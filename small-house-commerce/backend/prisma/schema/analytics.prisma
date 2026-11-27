@@ -33,6 +33,10 @@ enum AnalyticsEventName {
   /// 10s deadline, so the shopper never saw the form. The funnel uses this to
   /// count stuck-at-Loading-item sessions the server logs cannot see.
   CHECKOUT_ITEM_TIMEOUT
+  /// Address dialog funnel: open/close pairs show whether shoppers bail at
+  /// the first checkout interaction (dialog viewed) or after it.
+  ADDRESS_DIALOG_OPEN
+  ADDRESS_DIALOG_CLOSE
 }
 
 model AnalyticsEvent {
