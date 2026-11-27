@@ -56,6 +56,15 @@ export function DraftConversionPanel({
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const [error, setError] = useState("");
+  const [purchaseConfirmed, setPurchaseConfirmed] = useState(false);
+  const [requiresPurchaseConfirm, setRequiresPurchaseConfirm] = useState(false);
+  const REQUIRED_CUSTOMER_FIELDS: (keyof Customer)[] = [
+    "name",
+    "phone",
+    "province",
+    "city",
+    "streetAddress",
+  ];
   useEffect(() => {
     let alive = true;
     const timer = window.setTimeout(() => {
@@ -73,6 +82,48 @@ export function DraftConversionPanel({
       window.clearTimeout(timer);
     };
   }, [customer.phone, draft.id, riskKey]);
+
+  async function convertDirect() {
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const order = await adminApi.convertCheckoutDraft(draft.id, {
+        expectedRevision: draft.clientRevision,
+        customer,
+        preferredDeliveryDate: date || null,
+        customerNote: note,
+        riskReviewed: false,
+      });
+      onConverted(order.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("orders_load_error"));
+      setRetry((n) => n + 1);
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  /** Complete drafts convert immediately; incomplete ones open the review dialog. */
+  function handleConvertClick() {
+    const missingNow = REQUIRED_CUSTOMER_FIELDS.filter(
+      (key) => !customer[key].trim(),
+    );
+    if (
+      missingNow.length === 0 &&
+      risk?.validPhone &&
+      !risk.requiresReview
+    ) {
+      void convertDirect();
+      return;
+    }
+    setRequiresPurchaseConfirm(missingNow.length > 0);
+    setPurchaseConfirmed(false);
+    setError("");
+    setOpen(true);
+  }
 
   async function convert(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -92,6 +143,10 @@ export function DraftConversionPanel({
       !customer.streetAddress.trim()
     ) {
       setError(t("orders_draft_convert_missing"));
+      return;
+    }
+    if (requiresPurchaseConfirm && !purchaseConfirmed) {
+      setError(t("orders_draft_confirm_purchase"));
       return;
     }
     submitting.current = true;
@@ -182,11 +237,16 @@ export function DraftConversionPanel({
         <Button
           size="sm"
           variant="primary"
-          disabled={noItems}
-          onClick={() => setOpen(true)}
+          disabled={noItems || busy}
+          onClick={handleConvertClick}
         >
           {t("orders_draft_convert")}
         </Button>
+      ) : null}
+      {error && !open ? (
+        <p role="alert" className="text-sm text-sale">
+          {error}
+        </p>
       ) : null}
       <Dialog
         open={open}
@@ -201,45 +261,64 @@ export function DraftConversionPanel({
             {t("orders_draft_convert_hint")}
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
-            {FIELDS.map((field) => (
-              <label
-                key={field.key}
-                className="block text-xs text-ink-secondary"
-              >
-                {t(field.label)}
-                {field.required ? " *" : ""}
-                <input
-                  className="mt-1 w-full rounded-lg border border-border bg-card p-2 text-sm"
-                  name={field.key}
-                  value={customer[field.key]}
-                  required={field.required}
-                  maxLength={
-                    field.key === "phone"
-                      ? 24
-                      : field.key === "postalCode"
-                        ? 20
-                        : field.key === "streetAddress" ||
-                            field.key === "landmark"
-                          ? 255
-                          : 120
-                  }
-                  disabled={busy}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setCustomer((c) => ({ ...c, [field.key]: value }));
-                    if (field.key === "phone") setReviewed(false);
-                  }}
-                />
-              </label>
-            ))}
+            {FIELDS.map((field) => {
+              const missing =
+                Boolean(field.required) && !customer[field.key].trim();
+              return (
+                <label
+                  key={field.key}
+                  className="block text-xs text-ink-secondary"
+                >
+                  {t(field.label)}
+                  {field.required ? " *" : ""}
+                  {missing ? (
+                    <span className="ml-2 rounded bg-sale/10 px-1.5 py-0.5 text-[11px] font-medium text-sale">
+                      {t(
+                        field.key === "streetAddress"
+                          ? "orders_draft_street_missing"
+                          : "orders_draft_missing_badge",
+                      )}
+                    </span>
+                  ) : null}
+                  <input
+                    className="mt-1 w-full rounded-lg border border-border bg-card p-2 text-sm"
+                    name={field.key}
+                    value={customer[field.key]}
+                    required={field.required}
+                    maxLength={
+                      field.key === "phone"
+                        ? 24
+                        : field.key === "postalCode"
+                          ? 20
+                          : field.key === "streetAddress" ||
+                              field.key === "landmark"
+                            ? 255
+                            : 120
+                    }
+                    disabled={busy}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setCustomer((c) => ({ ...c, [field.key]: value }));
+                      if (field.key === "phone") setReviewed(false);
+                    }}
+                  />
+                </label>
+              );
+            })}
           </div>
           <div className="block text-xs text-ink-secondary">
             <p>
               {t("orders_draft_region_label")} *
               <span className="ml-2 font-medium text-ink">
-                {[customer.province, customer.city, customer.barangay]
-                  .filter(Boolean)
-                  .join(" / ") || "—"}
+                {customer.province.trim() && customer.city.trim()
+                  ? `${t("orders_draft_region_selected")} ${[
+                      customer.province,
+                      customer.city,
+                      customer.barangay,
+                    ]
+                      .filter(Boolean)
+                      .join(" / ")}`
+                  : t("orders_draft_region_missing")}
               </span>
             </p>
             {/* Same tabbed PSGC picker as the checkout address dialog. */}
@@ -294,6 +373,17 @@ export function DraftConversionPanel({
               {t("orders_draft_reviewed")}
             </label>
           ) : null}
+          {requiresPurchaseConfirm ? (
+            <label className="flex items-start gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={purchaseConfirmed}
+                disabled={busy}
+                onChange={(e) => setPurchaseConfirmed(e.target.checked)}
+              />
+              {t("orders_draft_confirm_purchase")}
+            </label>
+          ) : null}
           {error ? (
             <p role="alert" className="text-sm text-sale">
               {error}
@@ -313,7 +403,10 @@ export function DraftConversionPanel({
               type="submit"
               size="md"
               disabled={
-                busy || !risk?.validPhone || (risk.requiresReview && !reviewed)
+                busy ||
+                !risk?.validPhone ||
+                (risk.requiresReview && !reviewed) ||
+                (requiresPurchaseConfirm && !purchaseConfirmed)
               }
             >
               {busy ? "…" : t("orders_draft_convert")}

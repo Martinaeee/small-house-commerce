@@ -41,12 +41,19 @@ beforeEach(() => {
     orders: [{ id: "old", orderNumber: "PH100001", riskFlags: [] }],
   });
 });
-function setup(canConvert = true) {
+const streetMissingDraft = {
+  ...draft,
+  snapshot: {
+    ...draft.snapshot,
+    customer: { ...draft.snapshot.customer, streetAddress: "" },
+  },
+} as AdminCheckoutDraftDetail;
+function setup(canConvert = true, draftOverride: AdminCheckoutDraftDetail = draft) {
   const converted = vi.fn();
   render(
     <AdminI18nProvider>
       <DraftConversionPanel
-        draft={draft}
+        draft={draftOverride}
         canConvert={canConvert}
         onConverted={converted}
       />
@@ -101,5 +108,79 @@ describe("draft conversion panel", () => {
     expect(
       screen.queryByRole("button", { name: "Convert and confirm order" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("converts directly when every required field is present and the risk needs no review", async () => {
+    api.checkoutDraftRisk.mockResolvedValue({
+      validPhone: true,
+      requiresReview: false,
+      classification: "NEW",
+      reason: null,
+      orders: [],
+    });
+    const converted = setup();
+    await screen.findByText("NEW");
+    api.convertCheckoutDraft.mockResolvedValue({ id: "new-order" });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Convert and confirm order" }),
+    );
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(api.convertCheckoutDraft).toHaveBeenCalledWith(
+      "draft-1",
+      expect.objectContaining({
+        customer: expect.objectContaining({ streetAddress: "1 Main St" }),
+      }),
+    );
+    expect(converted).toHaveBeenCalledWith("new-order");
+  });
+
+  it("marks the missing detailed address, shows the selected region and requires a purchase confirmation", async () => {
+    api.checkoutDraftRisk.mockResolvedValue({
+      validPhone: true,
+      requiresReview: false,
+      classification: "NEW",
+      reason: null,
+      orders: [],
+    });
+    const converted = setup(true, streetMissingDraft);
+    await screen.findByText("NEW");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Convert and confirm order" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText("Detailed address missing"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Bulacan \/ Malolos \/ San Juan/),
+    ).toBeInTheDocument();
+
+    const submit = within(dialog).getByRole("button", {
+      name: "Convert and confirm order",
+    });
+    expect(submit).toBeDisabled();
+
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", {
+        name: "I confirmed with the customer that they want to buy",
+      }),
+    );
+    await userEvent.type(
+      within(dialog).getByLabelText(/Street address/),
+      "Purok 1",
+    );
+    api.convertCheckoutDraft.mockResolvedValue({ id: "new-order" });
+    await userEvent.click(submit);
+
+    expect(api.convertCheckoutDraft).toHaveBeenCalledWith(
+      "draft-1",
+      expect.objectContaining({
+        customer: expect.objectContaining({ streetAddress: "Purok 1" }),
+      }),
+    );
+    expect(converted).toHaveBeenCalledWith("new-order");
   });
 });

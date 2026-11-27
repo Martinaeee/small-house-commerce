@@ -3986,6 +3986,11 @@ export const zh = {
 
   orders_draft_region_label: "地区",
   orders_draft_convert_missing: "转单前请填写姓名、电话、省份、城市和街道。",
+  orders_draft_missing_badge: "信息缺失，待确认",
+  orders_draft_street_missing: "详细地址未填写",
+  orders_draft_region_selected: "已选择：",
+  orders_draft_region_missing: "未选择，待确认",
+  orders_draft_confirm_purchase: "已与客户确认购买",
   orders_col_device: "设备",
   checkout_drafts_col_device: "设备",
   checkout_drafts_col_customer_type: "客户类型",
