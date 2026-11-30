@@ -2977,6 +2977,7 @@ export class OrdersService {
           warehouseId: warehouse.id,
           carrier: input.carrier,
           trackingNumber: input.trackingNumber ?? null,
+          trackingProvider: input.trackingProvider ?? null,
           shippedAt: new Date(),
           createdBy: operatorId,
           items: {

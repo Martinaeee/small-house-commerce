@@ -23,6 +23,8 @@ export interface QianyiConfig {
    * is held back instead of being pushed with the wrong payment type.
    */
   prepaidVerified: boolean;
+  /** Explicit carrier-tracking provider for shipments created by Qianyi. */
+  trackingProvider: 'JT_CARGO' | 'NONE';
 }
 
 export function readQianyiConfig(config: ConfigService): QianyiConfig {
@@ -37,6 +39,10 @@ export function readQianyiConfig(config: ConfigService): QianyiConfig {
   const prepaidFlag = String(config.get<string>('qianyi.prepaidVerified') ?? 'false')
     .trim()
     .toLowerCase();
+  const trackingProvider =
+    config.get<string>('qianyi.trackingProvider') === 'JT_CARGO'
+      ? 'JT_CARGO'
+      : 'NONE';
   const complete = Boolean(
     appId && secret && shop && warehouseId > 0 && warehouse && logistics,
   );
@@ -51,5 +57,6 @@ export function readQianyiConfig(config: ConfigService): QianyiConfig {
     localWarehouseId,
     logistics,
     prepaidVerified: prepaidFlag === 'true' || prepaidFlag === '1',
+    trackingProvider,
   };
 }

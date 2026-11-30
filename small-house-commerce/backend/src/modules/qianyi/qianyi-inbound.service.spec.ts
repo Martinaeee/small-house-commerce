@@ -3,15 +3,16 @@ import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { QianyiInboundService } from './qianyi-inbound.service.js';
 
-function config(enabled: boolean) {
+function config(enabled: boolean, trackingProvider?: string) {
   return new ConfigService({ qianyi: {
     enabled: String(enabled), appId: 'test-app-id-0001', appSecret: 'test-secret-000000000000',
     shop: 'LUWAG- PH', warehouseId: 71537, warehouse: 'PH-DAVAO-01', logistics: 'SHIPDOC-STD',
+    trackingProvider,
   } });
 }
-function build(enabled = true) {
+function build(enabled = true, trackingProvider?: string) {
   const prisma = { $transaction: vi.fn(), $queryRaw: vi.fn(async () => []), order: { findUnique: vi.fn(async () => null) } };
-  return { prisma, service: new QianyiInboundService(prisma as never, {} as never, {} as never, config(enabled)) };
+  return { prisma, service: new QianyiInboundService(prisma as never, {} as never, {} as never, config(enabled, trackingProvider)) };
 }
 const tx = { $queryRaw: vi.fn(async () => []), order: { findUnique: vi.fn(async () => null) } };
 
@@ -66,5 +67,36 @@ describe('QianyiInboundService', () => {
     await expect(service.handle('PUSH_RETURN_ORDER_INFO', { onlineOrderNumber: 'PH-MISSING' }, unknownTx as never))
       .resolves.toBeUndefined();
     expect(unknownTx.orderNote.create).not.toHaveBeenCalled();
+  });
+
+  function shippingTx() {
+    return { $queryRaw: vi.fn(async () => []),
+      order: { findUnique: vi.fn(async () => ({ id: 'order-1', orderNumber: 'PH1', shipments: [
+        { id: 'box-1', carrier: 'SHIPDOC', trackingNumber: null, qianyiOutboundNumber: null, trackingProvider: null },
+      ] })) },
+      shipment: { update: vi.fn(async () => ({})) } };
+  }
+
+  // The provider is explicit config, never inferred from the free-text carrier.
+  it('stamps the configured provider when a tracking number is first learned', async () => {
+    const { service } = build(true, 'JT_CARGO');
+    const txWithShipment = shippingTx();
+    await service.handle('PUSH_SALES_ORDER_SHIPPING_INFO',
+      { onlineOrderNumber: 'PH1', trackingNumber: 'JT-9' }, txWithShipment as never);
+    expect(txWithShipment.shipment.update).toHaveBeenCalledWith({
+      where: { id: 'box-1' },
+      data: expect.objectContaining({ trackingNumber: 'JT-9', trackingProvider: 'JT_CARGO' }),
+    });
+  });
+
+  it('leaves the provider unset without explicit configuration', async () => {
+    const { service } = build();
+    const txWithShipment = shippingTx();
+    await service.handle('PUSH_SALES_ORDER_SHIPPING_INFO',
+      { onlineOrderNumber: 'PH1', trackingNumber: 'JT-9' }, txWithShipment as never);
+    expect(txWithShipment.shipment.update).toHaveBeenCalledWith({
+      where: { id: 'box-1' },
+      data: expect.objectContaining({ trackingProvider: null }),
+    });
   });
 });

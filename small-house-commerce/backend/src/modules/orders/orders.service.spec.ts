@@ -365,6 +365,7 @@ describe('OrdersService.ship (§22.3, gates from workbench §6.1)', () => {
   const shipInput = {
     carrier: 'J&T',
     trackingNumber: 'JT-123',
+    trackingProvider: 'JT_CARGO',
     items: [{ orderItemId: '00000000-0000-4000-8000-0000000000d1', quantity: 1 }],
   };
   const ORDER_LINE = {
@@ -523,7 +524,11 @@ describe('OrdersService.ship (§22.3, gates from workbench §6.1)', () => {
     expect(out.shipmentId).toBe('ship-1');
     expect(tx.shipment.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ carrier: 'J&T', trackingNumber: 'JT-123' }),
+        data: expect.objectContaining({
+          carrier: 'J&T',
+          trackingNumber: 'JT-123',
+          trackingProvider: 'JT_CARGO',
+        }),
       }),
     );
     expect(inventory.consumeForOrder).toHaveBeenCalled();

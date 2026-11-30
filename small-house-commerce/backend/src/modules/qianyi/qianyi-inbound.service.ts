@@ -169,8 +169,9 @@ export class QianyiInboundService {
       if (lines.length === 0 || [...announced.values()].some(quantity => quantity > 0)) throw new BadRequestException('Qianyi outbound exceeds the unshipped order quantities');
       const reservations = await tx.inventoryReservation.findMany({ where: { orderId: order.id, status: 'ACTIVE', skuId: { in: [...requirements.keys()] } } });
       if (reservations.some(reservation => reservation.warehouseId !== warehouse.id)) throw new BadRequestException('Qianyi warehouse differs from reserved inventory');
+      const provider = this.config.trackingProvider === 'JT_CARGO' ? 'JT_CARGO' : null;
       const shipment = await tx.shipment.create({ data: { orderId: order.id, warehouseId: warehouse.id, carrier, trackingNumber,
-        qianyiOutboundNumber: number, shippedAt: qianyiEventTime(payload) ?? new Date(), items: { create: lines } } });
+        qianyiOutboundNumber: number, shippedAt: qianyiEventTime(payload) ?? new Date(), items: { create: lines }, trackingProvider: provider } });
       await this.inventory.consumeForOrder(tx, order.id, new Map([...requirements].sort(([a], [b]) => a.localeCompare(b))));
       if (order.orderStatus !== 'SHIPPING') {
         await tx.order.update({ where: { id: order.id }, data: { orderStatus: 'SHIPPING' } });
@@ -207,7 +208,9 @@ export class QianyiInboundService {
     const trackingNumber = qianyiField(payload, 'trackingNumber', 'trackNumber');
     const carrier = qianyiCarrier(parcel.carrier, payload.carrier);
     if (carrier !== parcel.carrier || (!parcel.trackingNumber && trackingNumber)) {
-      await tx.shipment.update({ where: { id: parcel.id }, data: { carrier, trackingNumber: parcel.trackingNumber || trackingNumber || null } });
+      await tx.shipment.update({ where: { id: parcel.id }, data: { carrier,
+        trackingNumber: parcel.trackingNumber || trackingNumber || null,
+        trackingProvider: parcel.trackingProvider ?? (this.config.trackingProvider === 'JT_CARGO' ? 'JT_CARGO' : null) } });
     }
   }
 

@@ -44,4 +44,15 @@ describe('readQianyiConfig', () => {
     );
     expect(config.enabled).toBe(true);
   });
+
+  it('projects the explicit tracking provider', () => {
+    const result = readQianyiConfig({
+      get: (key: string) => ({ 'qianyi.trackingProvider': 'JT_CARGO' } as Record<string, unknown>)[key],
+    } as never);
+    expect(result.trackingProvider).toBe('JT_CARGO');
+  });
+
+  it('defaults the tracking provider to NONE', () => {
+    expect(readQianyiConfig(configOf({})).trackingProvider).toBe('NONE');
+  });
 });
