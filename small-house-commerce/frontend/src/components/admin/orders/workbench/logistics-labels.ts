@@ -20,8 +20,3 @@ export const LOGISTICS_STATUS_KEYS: Record<AdminLogisticsEventStatus, TKey> = {
 export const MANUAL_LOGISTICS_STATUSES = (
   Object.keys(LOGISTICS_STATUS_KEYS) as AdminLogisticsEventStatus[]
 ).filter((status) => status !== "UNKNOWN");
-
-/** Every normalized state, for display lookups. */
-export const LOGISTICS_STATUSES = Object.keys(
-  LOGISTICS_STATUS_KEYS,
-) as AdminLogisticsEventStatus[];

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -410,7 +411,7 @@ function OrderDetailPage(): ReactNode {
     } catch (err) {
       setJtTraceError((current) => ({
         ...current,
-        [shipmentId]: err instanceof Error ? err.message : t("orders_jt_empty"),
+        [shipmentId]: err instanceof Error ? err.message : t("orders_jt_refresh_failed"),
       }));
     } finally {
       setJtTraceBusy((current) => (current === shipmentId ? null : current));
@@ -1213,14 +1214,11 @@ function OrderDetailPage(): ReactNode {
                 <tbody>
                   {order.shipments.map((sh) => {
                     const jtEvents = (sh.events ?? []).filter(
-                      (event) =>
-                        event.source === "JT_CARGO" ||
-                        event.normalizedStatus === "UNKNOWN",
+                      (event) => event.source === "JT_CARGO",
                     );
                     return (
-                    <>
+                    <Fragment key={sh.id}>
                     <tr
-                      key={sh.id}
                       className="border-b border-border last:border-0"
                     >
                       <td className="px-3 py-2 text-ink">
@@ -1269,6 +1267,7 @@ function OrderDetailPage(): ReactNode {
                             lastCheckedAt={sh.trackingCheckedAt ?? null}
                             error={jtTraceError[sh.id] ?? sh.trackingError ?? null}
                             canRefresh={canShipPerm}
+                            trackingNumber={sh.trackingNumber}
                             loading={jtTraceBusy === sh.id}
                             onRefresh={() => refreshJtTrace(sh.id)}
                             t={t}
@@ -1276,7 +1275,7 @@ function OrderDetailPage(): ReactNode {
                         </td>
                       </tr>
                     ) : null}
-                    </>
+                    </Fragment>
                     );
                   })}
                 </tbody>

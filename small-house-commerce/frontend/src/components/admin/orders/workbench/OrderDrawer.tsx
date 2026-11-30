@@ -206,7 +206,7 @@ export function OrderDrawer({
     } catch (err) {
       setJtTraceError((current) => ({
         ...current,
-        [shipmentId]: err instanceof Error ? err.message : t("orders_jt_empty"),
+        [shipmentId]: err instanceof Error ? err.message : t("orders_jt_refresh_failed"),
       }));
     } finally {
       setJtTraceBusy((current) => (current === shipmentId ? null : current));
@@ -879,15 +879,14 @@ export function OrderDrawer({
                               {shipment.trackingProvider === "JT_CARGO" ? (
                                 <JtTracePanel
                                   events={(shipment.events ?? []).filter(
-                                    (event) =>
-                                      event.source === "JT_CARGO" ||
-                                      event.normalizedStatus === "UNKNOWN",
+                                    (event) => event.source === "JT_CARGO",
                                   )}
                                   lastCheckedAt={shipment.trackingCheckedAt ?? null}
                                   error={
                                     jtTraceError[shipment.id] ?? shipment.trackingError ?? null
                                   }
-                                  canRefresh
+                                  canRefresh={canShip}
+                                  trackingNumber={shipment.trackingNumber}
                                   loading={jtTraceBusy === shipment.id}
                                   onRefresh={() => refreshJtTrace(shipment.id)}
                                   t={t}

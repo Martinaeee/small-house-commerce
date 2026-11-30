@@ -34,6 +34,8 @@ export interface JtTracePanelProps {
   error: string | null;
   canRefresh: boolean;
   loading?: boolean;
+  /** Shown in the refresh label so several boxes are distinguishable. */
+  trackingNumber?: string | null;
   onRefresh: () => void | Promise<void>;
   t: (key: TKey) => string;
 }
@@ -60,9 +62,13 @@ export function JtTracePanel({
   error,
   canRefresh,
   loading = false,
+  trackingNumber = null,
   onRefresh,
   t,
 }: JtTracePanelProps) {
+  const refreshLabel = trackingNumber
+    ? `${t("orders_jt_refresh")} ${trackingNumber}`
+    : t("orders_jt_refresh");
   return (
     <div className="mt-1 rounded-lg border border-border bg-primary-light/20 px-2.5 py-2 text-[11.5px] text-ink-secondary">
       <div className="flex items-center justify-between gap-2">
@@ -79,6 +85,8 @@ export function JtTracePanel({
               onClick={() => void onRefresh()}
               disabled={loading}
               aria-busy={loading}
+              aria-label={refreshLabel}
+              title={refreshLabel}
               className="rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-cta hover:bg-primary-light/40 disabled:opacity-60"
             >
               {t("orders_jt_refresh")}

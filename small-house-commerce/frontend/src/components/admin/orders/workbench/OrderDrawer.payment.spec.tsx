@@ -13,6 +13,7 @@ const apiMock = vi.hoisted(() => ({
   handoverSummary: vi.fn(),
   getOrder: vi.fn(),
   queryOrderPayment: vi.fn(),
+  refreshJtTrace: vi.fn(),
 }));
 vi.mock("@/lib/admin-api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/admin-api")>(
@@ -104,7 +105,11 @@ function detail(overrides: Partial<AdminOrderDetail> = {}): AdminOrderDetail {
   } as unknown as AdminOrderDetail;
 }
 
-function renderDrawer(orderRow = row(), onChanged = vi.fn()) {
+function renderDrawer(
+  orderRow = row(),
+  onChanged = vi.fn(),
+  canShip = false,
+) {
   return render(
     <OrderDrawer
       row={orderRow}
@@ -118,7 +123,7 @@ function renderDrawer(orderRow = row(), onChanged = vi.fn()) {
       canConfirm={false}
       confirmBlockedReason={null}
       canHandover={false}
-      canShip={false}
+      canShip={canShip}
       onOpenHandover={vi.fn()}
       onOpenShip={vi.fn()}
       onOpenSign={vi.fn()}
@@ -138,6 +143,11 @@ beforeEach(() => {
     events: [],
   });
   apiMock.getOrder.mockResolvedValue(detail());
+  apiMock.refreshJtTrace.mockResolvedValue({
+    shipmentId: "ship-1",
+    refreshedAt: new Date().toISOString(),
+    trackingNumber: "JT-1",
+  });
 });
 
 describe("OrderDrawer payment block", () => {
@@ -194,5 +204,61 @@ describe("OrderDrawer payment block", () => {
     renderDrawer(row({ paymentStatus: "COD_PENDING", paymentMethod: "COD", paymentChannel: null }));
 
     expect(await screen.findByText("COD")).toBeInTheDocument();
+  });
+});
+
+describe("OrderDrawer J&T trace", () => {
+  const jtShipment = {
+    id: "ship-1",
+    carrier: "J&T Cargo",
+    trackingNumber: "JT-1",
+    status: "SHIPPING",
+    shippingCost: null,
+    shippedAt: new Date().toISOString(),
+    signedAt: null,
+    createdAt: new Date().toISOString(),
+    items: [],
+    trackingProvider: "JT_CARGO",
+    trackingCheckedAt: null,
+    events: [
+      {
+        id: "ev-1",
+        shipmentId: "ship-1",
+        carrier: "SHIPDOC",
+        source: "JT_CARGO",
+        externalEventId: null,
+        externalStatus: "Scan",
+        normalizedStatus: "UNKNOWN",
+        description: "Arrived at hub",
+        eventTime: new Date().toISOString(),
+        receivedAt: new Date().toISOString(),
+        province: null,
+        city: null,
+        rawPayloadReference: null,
+        createdAt: new Date().toISOString(),
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    apiMock.getOrder.mockResolvedValue(detail({ shipments: [jtShipment] } as never));
+  });
+
+  it("hides the refresh button without the shipment-create permission", async () => {
+    renderDrawer(row({ orderStatus: "CONFIRMED" }), vi.fn(), false);
+
+    expect(await screen.findByText("Arrived at hub")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /orders_jt_refresh/ })).toBeNull();
+  });
+
+  it("refreshes the trace when the operator may create shipments", async () => {
+    const onChanged = vi.fn();
+    renderDrawer(row({ orderStatus: "CONFIRMED" }), onChanged, true);
+
+    const button = await screen.findByRole("button", { name: /orders_jt_refresh/ });
+    await userEvent.setup().click(button);
+
+    await waitFor(() => expect(apiMock.refreshJtTrace).toHaveBeenCalledWith("ship-1"));
+    expect(onChanged).toHaveBeenCalled();
   });
 });
