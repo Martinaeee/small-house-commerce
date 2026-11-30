@@ -168,6 +168,76 @@ describe('guestJtTracking', () => {
     expect(result.every((event) => !('courierPhone' in event))).toBe(true);
   });
 
+  it.each([
+    '09000000001',
+    '+63 (900) 000-0001',
+    '0900 000 0001',
+    '(0900)0000001',
+    '1234567',
+    '+123 (456) 789-012-345',
+    '09000000001 +63 (900) 000-0002',
+  ])('redacts phone-like text in descriptions and scan type fallbacks (%s)', (candidate) => {
+    const text = `Contact ${candidate} for updates`;
+    for (const event of [
+      { ...base, description: text, staffContact: null },
+      { ...base, description: null, scanType: text, staffContact: null },
+    ]) {
+      const result = guestJtTracking([event]);
+      expect(result[0].description).toBe('Contact [redacted] for updates');
+      expect(JSON.stringify(result)).not.toContain(candidate);
+    }
+  });
+
+  it('preserves ordinary short numeric references in guest text', () => {
+    const result = guestJtTracking([{
+      ...base,
+      description: 'Hub 123456: parcel 2, bay 10',
+      staffContact: null,
+    }]);
+
+    expect(result[0].description).toBe('Hub 123456: parcel 2, bay 10');
+  });
+
+  it('also redacts phone-like contacts from the public location text', () => {
+    const result = guestJtTracking([{ ...base, area: 'CPO (0900) 000-0001' }]);
+
+    expect(result[0].location).toBe('CPO [redacted], QUEZON-CITY, METRO-MANILA');
+  });
+
+  it.each([
+    { scanType: 'Out for delivery', description: 'Delivery failed' },
+    { scanType: 'Delivered', description: 'Out for delivery' },
+    { scanType: 'Out for delivery', description: 'Returned to sender' },
+    { scanType: 'Out for delivery', description: 'Return to sender' },
+    { scanType: 'Out for delivery', description: 'Delivery complete' },
+    { scanType: '派送中', description: '派送失败' },
+    { scanType: 'Signed', description: 'Out for delivery' },
+    { scanType: 'Out for delivery', description: 'Not out for delivery' },
+  ])(
+    'hides the contact when another stage field contradicts delivery (%j)',
+    ({ scanType, description }) => {
+      expect(guestJtTracking([{ ...base, scanType, description }])[0])
+        .not.toHaveProperty('courierPhone');
+    },
+  );
+
+  it('authorizes the latest contact only when positive fields have no contradiction', () => {
+    expect(guestJtTracking([{ ...base, scanType: 'delivering', description: 'Out for delivery' }])[0])
+      .toHaveProperty('courierPhone', '09000000000');
+  });
+
+  it('suppresses every contact once the shipment is authoritatively signed', () => {
+    const result = guestJtTracking([base], { signedAt: '2026-05-10T00:00:00Z' });
+
+    expect(result[0]).not.toHaveProperty('courierPhone');
+  });
+
+  it('keeps the latest contact while the shipment is not signed', () => {
+    const result = guestJtTracking([base], { signedAt: null });
+
+    expect(result[0]).toHaveProperty('courierPhone', '09000000000');
+  });
+
   it('returns an empty timeline without events', () => {
     expect(guestJtTracking([])).toEqual([]);
   });

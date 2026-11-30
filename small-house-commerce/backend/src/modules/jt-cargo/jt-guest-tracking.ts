@@ -1,5 +1,7 @@
 // Match an active stage, not historical/negated text mentioning delivery.
 const DELIVERY_STAGE = /^(?:out\s*for\s*delivery|delivering|delivery\s*in\s*progress|(?:正在)?派送(?:中)?)$/i;
+// Any stage field naming a terminal or negative outcome vetoes a phone.
+const NEGATIVE_STAGE = /\bdelivered\b|\bsigned\b|\breceived by\b|\breturn(?:ed)?\b|\brefus|\bcancel|\bfail|\bnot\s*out\b|\bawaiting\b|\bcomplete(?:d)?\b|签收|已送达|送达|派送完成|派送失败|未派送|拒收|退回|取消/i;
 
 export type GuestJtEvent = {
   source?: string;
@@ -12,7 +14,20 @@ export type GuestJtEvent = {
   eventTime: Date | string;
 };
 
-export function guestJtTracking(events: GuestJtEvent[]) {
+function guestText(value: string): string {
+  return value.replace(/\+?\(?\d[\d\s()+-]*\d\)?/g, (candidate) =>
+    // Redact longer runs too: adjacent phone numbers must not bypass the limit.
+    candidate.replace(/\D/g, '').length >= 7 ? '[redacted]' : candidate,
+  );
+}
+
+export function guestJtTracking(
+  events: GuestJtEvent[],
+  context: { signedAt?: Date | string | null } = {},
+) {
+  // Qianyi's authoritative signing settles the delivery even if J&T's
+  // out-for-delivery scan is the last row that stopped polling.
+  const signed = context.signedAt != null;
   const timestamp = (event: GuestJtEvent) => new Date(event.eventTime).getTime();
   const sorted = [...events].sort((a, b) => (timestamp(a) || 0) - (timestamp(b) || 0));
   // A malformed time means we cannot establish which contact is current.
@@ -23,16 +38,20 @@ export function guestJtTracking(events: GuestJtEvent[]) {
 
   return sorted.map((event, index) => {
     const at = new Date(event.eventTime);
-    // An explicit scan type takes precedence over potentially stale prose.
-    const stage = event.scanType?.trim() || event.description?.trim() || '';
-    const isDelivery = event.source === 'JT_CARGO' && DELIVERY_STAGE.test(stage);
+    // A positive stage may authorize only when no other field contradicts it.
+    const stages = [event.scanType, event.description]
+      .map((value) => value?.trim())
+      .filter((value): value is string => Boolean(value));
+    const isDelivery = event.source === 'JT_CARGO' &&
+      stages.some((field) => DELIVERY_STAGE.test(field)) &&
+      !stages.some((field) => NEGATIVE_STAGE.test(field));
     const phone = event.staffContact?.trim();
 
     return {
-      description: event.description ?? event.scanType ?? 'Scan',
-      location: [event.area, event.city, event.province].filter(Boolean).join(', ') || null,
+      description: guestText(event.description ?? event.scanType ?? 'Scan'),
+      location: guestText([event.area, event.city, event.province].filter(Boolean).join(', ')) || null,
       at: Number.isNaN(at.getTime()) ? new Date(0).toISOString() : at.toISOString(),
-      ...(chronologyKnown && uniqueLatest && index === latestIndex && isDelivery && phone
+      ...(chronologyKnown && uniqueLatest && !signed && index === latestIndex && isDelivery && phone
         ? { courierPhone: phone }
         : {}),
     };

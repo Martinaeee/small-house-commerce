@@ -222,7 +222,6 @@ const GUEST_ORDER_INCLUDE = {
           province: true,
           city: true,
           area: true,
-          networkName: true,
           staffContact: true,
           eventTime: true,
         },
@@ -3309,6 +3308,7 @@ export class OrdersService {
             })),
           jtTracking: guestJtTracking(
             (shipments[0].events ?? []).filter((event) => event.source === 'JT_CARGO'),
+            { signedAt: shipments[0].signedAt },
           ),
         }
       : null;

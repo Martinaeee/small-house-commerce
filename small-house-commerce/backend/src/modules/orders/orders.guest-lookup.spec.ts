@@ -566,6 +566,72 @@ describe('OrdersService.lookup — J&T guest privacy', () => {
     },
   );
 
+  it.each(['description', 'scanType'] as const)(
+    'never serializes historical or current phone candidates from %s text',
+    async (field) => {
+      const { service, prisma } = createHarness();
+      const textFields = field === 'scanType' ? { description: null } : {};
+      prisma.order.findUnique.mockResolvedValue(orderRecord({
+        shipments: [{
+          ...trackingShipment,
+          events: [
+            {
+              ...deliveryScan,
+              ...textFields,
+              [field]: 'Out for delivery; call 09000000001',
+              staffContact: '09000000001',
+              eventTime: '2026-05-08T00:00:00.000Z',
+            },
+            {
+              ...deliveryScan,
+              ...textFields,
+              [field]: 'Received at hub; call +63 (900) 000-0002',
+              scanType: field === 'description' ? 'Hub' : 'Received at hub; call +63 (900) 000-0002',
+              staffContact: '09000000002',
+            },
+          ],
+        }],
+      }));
+
+      const result = await service.lookup('PH100001', '0917 123 4567');
+      const response = JSON.stringify(result);
+
+      expect(result.orders[0]!.shipment?.jtTracking.map((event) => event.description)).toEqual([
+        'Out for delivery; call [redacted]',
+        'Received at hub; call [redacted]',
+      ]);
+      for (const candidate of ['09000000001', '09000000002', '+63 (900) 000-0002']) {
+        expect(response).not.toContain(candidate);
+      }
+      expect(response).not.toContain('courierPhone');
+      expect(response).not.toContain('staffContact');
+    },
+  );
+
+  it('suppresses the latest delivery phone once the shipment is authoritatively signed', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findUnique.mockResolvedValue(orderRecord({
+      shipments: [{
+        ...trackingShipment,
+        signedAt: '2026-05-10T00:00:00.000Z',
+        events: [deliveryScan],
+      }],
+    }));
+
+    const result = await service.lookup('PH100001', '0917 123 4567');
+
+    expect(result.orders[0]!.shipment?.jtTracking).toEqual([
+      {
+        description: 'Out for delivery',
+        location: 'CPO, QUEZON-CITY, METRO-MANILA',
+        at: '2026-05-09T00:00:00.000Z',
+      },
+    ]);
+    const response = JSON.stringify(result);
+    expect(response).not.toContain('09000000000');
+    expect(response).not.toContain('courierPhone');
+  });
+
   it('selects only the guest event projection inputs on both query paths', async () => {
     const { service, prisma } = createHarness();
     prisma.order.findUnique.mockResolvedValue(orderRecord());
@@ -586,7 +652,6 @@ describe('OrdersService.lookup — J&T guest privacy', () => {
         province: true,
         city: true,
         area: true,
-        networkName: true,
         staffContact: true,
         eventTime: true,
       });
