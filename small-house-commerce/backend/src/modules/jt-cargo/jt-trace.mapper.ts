@@ -2,15 +2,28 @@ import { createHash } from 'node:crypto';
 import type { JtTraceDetail, JtTraceItem } from './jt-cargo.client.js';
 import type { RecordLogisticsEventInput } from '../orders/logistics-event.service.js';
 
-const SCAN_PATTERN = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
+// A zone-less J&T scan. Accepts both the space and `T` separators, plus an
+// optional fractional-second part, but never an explicit timezone suffix.
+const ZONE_LESS_SCAN_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?$/;
+
+// `Z`, `+08:00`, `+0800`, or a bare hour offset at the end of the string.
+const EXPLICIT_ZONE_PATTERN = /(?:[zZ]|[+-]\d{2}:?\d{2}|[+-]\d{2})$/;
 
 export function parseJtScanTime(value: string | undefined): Date | null {
   if (!value) return null;
-  if (SCAN_PATTERN.test(value)) {
-    const parsed = new Date(value.replace(' ', 'T') + '+08:00');
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (ZONE_LESS_SCAN_PATTERN.test(trimmed)) {
+    // J&T reports scan times in UTC+8 without a zone marker. Interpret them
+    // explicitly as UTC+8 so the result never depends on the host timezone.
+    const parsed = new Date(trimmed.replace(' ', 'T') + '+08:00');
     return Number.isNaN(parsed.getTime()) ? null : parsed;
   }
-  const parsed = new Date(value);
+  // Only values that carry an explicit zone are delegated to the runtime
+  // parser; anything else would silently be read in the host's timezone.
+  if (!EXPLICIT_ZONE_PATTERN.test(trimmed)) return null;
+  const parsed = new Date(trimmed);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
@@ -23,7 +36,13 @@ function fingerprint(billCode: string, detail: JtTraceDetail, at: Date): string 
       detail.scanCode ?? '',
       detail.scanType ?? '',
       detail.scanNetworkName ?? '',
+      detail.scanNetworkProvince ?? '',
+      detail.scanNetworkCity ?? '',
+      detail.scanNetworkArea ?? '',
       detail.desc ?? '',
+      detail.problemType ?? '',
+      detail.staffName ?? '',
+      detail.nextStopName ?? '',
     ].join('\u0000'))
     .digest('hex');
 }

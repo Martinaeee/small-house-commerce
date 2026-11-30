@@ -8,6 +8,18 @@ describe('parseJtScanTime', () => {
     );
   });
 
+  it('interprets a zone-less `T`-separated scan as UTC+8', () => {
+    expect(parseJtScanTime('2026-05-09T09:57:32')?.toISOString()).toBe(
+      '2026-05-09T01:57:32.000Z',
+    );
+  });
+
+  it('interprets a zone-less scan with fractional seconds as UTC+8', () => {
+    expect(parseJtScanTime('2026-05-09 09:57:32.000')?.toISOString()).toBe(
+      '2026-05-09T01:57:32.000Z',
+    );
+  });
+
   it('keeps an explicit zone', () => {
     expect(parseJtScanTime('2026-05-09T09:57:32+08:00')?.toISOString()).toBe(
       '2026-05-09T01:57:32.000Z',
@@ -71,5 +83,44 @@ describe('mapJtTrace', () => {
     }, new Date());
     expect(mapped.events).toHaveLength(1);
     expect(mapped.skipped).toBe(1);
+  });
+
+  it('does not collapse scans that differ only in problemType', () => {
+    const base = { scanTime: '2026-05-09 09:57:32', scanCode: '999', desc: 'Scan' };
+    const mapped = mapJtTrace({
+      billCode: 'JT-TEST-1',
+      details: [
+        { ...base, problemType: 'NONE' },
+        { ...base, problemType: 'DAMAGED' },
+      ],
+    }, new Date());
+    expect(mapped.events).toHaveLength(2);
+    expect(new Set(mapped.events.map((event) => event.externalEventId)).size).toBe(2);
+  });
+
+  it('does not collapse scans that differ only in city', () => {
+    const base = { scanTime: '2026-05-09 09:57:32', scanCode: '999', desc: 'Scan' };
+    const mapped = mapJtTrace({
+      billCode: 'JT-TEST-1',
+      details: [
+        { ...base, scanNetworkCity: 'QUEZON-CITY' },
+        { ...base, scanNetworkCity: 'MANILA' },
+      ],
+    }, new Date());
+    expect(mapped.events).toHaveLength(2);
+    expect(new Set(mapped.events.map((event) => event.externalEventId)).size).toBe(2);
+  });
+
+  it('produces the same fingerprint across repeated polls', () => {
+    const detail = {
+      scanTime: '2026-05-09 09:57:32',
+      scanCode: '999',
+      desc: 'Scan',
+      problemType: 'NONE',
+      nextStopName: 'Hub',
+    };
+    const first = mapJtScan('JT-TEST-1', detail, new Date('2026-05-09T00:00:00Z'));
+    const second = mapJtScan('JT-TEST-1', detail, new Date('2026-05-10T00:00:00Z'));
+    expect(first?.externalEventId).toBe(second?.externalEventId);
   });
 });
