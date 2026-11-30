@@ -30,10 +30,16 @@ function schedulerFixture(rows: ShipmentRow[] = [
         });
         return rows;
       }),
-      findFirst: vi.fn(async (args: any) => {
-        const row = rows.find((item) => item.trackingNumber === args.where.trackingNumber);
-        if (!row) return null;
-        return { id: row.id, trackingFailures: row.trackingFailures };
+      findMany: vi.fn(async (args: any) => {
+        if (typeof args.where?.trackingNumber === 'string') {
+          return rows
+            .filter((item) => item.trackingNumber === args.where.trackingNumber)
+            .map((item) => ({ id: item.id, trackingFailures: item.trackingFailures }));
+        }
+        expect(args.orderBy[0]).toEqual({
+          trackingCheckedAt: { sort: 'asc', nulls: 'first' },
+        });
+        return rows;
       }),
       update: vi.fn(async () => ({})),
       count: vi.fn(async () => 3),
@@ -60,9 +66,17 @@ describe('buildTraceBatches', () => {
     expect(buildTraceBatches(codes)[0]).toHaveLength(30);
   });
 
-  it('caps the comma-joined code string at 500 characters', () => {
-    const codes = Array.from({ length: 30 }, () => 'J' + '1'.repeat(20));
+  it('splits when the comma-joined code string exceeds 500 characters', () => {
+    // Unique 40-character codes: 12 of them joined are 491 characters, a 13th
+    // pushes the payload over 500, so the batch must split.
+    const codes = Array.from(
+      { length: 30 },
+      (_, i) => `J${'1'.repeat(35)}${String(i).padStart(4, '0')}`,
+    );
+    expect(new Set(codes).size).toBe(30);
     const batches = buildTraceBatches(codes);
+    expect(batches).toHaveLength(3);
+    expect(batches.flat()).toHaveLength(30);
     for (const batch of batches) {
       expect(batch.join(',').length).toBeLessThanOrEqual(500);
     }
@@ -92,6 +106,32 @@ describe('JtTraceScheduler.tick', () => {
         data: expect.objectContaining({ trackingNextCheckAt: expect.any(Date) }),
       }),
     );
+  });
+
+  it('advances every shipment sharing the same waybill', async () => {
+    const { prisma, client, trace } = schedulerFixture([
+      { id: 'ship-1', trackingNumber: 'DUP-1', trackingFailures: 0 },
+      { id: 'ship-2', trackingNumber: 'DUP-1', trackingFailures: 0 },
+    ]);
+    const scheduler = new JtTraceScheduler(
+      prisma as never,
+      client as never,
+      trace as never,
+    );
+    const now = new Date('2026-01-01T00:00:00Z');
+    await scheduler.tick(now);
+
+    for (const id of ['ship-1', 'ship-2']) {
+      expect(prisma.shipment.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id },
+          data: expect.objectContaining({
+            trackingCheckedAt: now,
+            trackingNextCheckAt: expect.any(Date),
+          }),
+        }),
+      );
+    }
   });
 
   it('queries only due J&T shipments with nulls-first ordering', async () => {
@@ -354,6 +394,104 @@ describe('JtTraceScheduler.tick', () => {
       expect.objectContaining({ due: 3, unknownScans: 2 }),
     );
   });
+
+  it('retries with a short backoff when ingest fails after a successful trace', async () => {
+    const rows = [{ id: 'ship-1', trackingNumber: 'GOOD-1', trackingFailures: 0 }];
+    const { prisma, client, trace } = schedulerFixture(rows);
+    trace.ingest.mockRejectedValueOnce(new Error('db down'));
+    const scheduler = new JtTraceScheduler(
+      prisma as never,
+      client as never,
+      trace as never,
+    );
+    const now = new Date('2026-01-01T00:00:00Z');
+    await scheduler.tick(now);
+
+    expect(client.trace).toHaveBeenCalledWith(['GOOD-1']);
+    expect(prisma.shipment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'ship-1' },
+        data: expect.objectContaining({
+          // Retryable formula: 15m * 2^1, not the 24h non-retryable delay.
+          trackingNextCheckAt: new Date(now.getTime() + 30 * 60_000),
+          trackingFailures: 1,
+        }),
+      }),
+    );
+  });
+
+  it('continues with the next batch when one batch throws', async () => {
+    const rows = Array.from({ length: 31 }, (_, i) => ({
+      id: `ship-${i}`,
+      trackingNumber: `JT-${i}`,
+      trackingFailures: 0,
+    }));
+    const prisma = {
+      shipment: {
+        findMany: vi.fn(async (args: any) => {
+          if (typeof args.where?.trackingNumber === 'string') {
+            return rows
+              .filter((item) => item.trackingNumber === args.where.trackingNumber)
+              .map((item) => ({ id: item.id, trackingFailures: 0 }));
+          }
+          return rows;
+        }),
+        update: vi.fn(async () => {
+          throw new Error('db down');
+        }),
+        count: vi.fn(async () => 0),
+      },
+      logisticsEvent: { count: vi.fn(async () => 0) },
+    };
+    const calls: string[][] = [];
+    const client = {
+      enabled: true,
+      trace: vi.fn(async (codes: string[]) => {
+        calls.push(codes);
+        return codes.map((code) => ({ billCode: code, details: [] }));
+      }),
+    };
+    const trace = { ingest: vi.fn(async () => ({ inserted: 0, skipped: 0 })) };
+    const scheduler = new JtTraceScheduler(
+      prisma as never,
+      client as never,
+      trace as never,
+    );
+    await scheduler.tick(new Date('2026-01-01T00:00:00Z'));
+
+    // The first batch's DB write blew up; the second batch still ran.
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toHaveLength(30);
+  });
+
+  it('ignores an overlapping tick while the first is still running', async () => {
+    let release: (rows: any[]) => void = () => {};
+    const findMany = vi.fn(
+      () => new Promise<any[]>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const prisma = {
+      shipment: { findMany, count: vi.fn(async () => 0) },
+      logisticsEvent: { count: vi.fn(async () => 0) },
+    };
+    const client = { enabled: true, trace: vi.fn(async () => []) };
+    const trace = { ingest: vi.fn(async () => ({ inserted: 0, skipped: 0 })) };
+    const scheduler = new JtTraceScheduler(
+      prisma as never,
+      client as never,
+      trace as never,
+    );
+    const first = scheduler.tick(new Date('2026-01-01T00:00:00Z'));
+    await Promise.resolve();
+
+    await scheduler.tick(new Date('2026-01-01T00:00:00Z'));
+    expect(findMany).toHaveBeenCalledTimes(1);
+
+    release([]);
+    await first;
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('JtTraceScheduler.refresh', () => {
@@ -361,10 +499,10 @@ describe('JtTraceScheduler.refresh', () => {
     const prisma = {
       shipment: {
         findUnique: vi.fn(async () => shipment),
-        findFirst: vi.fn(async (args: any) => {
-          if (!shipment) return null;
-          if (args.where.trackingNumber !== shipment.trackingNumber) return null;
-          return { id: shipment.id, trackingFailures: 0 };
+        findMany: vi.fn(async (args: any) => {
+          if (!shipment) return [];
+          if (args.where.trackingNumber !== shipment.trackingNumber) return [];
+          return [{ id: shipment.id, trackingFailures: 0 }];
         }),
         update: vi.fn(async () => ({})),
       },

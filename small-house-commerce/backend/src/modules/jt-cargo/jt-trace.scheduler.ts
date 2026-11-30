@@ -5,7 +5,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { JtCargoClient } from './jt-cargo.client.js';
+import { JtCargoClient, type JtTraceItem } from './jt-cargo.client.js';
 import { JtTraceService } from './jt-trace.service.js';
 
 /** How often a running worker looks for due shipments. */
@@ -64,6 +64,8 @@ export function buildTraceBatches(codes: string[]): string[][] {
 export class JtTraceScheduler implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(JtTraceScheduler.name);
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** Guards against a slow tick overlapping the next interval firing. */
+  private ticking = false;
   private pausedUntil: Date | null = null;
   private lastSuccessAt: Date | null = null;
   private lastError: string | null = null;
@@ -103,39 +105,49 @@ export class JtTraceScheduler implements OnModuleInit, OnApplicationShutdown {
   async tick(now = new Date()): Promise<void> {
     if (!this.client.enabled) return;
     if (this.pausedUntil && now < this.pausedUntil) return;
-    const due = await this.prisma.shipment.findMany({
-      where: {
-        trackingProvider: 'JT_CARGO',
-        trackingNumber: { not: null },
-        shippedAt: { gte: new Date(now.getTime() - LOOKBACK_MS) },
-        status: { not: 'SIGNED' },
-        OR: [
-          { trackingNextCheckAt: null },
-          { trackingNextCheckAt: { lte: now } },
+    if (this.ticking) return;
+    this.ticking = true;
+    try {
+      const due = await this.prisma.shipment.findMany({
+        where: {
+          trackingProvider: 'JT_CARGO',
+          trackingNumber: { not: null },
+          shippedAt: { gte: new Date(now.getTime() - LOOKBACK_MS) },
+          status: { not: 'SIGNED' },
+          OR: [
+            { trackingNextCheckAt: null },
+            { trackingNextCheckAt: { lte: now } },
+          ],
+        },
+        orderBy: [
+          { trackingCheckedAt: { sort: 'asc', nulls: 'first' } },
+          { shippedAt: 'asc' },
+          { id: 'asc' },
         ],
-      },
-      orderBy: [
-        { trackingCheckedAt: { sort: 'asc', nulls: 'first' } },
-        { shippedAt: 'asc' },
-        { id: 'asc' },
-      ],
-      take: TICK_LIMIT,
-      select: { id: true, trackingNumber: true, trackingFailures: true },
-    });
-    const codes = due.map((row) => row.trackingNumber!).filter(Boolean);
-    for (const batch of buildTraceBatches(codes)) {
-      await this.runBatch(batch, now);
+        take: TICK_LIMIT,
+        select: { id: true, trackingNumber: true, trackingFailures: true },
+      });
+      const codes = due.map((row) => row.trackingNumber!).filter(Boolean);
+      for (const batch of buildTraceBatches(codes)) {
+        try {
+          await this.runBatch(batch, now);
+        } catch (error) {
+          // A DB write failing inside runBatch must not abort the remaining
+          // batches; the next tick re-reads the still-due rows.
+          this.lastError = String(error);
+          this.logger.error(`J&T trace batch failed: ${String(error)}`);
+        }
+      }
+      await this.refreshHealthCounts(now);
+    } finally {
+      this.ticking = false;
     }
-    await this.refreshHealthCounts(now);
   }
 
   private async runBatch(codes: string[], now: Date): Promise<void> {
+    let items: JtTraceItem[];
     try {
-      const items = await this.client.trace(codes);
-      for (const item of items) await this.trace.ingest(item);
-      for (const code of codes) await this.markSuccess(code, now);
-      this.lastSuccessAt = now;
-      this.lastError = null;
+      items = await this.client.trace(codes);
     } catch (error) {
       const kind = (error as { kind?: string }).kind;
       if (kind === 'AUTH' || kind === 'BUSINESS_AUTH') {
@@ -151,46 +163,70 @@ export class JtTraceScheduler implements OnModuleInit, OnApplicationShutdown {
       }
       for (const code of codes) await this.markFailure(code, now, error);
       this.lastError = String(error);
+      return;
+    }
+
+    // The trace call succeeded. A failure from here on (ingest or the local
+    // bookkeeping write) is a transient infrastructure problem, not a bad
+    // waybill: retry it with the short exponential backoff instead of the
+    // 24 hour non-retryable delay.
+    try {
+      for (const item of items) await this.trace.ingest(item);
+      for (const code of codes) await this.markSuccess(code, now);
+      this.lastSuccessAt = now;
+      this.lastError = null;
+    } catch (error) {
+      const transient = new Error(
+        String((error as { message?: string } | null)?.message ?? error),
+      );
+      (transient as { retryable?: boolean }).retryable = true;
+      for (const code of codes) await this.markFailure(code, now, transient);
+      this.lastError = String(transient);
     }
   }
 
   private async markSuccess(code: string, now: Date): Promise<void> {
-    const row = await this.prisma.shipment.findFirst({
+    // `trackingNumber` is not unique: two Shipments can share one waybill.
+    // Advance every matching row or the duplicates stay perpetually due and
+    // keep consuming a batch slot.
+    const rows = await this.prisma.shipment.findMany({
       where: { trackingNumber: code, trackingProvider: 'JT_CARGO' },
       select: { id: true },
     });
-    if (!row) return;
-    await this.prisma.shipment.update({
-      where: { id: row.id },
-      data: {
-        trackingCheckedAt: now,
-        trackingNextCheckAt: new Date(now.getTime() + ACTIVE_MS),
-        trackingFailures: 0,
-        trackingError: null,
-      },
-    });
+    for (const row of rows) {
+      await this.prisma.shipment.update({
+        where: { id: row.id },
+        data: {
+          trackingCheckedAt: now,
+          trackingNextCheckAt: new Date(now.getTime() + ACTIVE_MS),
+          trackingFailures: 0,
+          trackingError: null,
+        },
+      });
+    }
   }
 
   private async markFailure(code: string, now: Date, error: unknown): Promise<void> {
-    const row = await this.prisma.shipment.findFirst({
+    const rows = await this.prisma.shipment.findMany({
       where: { trackingNumber: code, trackingProvider: 'JT_CARGO' },
       select: { id: true, trackingFailures: true },
     });
-    if (!row) return;
     const retryable = Boolean((error as { retryable?: boolean }).retryable);
-    const failures = row.trackingFailures + 1;
-    const delay = retryable
-      ? Math.min(MAX_BACKOFF_MS, ACTIVE_MS * 2 ** failures)
-      : 24 * 60 * 60_000;
-    await this.prisma.shipment.update({
-      where: { id: row.id },
-      data: {
-        trackingCheckedAt: now,
-        trackingNextCheckAt: new Date(now.getTime() + delay),
-        trackingFailures: failures,
-        trackingError: String(error).slice(0, 500),
-      },
-    });
+    for (const row of rows) {
+      const failures = row.trackingFailures + 1;
+      const delay = retryable
+        ? Math.min(MAX_BACKOFF_MS, ACTIVE_MS * 2 ** failures)
+        : 24 * 60 * 60_000;
+      await this.prisma.shipment.update({
+        where: { id: row.id },
+        data: {
+          trackingCheckedAt: now,
+          trackingNextCheckAt: new Date(now.getTime() + delay),
+          trackingFailures: failures,
+          trackingError: String(error).slice(0, 500),
+        },
+      });
+    }
   }
 
   async refresh(shipmentId: string, now = new Date()) {
