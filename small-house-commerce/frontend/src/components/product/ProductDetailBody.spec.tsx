@@ -129,6 +129,21 @@ describe("ProductDetailMedia", () => {
     expect(image.className).not.toContain("border");
     expect(image.className).not.toContain("rounded");
   });
+
+  it("renders detail videos as silent looping teasers", () => {
+    render(
+      <ProductDetailMedia
+        blocks={[{ type: "VIDEO", url: "/demo.mp4", altText: "Demo" }]}
+      />,
+    );
+
+    const video = screen.getByLabelText("Demo");
+    expect(video.tagName).toBe("VIDEO");
+    expect(video).toHaveAttribute("data-video-mode", "TEASER");
+    expect(video).toHaveAttribute("loop");
+    expect((video as HTMLVideoElement).muted).toBe(true);
+    expect(video).not.toHaveAttribute("controls");
+  });
 });
 
 describe("ProductDetailMedia carousel groups", () => {
