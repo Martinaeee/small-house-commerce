@@ -73,6 +73,7 @@ export function FulfillmentDialog({
   const [note, setNote] = useState("");
   const [carrier, setCarrier] = useState("");
   const [trackingNumber, setTrackingNumber] = useState("");
+  const [trackingProvider, setTrackingProvider] = useState<"" | "JT_CARGO">("");
 
   useEffect(() => {
     let active = true;
@@ -188,6 +189,7 @@ export function FulfillmentDialog({
       await adminApi.shipOrder(row.id, {
         carrier: carrier.trim(),
         trackingNumber: trackingNumber.trim() || undefined,
+        trackingProvider: trackingProvider || null,
         items: shipItems,
       });
       onDone();
@@ -432,6 +434,19 @@ export function FulfillmentDialog({
                 value={trackingNumber}
                 onChange={(event) => setTrackingNumber(event.target.value)}
               />
+            </Field>
+            <Field label={t("orders_ship_provider")} htmlFor="ship-provider">
+              <select
+                id="ship-provider"
+                value={trackingProvider}
+                onChange={(event) =>
+                  setTrackingProvider(event.target.value as "" | "JT_CARGO")
+                }
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-ink"
+              >
+                <option value="">{t("orders_ship_provider_none")}</option>
+                <option value="JT_CARGO">{t("orders_ship_provider_jt")}</option>
+              </select>
             </Field>
             <div className="flex justify-end gap-3 pt-1">
               <Button type="button" variant="secondary" size="md" onClick={onClose} disabled={busy}>

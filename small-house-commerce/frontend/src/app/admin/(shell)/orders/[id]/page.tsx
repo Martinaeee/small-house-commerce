@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { OrderProcessTimes } from "@/components/admin/orders/workbench/OrderProcessTimes";
+import { JtTracePanel } from "@/components/admin/orders/workbench/JtTracePanel";
 import { Badge } from "@/components/admin/Badge";
 import { Dialog } from "@/components/admin/Dialog";
 import { EmptyState } from "@/components/admin/EmptyState";
@@ -30,6 +31,7 @@ import {
   type SourceType,
 } from "@/lib/admin-api";
 import { errorStatus } from "@/lib/admin-auth";
+import { useAdminI18n } from "@/lib/admin-i18n";
 import { formatOrderOptionsFromSnapshot } from "@/lib/order-options";
 
 // Eligibility sets mirrored verbatim from the Task 5 orders list page.
@@ -152,6 +154,7 @@ function InfoGrid({
 function OrderDetailPage(): ReactNode {
   const params = useParams<{ id: string }>();
   const id = params.id;
+  const { t } = useAdminI18n();
   const { hasPermission } = useAdminAuth();
   const canConfirmPerm = hasPermission("ORDER_CONFIRM");
   const canCancelPerm = hasPermission("ORDER_CANCEL");
@@ -269,9 +272,12 @@ function OrderDetailPage(): ReactNode {
   const [shipQty, setShipQty] = useState<Record<string, number>>({});
   const [shipCarrier, setShipCarrier] = useState("");
   const [shipTracking, setShipTracking] = useState("");
+  const [shipProvider, setShipProvider] = useState<"" | "JT_CARGO">("");
   const [shipError, setShipError] = useState<string | null>(null);
   const [shipBusy, setShipBusy] = useState(false);
   const [signingShipmentId, setShiptSigningId] = useState<string | null>(null);
+  const [jtTraceBusy, setJtTraceBusy] = useState<string | null>(null);
+  const [jtTraceError, setJtTraceError] = useState<Record<string, string>>({});
   const canShipPerm = hasPermission("SHIPMENT_CREATE");
 
   useEffect(() => {
@@ -318,6 +324,7 @@ function OrderDetailPage(): ReactNode {
     setShipQty({});
     setShipCarrier("");
     setShipTracking("");
+    setShipProvider("");
     setShipError(null);
   }
 
@@ -350,6 +357,7 @@ function OrderDetailPage(): ReactNode {
     setShipQty(initial);
     setShipCarrier("");
     setShipTracking("");
+    setShipProvider("");
     setShipOpen(true);
   }, [order, unshippedByLine]);
 
@@ -375,6 +383,7 @@ function OrderDetailPage(): ReactNode {
       await adminApi.shipOrder(order.id, {
         carrier: shipCarrier.trim(),
         trackingNumber: shipTracking.trim() || undefined,
+        trackingProvider: shipProvider || null,
         items,
       });
       setShipOpen(false);
@@ -386,7 +395,27 @@ function OrderDetailPage(): ReactNode {
     } finally {
       if (mounted.current) setShipBusy(false);
     }
-  }, [order, shipQty, shipCarrier, shipTracking, mounted]);
+  }, [order, shipQty, shipCarrier, shipTracking, shipProvider, mounted]);
+
+  const refreshJtTrace = useCallback(async (shipmentId: string) => {
+    setJtTraceBusy(shipmentId);
+    setJtTraceError((current) => {
+      const next = { ...current };
+      delete next[shipmentId];
+      return next;
+    });
+    try {
+      await adminApi.refreshJtTrace(shipmentId);
+      refetch();
+    } catch (err) {
+      setJtTraceError((current) => ({
+        ...current,
+        [shipmentId]: err instanceof Error ? err.message : t("orders_jt_empty"),
+      }));
+    } finally {
+      setJtTraceBusy((current) => (current === shipmentId ? null : current));
+    }
+  }, [refetch, t]);
 
   const signShipment = useCallback(async (shipmentId: string) => {
     if (!order) return;
@@ -1182,7 +1211,14 @@ function OrderDetailPage(): ReactNode {
                   </tr>
                 </thead>
                 <tbody>
-                  {order.shipments.map((sh) => (
+                  {order.shipments.map((sh) => {
+                    const jtEvents = (sh.events ?? []).filter(
+                      (event) =>
+                        event.source === "JT_CARGO" ||
+                        event.normalizedStatus === "UNKNOWN",
+                    );
+                    return (
+                    <>
                     <tr
                       key={sh.id}
                       className="border-b border-border last:border-0"
@@ -1225,7 +1261,24 @@ function OrderDetailPage(): ReactNode {
                         ) : null}
                       </td>
                     </tr>
-                  ))}
+                    {sh.trackingProvider === "JT_CARGO" ? (
+                      <tr key={`${sh.id}-jt`} className="border-b border-border last:border-0">
+                        <td colSpan={7} className="px-3 pb-2">
+                          <JtTracePanel
+                            events={jtEvents}
+                            lastCheckedAt={sh.trackingCheckedAt ?? null}
+                            error={jtTraceError[sh.id] ?? sh.trackingError ?? null}
+                            canRefresh={canShipPerm}
+                            loading={jtTraceBusy === sh.id}
+                            onRefresh={() => refreshJtTrace(sh.id)}
+                            t={t}
+                          />
+                        </td>
+                      </tr>
+                    ) : null}
+                    </>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1768,6 +1821,17 @@ function OrderDetailPage(): ReactNode {
                 placeholder="Optional"
                 className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-ink"
               />
+            </Field>
+            <Field label={t("orders_ship_provider")} htmlFor="ship-provider">
+              <select
+                id="ship-provider"
+                value={shipProvider}
+                onChange={(e) => setShipProvider(e.target.value as "" | "JT_CARGO")}
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-ink"
+              >
+                <option value="">{t("orders_ship_provider_none")}</option>
+                <option value="JT_CARGO">{t("orders_ship_provider_jt")}</option>
+              </select>
             </Field>
           </div>
 

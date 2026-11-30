@@ -228,6 +228,44 @@ describe("FulfillmentDialog", () => {
       expect(api.shipOrder).toHaveBeenCalledWith("order-1", {
         carrier: "LBC",
         trackingNumber: undefined,
+        trackingProvider: null,
+        items: [{ orderItemId: "line-1", quantity: 1 }],
+      }),
+    );
+  });
+
+  it("marks a shipment as J&T-tracked when the operator picks the provider", async () => {
+    api.getOrder.mockResolvedValue(
+      order({
+        shipments: [
+          {
+            id: "ship-old",
+            carrier: "LBC",
+            trackingNumber: "OLD-1",
+            status: "SHIPPING",
+            shippingCost: null,
+            shippedAt: "2026-10-22T10:00:00.000Z",
+            signedAt: null,
+            createdAt: "2026-10-22T10:00:00.000Z",
+            items: [{ id: "si-1", orderItemId: "line-1", quantity: 1 }],
+          },
+        ],
+      }),
+    );
+    renderWithI18n(
+      <FulfillmentDialog kind="ship" row={row} onClose={() => {}} onDone={() => {}} />,
+    );
+
+    expect(await screen.findByText("Left to ship")).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("Carrier"), "J&T Cargo");
+    await userEvent.selectOptions(screen.getByLabelText("Tracking provider"), "JT_CARGO");
+    await userEvent.click(screen.getByRole("button", { name: "Create shipment" }));
+
+    await waitFor(() =>
+      expect(api.shipOrder).toHaveBeenCalledWith("order-1", {
+        carrier: "J&T Cargo",
+        trackingNumber: undefined,
+        trackingProvider: "JT_CARGO",
         items: [{ orderItemId: "line-1", quantity: 1 }],
       }),
     );

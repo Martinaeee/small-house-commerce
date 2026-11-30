@@ -57,3 +57,54 @@ describe("adminApi.listOrders", () => {
     expect(authMock.fetch.mock.calls[0][0]).toBe("/api/v1/admin/orders");
   });
 });
+
+describe("adminApi J&T trace", () => {
+  it("refreshes a J&T trace through the admin endpoint", async () => {
+    authMock.fetch.mockResolvedValueOnce({
+      shipmentId: "shipment-1",
+      refreshedAt: "2026-01-01T00:00:00Z",
+      trackingNumber: "JT-TEST-1",
+    });
+
+    const result = await adminApi.refreshJtTrace("shipment-1");
+
+    expect(authMock.fetch.mock.calls[0][0]).toContain(
+      "/api/v1/admin/jt-cargo/shipments/shipment-1/refresh",
+    );
+    expect(authMock.fetch.mock.calls[0][1]).toMatchObject({ method: "POST" });
+    expect(result.trackingNumber).toBe("JT-TEST-1");
+  });
+
+  it("reads the J&T cargo health through the admin endpoint", async () => {
+    authMock.fetch.mockResolvedValueOnce({
+      enabled: true,
+      pausedUntil: null,
+      lastSuccessAt: null,
+      lastError: null,
+    });
+
+    await adminApi.getJtCargoHealth();
+
+    expect(authMock.fetch.mock.calls[0][0]).toBe("/api/v1/admin/jt-cargo/health");
+  });
+
+  it("sends the tracking provider when creating a shipment", async () => {
+    authMock.fetch.mockResolvedValueOnce({
+      shipmentId: "shipment-1",
+      orderStatus: "SHIPPING",
+      confirmationStatus: "CONFIRMED",
+    });
+
+    await adminApi.shipOrder("order-1", {
+      carrier: "J&T Cargo",
+      trackingNumber: "JT-TEST-1",
+      trackingProvider: "JT_CARGO",
+      items: [{ orderItemId: "line-1", quantity: 1 }],
+    });
+
+    const body = JSON.parse(
+      (authMock.fetch.mock.calls[0][1] as { body: string }).body,
+    );
+    expect(body.trackingProvider).toBe("JT_CARGO");
+  });
+});

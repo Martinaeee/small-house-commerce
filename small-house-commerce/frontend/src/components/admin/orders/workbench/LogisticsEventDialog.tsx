@@ -11,7 +11,7 @@ import {
   type AdminLogisticsEventStatus,
   type AdminShipment,
 } from "@/lib/admin-api";
-import { LOGISTICS_STATUSES, LOGISTICS_STATUS_KEYS } from "./logistics-labels";
+import { MANUAL_LOGISTICS_STATUSES, LOGISTICS_STATUS_KEYS } from "./logistics-labels";
 
 function inputValue(date: Date) {
   const pad = (value: number) => String(value).padStart(2, "0");
@@ -79,7 +79,7 @@ export function LogisticsEventDialog({
             id="logistics-status"
             ariaLabel={t("orders_logistics_status")}
             value={status}
-            options={LOGISTICS_STATUSES.map((value) => ({
+            options={MANUAL_LOGISTICS_STATUSES.map((value) => ({
               value,
               label: t(LOGISTICS_STATUS_KEYS[value]),
             }))}

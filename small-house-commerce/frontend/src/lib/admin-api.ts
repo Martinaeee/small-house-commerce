@@ -660,7 +660,9 @@ export type AdminLogisticsEventStatus =
   | "SIGNED"
   | "FAILED_DELIVERY"
   | "RETURNING"
-  | "RETURNED";
+  | "RETURNED"
+  /** A J&T Cargo scan whose code the mapper could not classify. Display only. */
+  | "UNKNOWN";
 
 export interface AdminLogisticsEvent {
   id: string;
@@ -675,6 +677,19 @@ export interface AdminLogisticsEvent {
   city: string | null;
   rawPayloadReference: string | null;
   createdAt: string;
+  /** Where the scan came from (J&T pull, manual entry, ERP hand-off). */
+  source?: "QIANYI" | "JT_CARGO" | "ADMIN";
+  /** Human-readable J&T scan text, shown verbatim in the admin trace panel. */
+  description?: string | null;
+  scanCode?: string | null;
+  scanType?: string | null;
+  area?: string | null;
+  networkName?: string | null;
+  nextStopName?: string | null;
+  problemType?: string | null;
+  staffName?: string | null;
+  staffContact?: string | null;
+  photoUrls?: string[] | null;
 }
 
 export interface AdminReturnAcceptanceItem {
@@ -707,6 +722,12 @@ export interface AdminShipment {
   createdAt: string;
   items: AdminShipmentItem[];
   events?: AdminLogisticsEvent[];
+  /** Which integration owns automatic tracking, if any. */
+  trackingProvider?: "JT_CARGO" | null;
+  trackingCheckedAt?: string | null;
+  trackingNextCheckAt?: string | null;
+  trackingFailures?: number;
+  trackingError?: string | null;
 }
 
 export interface AdminStatusHistory {
@@ -2167,6 +2188,8 @@ export const adminApi = {
     input: {
       carrier: string;
       trackingNumber?: string;
+      /** Set to JT_CARGO so the backend owns automatic tracking for this box. */
+      trackingProvider?: "JT_CARGO" | null;
       items: { orderItemId: string; quantity: number }[];
     },
   ): Promise<{ shipmentId: string; orderStatus: string; confirmationStatus: string }> =>
@@ -2199,6 +2222,24 @@ export const adminApi = {
     adminAuthedFetch(
       `/api/v1/admin/orders/${encodeURIComponent(orderId)}/shipments/${encodeURIComponent(shipmentId)}/events`,
       { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  // --- J&T Cargo tracking ---
+
+  getJtCargoHealth: (): Promise<{
+    enabled: boolean;
+    pausedUntil: string | null;
+    lastSuccessAt: string | null;
+    lastError: string | null;
+    counts?: { due: number; unknownScans: number };
+  }> => adminAuthedFetch("/api/v1/admin/jt-cargo/health"),
+
+  refreshJtTrace: (
+    shipmentId: string,
+  ): Promise<{ shipmentId: string; refreshedAt: string; trackingNumber: string | null }> =>
+    adminAuthedFetch(
+      `/api/v1/admin/jt-cargo/shipments/${encodeURIComponent(shipmentId)}/refresh`,
+      { method: "POST" },
     ),
 
   // --- RTO / return acceptance (stage 3B) ---

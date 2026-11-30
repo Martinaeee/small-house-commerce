@@ -23,6 +23,7 @@ import {
 import { useCustomerHistory } from "./useCustomerHistory";
 import { LogisticsEventDialog } from "./LogisticsEventDialog";
 import { ReturnAcceptanceDialog } from "./ReturnAcceptanceDialog";
+import { JtTracePanel } from "./JtTracePanel";
 import { LOGISTICS_STATUS_KEYS } from "./logistics-labels";
 
 export type DrawerTab = "overview" | "verify" | "customer" | "goods" | "history";
@@ -120,6 +121,10 @@ export function OrderDrawer({
   // Bumped after a carrier event is recorded so the timeline refetches.
   const [fulfillmentVersion, setFulfillmentVersion] = useState(0);
   const [logisticsShipment, setLogisticsShipment] = useState<AdminShipment | null>(null);
+  // J&T trace manual refresh: one shipment at a time, with its error kept
+  // beside the panel so a rejection is never silent.
+  const [jtTraceBusy, setJtTraceBusy] = useState<string | null>(null);
+  const [jtTraceError, setJtTraceError] = useState<Record<string, string>>({});
   // The operator's on-demand SUNRATE query: one at a time, with its answer
   // kept beside the button so a rejection is never silent.
   const [paymentQuery, setPaymentQuery] = useState<{
@@ -187,6 +192,27 @@ export function OrderDrawer({
     };
   }, [orderId, tab, fulfillmentVersion]);
 
+  async function refreshJtTrace(shipmentId: string) {
+    setJtTraceBusy(shipmentId);
+    setJtTraceError((current) => {
+      const next = { ...current };
+      delete next[shipmentId];
+      return next;
+    });
+    try {
+      await adminApi.refreshJtTrace(shipmentId);
+      onChanged?.();
+      setFulfillmentVersion((version) => version + 1);
+    } catch (err) {
+      setJtTraceError((current) => ({
+        ...current,
+        [shipmentId]: err instanceof Error ? err.message : t("orders_jt_empty"),
+      }));
+    } finally {
+      setJtTraceBusy((current) => (current === shipmentId ? null : current));
+    }
+  }
+
   const fulfillmentForOrder =
     fulfillment?.orderId === orderId ? fulfillment : null;
 
@@ -247,6 +273,7 @@ export function OrderDrawer({
   })();
 
   async function queryPayment(): Promise<void> {
+    if (!row) return;
     setPaymentQuery({ busy: true, message: null, ok: false });
     try {
       const result = await adminApi.queryOrderPayment(row.orderNumber);
@@ -827,21 +854,45 @@ export function OrderDrawer({
                                   ) : null}
                                 </span>
                               </div>
-                              {(shipment.events ?? []).length > 0 ? (
-                                <ul className="mt-1 space-y-0.5">
-                                  {(shipment.events ?? []).slice(0, 3).map((event) => (
-                                    <li key={event.id}>
-                                      {t(LOGISTICS_STATUS_KEYS[event.normalizedStatus])} ·{" "}
-                                      {fullDateTime(event.eventTime)}
-                                      {event.city ? ` · ${event.city}` : ""}
-                                    </li>
-                                  ))}
-                                </ul>
-                              ) : (
-                                <p className="mt-1 text-[11px] text-ink-muted">
-                                  {t("orders_logistics_empty")}
-                                </p>
-                              )}
+                              {(() => {
+                                const businessEvents = (shipment.events ?? []).filter(
+                                  (event) =>
+                                    event.source !== "JT_CARGO" &&
+                                    event.normalizedStatus !== "UNKNOWN",
+                                );
+                                return businessEvents.length > 0 ? (
+                                  <ul className="mt-1 space-y-0.5">
+                                    {businessEvents.slice(0, 3).map((event) => (
+                                      <li key={event.id}>
+                                        {t(LOGISTICS_STATUS_KEYS[event.normalizedStatus])} ·{" "}
+                                        {fullDateTime(event.eventTime)}
+                                        {event.city ? ` · ${event.city}` : ""}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                ) : (
+                                  <p className="mt-1 text-[11px] text-ink-muted">
+                                    {t("orders_logistics_empty")}
+                                  </p>
+                                );
+                              })()}
+                              {shipment.trackingProvider === "JT_CARGO" ? (
+                                <JtTracePanel
+                                  events={(shipment.events ?? []).filter(
+                                    (event) =>
+                                      event.source === "JT_CARGO" ||
+                                      event.normalizedStatus === "UNKNOWN",
+                                  )}
+                                  lastCheckedAt={shipment.trackingCheckedAt ?? null}
+                                  error={
+                                    jtTraceError[shipment.id] ?? shipment.trackingError ?? null
+                                  }
+                                  canRefresh
+                                  loading={jtTraceBusy === shipment.id}
+                                  onRefresh={() => refreshJtTrace(shipment.id)}
+                                  t={t}
+                                />
+                              ) : null}
                             </li>
                           ))}
                         </ul>
