@@ -14,10 +14,22 @@ export type GuestJtEvent = {
   eventTime: Date | string;
 };
 
+// Phone-like structure only: dates, waybills and plain IDs must survive.
+function isPhoneLike(candidate: string): boolean {
+  const digits = candidate.replace(/\D/g, '');
+  if (candidate.includes('+')) return digits.length >= 2;
+  const hasParentheses = candidate.includes('(') || candidate.includes(')');
+  if (hasParentheses) {
+    return digits.length >= 7 || digits.startsWith('09') || digits.startsWith('63');
+  }
+  if (digits.length === 11 && digits.startsWith('09')) return true;
+  if ((digits.length === 10 || digits.length === 11) && digits.startsWith('9')) return true;
+  return (digits.length === 12 || digits.length === 13) && digits.startsWith('63');
+}
+
 function guestText(value: string): string {
   return value.replace(/\+?\(?\d[\d\s()+-]*\d\)?/g, (candidate) =>
-    // Redact longer runs too: adjacent phone numbers must not bypass the limit.
-    candidate.replace(/\D/g, '').length >= 7 ? '[redacted]' : candidate,
+    isPhoneLike(candidate) ? '[redacted]' : candidate,
   );
 }
 

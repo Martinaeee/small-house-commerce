@@ -589,6 +589,14 @@ describe('OrdersService.lookup — J&T guest privacy', () => {
               scanType: field === 'description' ? 'Hub' : 'Received at hub; call +63 (900) 000-0002',
               staffContact: '09000000002',
             },
+            {
+              ...deliveryScan,
+              ...textFields,
+              [field]: 'Received at hub; call 0917-123-4567',
+              scanType: field === 'description' ? 'Hub' : 'Received at hub; call 0917-123-4567',
+              staffContact: '09000000003',
+              eventTime: '2026-05-10T00:00:00.000Z',
+            },
           ],
         }],
       }));
@@ -599,8 +607,15 @@ describe('OrdersService.lookup — J&T guest privacy', () => {
       expect(result.orders[0]!.shipment?.jtTracking.map((event) => event.description)).toEqual([
         'Out for delivery; call [redacted]',
         'Received at hub; call [redacted]',
+        'Received at hub; call [redacted]',
       ]);
-      for (const candidate of ['09000000001', '09000000002', '+63 (900) 000-0002']) {
+      for (const candidate of [
+        '09000000001',
+        '09000000002',
+        '09000000003',
+        '+63 (900) 000-0002',
+        '0917-123-4567',
+      ]) {
         expect(response).not.toContain(candidate);
       }
       expect(response).not.toContain('courierPhone');

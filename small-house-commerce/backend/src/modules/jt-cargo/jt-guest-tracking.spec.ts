@@ -173,7 +173,10 @@ describe('guestJtTracking', () => {
     '+63 (900) 000-0001',
     '0900 000 0001',
     '(0900)0000001',
-    '1234567',
+    '0917-123-4567',
+    '917 123 4567',
+    '+63 917 123 4567',
+    '63 900 000 0001',
     '+123 (456) 789-012-345',
     '09000000001 +63 (900) 000-0002',
   ])('redacts phone-like text in descriptions and scan type fallbacks (%s)', (candidate) => {
@@ -188,20 +191,45 @@ describe('guestJtTracking', () => {
     }
   });
 
+  it.each([
+    '2026-05-09 scan',
+    'Waybill 1234567890',
+    'Waybill 1234567890123',
+    'ID 1234-5678-9012',
+    'Coordinates 14.5995, 120.9842',
+  ])('preserves non-phone dates, waybills, IDs and coordinates (%s)', (text) => {
+    for (const event of [
+      { ...base, description: text, scanType: 'Hub', staffContact: null },
+      { ...base, description: null, scanType: text, staffContact: null },
+    ]) {
+      expect(guestJtTracking([event])[0].description).toBe(text);
+    }
+  });
+
   it('preserves ordinary short numeric references in guest text', () => {
     const result = guestJtTracking([{
       ...base,
-      description: 'Hub 123456: parcel 2, bay 10',
+      description: 'Hub 123456: parcel 2, bay 10, ref 1234567',
       staffContact: null,
     }]);
 
-    expect(result[0].description).toBe('Hub 123456: parcel 2, bay 10');
+    expect(result[0].description).toBe('Hub 123456: parcel 2, bay 10, ref 1234567');
   });
 
-  it('also redacts phone-like contacts from the public location text', () => {
-    const result = guestJtTracking([{ ...base, area: 'CPO (0900) 000-0001' }]);
+  it.each([
+    'CPO (0900) 000-0001',
+    'CPO 0917-123-4567',
+    'CPO +63 917 123 4567',
+  ])('also redacts phone-like contacts from the public location text (%s)', (area) => {
+    const result = guestJtTracking([{ ...base, area }]);
 
     expect(result[0].location).toBe('CPO [redacted], QUEZON-CITY, METRO-MANILA');
+  });
+
+  it('preserves a waybill-like numeric location', () => {
+    const result = guestJtTracking([{ ...base, area: 'CPO 1234567890' }]);
+
+    expect(result[0].location).toBe('CPO 1234567890, QUEZON-CITY, METRO-MANILA');
   });
 
   it.each([
