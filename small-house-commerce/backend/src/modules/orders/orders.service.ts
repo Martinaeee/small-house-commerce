@@ -3209,7 +3209,7 @@ export class OrdersService {
           personalDetailsIncluded: false,
           orders: [
             {
-              ...this.guestOrder(order),
+              ...this.guestOrder(order, false),
               customer: {
                 id: order.customer.id,
                 name: null,
@@ -3227,7 +3227,7 @@ export class OrdersService {
       return {
         matchedBy: 'orderNumber' as const,
         personalDetailsIncluded: true,
-        orders: [this.guestOrder(order)],
+        orders: [this.guestOrder(order, true)],
       };
     }
 
@@ -3248,7 +3248,7 @@ export class OrdersService {
     return {
       matchedBy: 'phone' as const,
       personalDetailsIncluded: true,
-      orders: orders.map((order) => this.guestOrder(order)),
+      orders: orders.map((order) => this.guestOrder(order, true)),
     };
   }
 
@@ -3280,7 +3280,7 @@ export class OrdersService {
         } | null;
       } | null;
     }>;
-  }>(order: T) {
+  }>(order: T, personalDetailsIncluded: boolean) {
     const { shipments, ...rest } = order as T & {
       shipments?: Array<{
         carrier: string;
@@ -3308,7 +3308,13 @@ export class OrdersService {
             })),
           jtTracking: guestJtTracking(
             (shipments[0].events ?? []).filter((event) => event.source === 'JT_CARGO'),
-            { signedAt: shipments[0].signedAt },
+            {
+              signedAt: shipments[0].signedAt,
+              // The courier's phone is a personal detail: an unverified
+              // (order-number-only) lookup keeps the scans but loses the
+              // contact, exactly like the name and address above.
+              includeCourierPhone: personalDetailsIncluded,
+            },
           ),
         }
       : null;

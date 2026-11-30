@@ -85,6 +85,16 @@ function formatDateTime(value: string): string {
   return manilaDateTime.format(new Date(value));
 }
 
+/**
+ * The backend stamps a scan with the epoch (1970-01-01) when the carrier
+ * sent an unparseable time. That is a sentinel, not a real scan — a shopper
+ * must never see a 1970 row.
+ */
+function hasUsableScanTime(value: string): boolean {
+  const at = new Date(value).getTime();
+  return Number.isFinite(at) && at > 0;
+}
+
 function Chevron({ open }: { open: boolean }) {
   return (
     <svg
@@ -249,8 +259,11 @@ function OrderCard({
     order.orderStatus === "CANCELLED" || order.orderStatus === "DENIED";
   // J&T's own scans are a separate trail from the business status timeline.
   // The backend already decided which scan carries the (latest) courier
-  // phone; older responses have no jtTracking at all.
-  const jtTrackingRows = order.shipment?.jtTracking ?? [];
+  // phone; older responses have no jtTracking at all. Epoch-stamped rows
+  // are invalid-time sentinels and are dropped.
+  const jtTrackingRows = (order.shipment?.jtTracking ?? []).filter((event) =>
+    hasUsableScanTime(event.at),
+  );
 
   const address = personalDetailsIncluded ? order.shippingAddress : null;
   const addressLines = address
@@ -528,29 +541,35 @@ function OrderCard({
                   </li>
                 ))}
               </ol>
-              {/* J&T's own scans, kept below the business timeline. The
-                  courier phone is shown only on the supplied latest row —
-                  the backend suppresses it after signing, and an older row
-                  must never surface a historical contact. */}
+              {/* J&T's own scans, kept below the business timeline under
+                  their own heading. The courier phone is shown only on the
+                  supplied latest row, and only once the caller has proven
+                  the order with a phone — the backend suppresses it after
+                  signing, and an older row must never surface a historical
+                  contact. */}
               {jtTrackingRows.length > 0 ? (
-                <ol
-                  data-testid={`track-jt-tracking-${order.orderNumber}`}
-                  className="mt-3 space-y-1 border-t border-border pt-2.5 text-[13px] text-ink-secondary"
-                >
-                  {jtTrackingRows.map((event, index) => (
-                    <li key={`${event.at}-${index}`}>
-                      <span className="font-medium text-ink">
-                        {event.description}
-                      </span>
-                      {" · "}
-                      {formatDateTime(event.at)}
-                      {event.location ? ` · ${event.location}` : ""}
-                      {event.courierPhone && index === jtTrackingRows.length - 1
-                        ? ` · ${event.courierPhone}`
-                        : ""}
-                    </li>
-                  ))}
-                </ol>
+                <div data-testid={`track-jt-tracking-${order.orderNumber}`}>
+                  <p className="mt-3 border-t border-border pt-2.5 text-[13px] font-medium text-ink">
+                    J&amp;T scans
+                  </p>
+                  <ol className="mt-1.5 space-y-1 text-[13px] text-ink-secondary">
+                    {jtTrackingRows.map((event, index) => (
+                      <li key={`${event.at}-${index}`}>
+                        <span className="font-medium text-ink">
+                          {event.description}
+                        </span>
+                        {" · "}
+                        {formatDateTime(event.at)}
+                        {event.location ? ` · ${event.location}` : ""}
+                        {personalDetailsIncluded &&
+                        event.courierPhone &&
+                        index === jtTrackingRows.length - 1
+                          ? ` · Courier · ${event.courierPhone}`
+                          : ""}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
               ) : null}
             </Section>
           ) : null}

@@ -366,11 +366,91 @@ describe("carrier tracking", () => {
     expect(screen.getByText("SHIPDOC · JT-TEST-1")).toBeInTheDocument();
 
     const scans = screen.getByTestId("track-jt-tracking-PH100006");
+    expect(within(scans).getByText("J&T scans")).toBeInTheDocument();
     expect(scans).toHaveTextContent("Out for delivery");
     expect(scans).toHaveTextContent("Arrived at hub");
     expect(scans).toHaveTextContent("QUEZON CITY");
-    // Only the supplied latest scan carries the courier's phone.
-    expect(scans).toHaveTextContent("09000000000");
+    // Only the supplied latest scan carries the courier's phone, labelled.
+    expect(scans).toHaveTextContent("Courier · 09000000000");
+  });
+
+  it("hides the courier phone when the payload lacks verified details", () => {
+    renderList(
+      result({
+        personalDetailsIncluded: false,
+        orders: [
+          order({
+            orderStatus: "CONFIRMED",
+            customer: {
+              id: "customer-1",
+              name: null,
+              normalizedPhone: null,
+              email: null,
+            },
+            shippingAddress: null,
+            shipment: {
+              carrier: "SHIPDOC",
+              trackingNumber: "JT-TEST-1",
+              shippedAt: "2026-05-01T00:00:00Z",
+              signedAt: null,
+              tracking: [],
+              jtTracking: [
+                {
+                  description: "Out for delivery",
+                  location: "QUEZON CITY",
+                  at: "2026-05-09T01:57:32Z",
+                  courierPhone: "09000000000",
+                },
+              ],
+            },
+          }),
+        ],
+      }),
+    );
+
+    // Defense in depth: even a payload that still carried a phone must not
+    // surface it to a caller who has not verified the order.
+    const scans = screen.getByTestId("track-jt-tracking-PH100006");
+    expect(scans).toHaveTextContent("Out for delivery");
+    expect(scans).not.toHaveTextContent("09000000000");
+    expect(scans).not.toHaveTextContent("Courier");
+  });
+
+  it("drops scans whose time is the invalid-epoch sentinel", () => {
+    renderList(
+      result({
+        orders: [
+          order({
+            orderStatus: "CONFIRMED",
+            shipment: {
+              carrier: "SHIPDOC",
+              trackingNumber: "JT-TEST-1",
+              shippedAt: "2026-05-01T00:00:00Z",
+              signedAt: null,
+              tracking: [],
+              jtTracking: [
+                {
+                  description: "Scan",
+                  location: "METRO MANILA",
+                  at: "1970-01-01T00:00:00.000Z",
+                  courierPhone: "09000000009",
+                },
+                {
+                  description: "Out for delivery",
+                  location: "QUEZON CITY",
+                  at: "2026-05-09T01:57:32Z",
+                },
+              ],
+            },
+          }),
+        ],
+      }),
+    );
+
+    const scans = screen.getByTestId("track-jt-tracking-PH100006");
+    expect(scans).not.toHaveTextContent("1970");
+    expect(scans).not.toHaveTextContent("09000000009");
+    expect(scans).toHaveTextContent("Out for delivery");
   });
 
   it("hides a courier phone attached to a historical scan", () => {

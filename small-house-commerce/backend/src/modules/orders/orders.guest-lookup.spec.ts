@@ -458,6 +458,10 @@ describe('OrdersService.lookup — J&T guest privacy', () => {
 
     const result = await service.lookup(orderNumber, phone);
 
+    // An unverified (order-number-only) lookup keeps the safe scan rows but
+    // must not hand out the courier's phone: it is a personal detail, like
+    // the customer name and delivery address withheld above.
+    const personalDetailsIncluded = Boolean(phone);
     expect(result.orders[0]!.shipment).toEqual({
       carrier: 'J&T Cargo',
       trackingNumber: 'JT-TEST-1',
@@ -474,11 +478,18 @@ describe('OrdersService.lookup — J&T guest privacy', () => {
           description: 'Out for delivery',
           location: 'CPO, QUEZON-CITY, METRO-MANILA',
           at: '2026-05-09T00:00:00.000Z',
-          courierPhone: '09000000000',
+          ...(personalDetailsIncluded
+            ? { courierPhone: '09000000000' }
+            : {}),
         },
       ],
     });
     const response = JSON.stringify(result);
+    if (!personalDetailsIncluded) {
+      expect(result.personalDetailsIncluded).toBe(false);
+      expect(response).not.toContain('courierPhone');
+      expect(response).not.toContain('09000000000');
+    }
     for (const privateValue of [
       '09000000001', 'internal', 'staffContact', 'staffName', 'scanCode',
       'scanType', 'networkName', 'nextStopName', 'problemType', 'photoUrls',
@@ -486,6 +497,26 @@ describe('OrdersService.lookup — J&T guest privacy', () => {
     ]) {
       expect(response).not.toContain(privateValue);
     }
+  });
+
+  it('hides the courier phone from an order-number-only lookup', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findUnique.mockResolvedValue(orderRecord({
+      shipments: [{ ...trackingShipment, events: [deliveryScan] }],
+    }));
+
+    // The order number is guessable (PH10xxxxx), so it proves nothing about
+    // the caller: the scans stay, the courier's live phone does not.
+    const result = await service.lookup('PH100001', null);
+
+    expect(result.personalDetailsIncluded).toBe(false);
+    expect(result.orders[0]!.shipment?.jtTracking).toHaveLength(1);
+    expect(result.orders[0]!.shipment?.jtTracking?.[0]).not.toHaveProperty(
+      'courierPhone',
+    );
+    const response = JSON.stringify(result);
+    expect(response).not.toContain('courierPhone');
+    expect(response).not.toContain('09000000000');
   });
 
   it('hides every phone once the latest J&T event is no longer out for delivery', async () => {

@@ -266,6 +266,16 @@ describe('guestJtTracking', () => {
     expect(result[0]).toHaveProperty('courierPhone', '09000000000');
   });
 
+  it('omits the contact when the lookup did not verify personal details', () => {
+    const result = guestJtTracking([base], {
+      signedAt: null,
+      includeCourierPhone: false,
+    });
+
+    expect(result[0]).not.toHaveProperty('courierPhone');
+    expect(result[0]?.description).toBeTruthy();
+  });
+
   it('returns an empty timeline without events', () => {
     expect(guestJtTracking([])).toEqual([]);
   });

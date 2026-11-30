@@ -35,7 +35,7 @@ function guestText(value: string): string {
 
 export function guestJtTracking(
   events: GuestJtEvent[],
-  context: { signedAt?: Date | string | null } = {},
+  context: { signedAt?: Date | string | null; includeCourierPhone?: boolean } = {},
 ) {
   // Qianyi's authoritative signing settles the delivery even if J&T's
   // out-for-delivery scan is the last row that stopped polling.
@@ -63,7 +63,8 @@ export function guestJtTracking(
       description: guestText(event.description ?? event.scanType ?? 'Scan'),
       location: guestText([event.area, event.city, event.province].filter(Boolean).join(', ')) || null,
       at: Number.isNaN(at.getTime()) ? new Date(0).toISOString() : at.toISOString(),
-      ...(chronologyKnown && uniqueLatest && !signed && index === latestIndex && isDelivery && phone
+      ...(context.includeCourierPhone !== false &&
+      chronologyKnown && uniqueLatest && !signed && index === latestIndex && isDelivery && phone
         ? { courierPhone: phone }
         : {}),
     };
