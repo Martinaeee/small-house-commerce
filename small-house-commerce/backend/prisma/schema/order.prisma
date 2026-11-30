@@ -361,6 +361,14 @@ model Shipment {
   createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  // Carrier tracking automation. The provider is stored explicitly (never
+  // inferred from `carrier`); the schedule columns drive repeated polling.
+  trackingProvider    CarrierTrackingProvider? @map("tracking_provider")
+  trackingCheckedAt   DateTime?                @map("tracking_checked_at") @db.Timestamptz(3)
+  trackingNextCheckAt DateTime?                @map("tracking_next_check_at") @db.Timestamptz(3)
+  trackingFailures    Int                      @default(0) @map("tracking_failures")
+  trackingError       String?                  @map("tracking_error")
+
   order             Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
   warehouse         Warehouse          @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   items             ShipmentItem[]
@@ -368,12 +376,16 @@ model Shipment {
   returnAcceptances ReturnAcceptance[]
 
   @@index([orderId])
+  @@index([trackingProvider, trackingNextCheckAt])
   @@map("shipments")
 }
 
 /// §65 normalized delivery states. The carrier's own wording stays in
-/// `external_status`; business rules only read this value.
+/// `external_status`; business rules only read this value. UNKNOWN records a
+/// scan we could not map to a business state; it is information only, never a
+/// trigger for inventory or order transitions.
 enum LogisticsEventStatus {
+  UNKNOWN
   SHIPPED
   IN_TRANSIT
   OUT_FOR_DELIVERY
@@ -381,6 +393,21 @@ enum LogisticsEventStatus {
   FAILED_DELIVERY
   RETURNING
   RETURNED
+}
+
+/// Which carrier-specific tracker produced a shipment's events. Stored
+/// explicitly so tracking is never inferred from the free-text `carrier`.
+enum CarrierTrackingProvider {
+  JT_CARGO
+}
+
+/// Where a logistics event came from. QIANYI is the historical default so
+/// existing rows stay valid; the J&T tracker and manual admin entry are
+/// separate sources so provenance is never guessed.
+enum LogisticsEventSource {
+  QIANYI
+  JT_CARGO
+  ADMIN
 }
 
 /// §64-66 what the carrier reported, kept verbatim alongside the normalized
@@ -399,6 +426,21 @@ model LogisticsEvent {
   city                String?
   rawPayloadReference String?              @map("raw_payload_reference")
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  // Provenance and raw carrier scan detail. source defaults to QIANYI so
+  // historical rows remain valid; the remaining columns are additive and
+  // nullable, set only by trackers/adapters that provide the field.
+  source          LogisticsEventSource @default(QIANYI)
+  description     String?
+  scanCode        String? @map("scan_code")
+  scanType        String? @map("scan_type")
+  area            String?
+  networkName     String? @map("network_name")
+  nextStopName    String? @map("next_stop_name")
+  problemType     String? @map("problem_type")
+  staffName       String? @map("staff_name")
+  staffContact    String? @map("staff_contact")
+  photoUrls       Json? @map("photo_urls")
+  rawPayload      Json? @map("raw_payload")
 
   shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
 
