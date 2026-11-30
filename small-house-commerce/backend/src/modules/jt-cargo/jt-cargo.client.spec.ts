@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { JtCargoClient, JtCargoError } from './jt-cargo.client.js';
+import { JtCargoClient } from './jt-cargo.client.js';
 import { jtHeaderDigest } from './jt-cargo.signing.js';
 
 const KEY = 'p'.repeat(32);
@@ -35,17 +35,23 @@ describe('JtCargoClient.trace', () => {
   });
 
   it.each([
-    [145003030, 'AUTH'],
-    [145003031, 'BUSINESS_AUTH'],
-    [145003100, 'VALIDATION'],
-  ])('classifies business code %s as %s', async (code, kind) => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => response({ code, msg: 'failure' })),
-    );
-    const client = new JtCargoClient(config);
-    await expect(client.trace(['JT-TEST-1'])).rejects.toMatchObject({ kind });
-  });
+    [145003030, 'AUTH', false],
+    [145003031, 'BUSINESS_AUTH', false],
+    [145003100, 'VALIDATION', false],
+  ])(
+    'classifies business code %s as %s (retryable=%s)',
+    async (code, kind, retryable) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => response({ code, msg: 'failure' })),
+      );
+      const client = new JtCargoClient(config);
+      await expect(client.trace(['JT-TEST-1'])).rejects.toMatchObject({
+        kind,
+        retryable,
+      });
+    },
+  );
 
   it('classifies a non-JSON body as PARSE', async () => {
     vi.stubGlobal(
@@ -71,5 +77,71 @@ describe('JtCargoClient.trace', () => {
     );
     const client = new JtCargoClient(config);
     await expect(client.trace(['JT-TEST-1'])).resolves.toHaveLength(1);
+  });
+
+  it('returns no items when data is null', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({ code: 1, msg: 'success', data: null })),
+    );
+    const client = new JtCargoClient(config);
+    await expect(client.trace(['JT-TEST-1'])).resolves.toEqual([]);
+  });
+
+  it('marks a transport failure as retryable TRANSPORT', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('network down');
+      }),
+    );
+    const client = new JtCargoClient(config);
+    await expect(client.trace(['JT-TEST-1'])).rejects.toMatchObject({
+      kind: 'TRANSPORT',
+      retryable: true,
+    });
+  });
+
+  it('marks a 5xx response as retryable SERVER', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({ code: 1, msg: 'boom' }, 500)),
+    );
+    const client = new JtCargoClient(config);
+    await expect(client.trace(['JT-TEST-1'])).rejects.toMatchObject({
+      kind: 'SERVER',
+      retryable: true,
+    });
+  });
+
+  it('marks HTTP 429 as retryable so a rate-limited batch backs off', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({ code: 0, msg: 'too many requests' }, 429)),
+    );
+    const client = new JtCargoClient(config);
+    await expect(client.trace(['JT-TEST-1'])).rejects.toMatchObject({
+      kind: 'SERVER',
+      retryable: true,
+    });
+  });
+
+  it('marks a body-read interruption as retryable TRANSPORT', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        return {
+          status: 200,
+          text: async () => {
+            throw new Error('terminated');
+          },
+        } as unknown as Response;
+      }),
+    );
+    const client = new JtCargoClient(config);
+    await expect(client.trace(['JT-TEST-1'])).rejects.toMatchObject({
+      kind: 'TRANSPORT',
+      retryable: true,
+    });
   });
 });

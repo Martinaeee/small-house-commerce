@@ -71,52 +71,71 @@ export class JtCargoClient {
     const bizContent = JSON.stringify(payload);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
-    let response: Response;
     try {
-      response = await fetch(
-        `${this.config.baseUrl}/webopenplatformapi/api/logistics/trace`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            apiAccount: this.config.apiAccount,
-            digest: jtHeaderDigest(bizContent, this.config.privateKey),
-            timestamp: String(Date.now()),
+      let response: Response;
+      try {
+        response = await fetch(
+          `${this.config.baseUrl}/webopenplatformapi/api/logistics/trace`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              apiAccount: this.config.apiAccount,
+              digest: jtHeaderDigest(bizContent, this.config.privateKey),
+              timestamp: String(Date.now()),
+            },
+            body: encodeForm(bizContent).toString(),
+            signal: controller.signal,
           },
-          body: encodeForm(bizContent).toString(),
-          signal: controller.signal,
-        },
-      );
-    } catch (error) {
-      throw new JtCargoError('TRANSPORT', '', String(error), true);
+        );
+      } catch (error) {
+        throw new JtCargoError('TRANSPORT', '', String(error), true);
+      }
+      if (response.status >= 500) {
+        throw new JtCargoError(
+          'SERVER',
+          String(response.status),
+          'J&T server error',
+          true,
+        );
+      }
+      if (response.status === 429) {
+        throw new JtCargoError(
+          'SERVER',
+          String(response.status),
+          'J&T rate limited',
+          true,
+        );
+      }
+      // Read the body while the abort timer is still armed: a mid-body stall
+      // aborts the stream, and an interruption/reset must be retryable so a
+      // single bad hop does not 24h-fail the whole batch.
+      let raw: string;
+      try {
+        raw = await response.text();
+      } catch (error) {
+        throw new JtCargoError('TRANSPORT', '', String(error), true);
+      }
+      let body: { code?: string | number; msg?: string; data?: unknown };
+      try {
+        body = JSON.parse(raw) as { code?: string | number; msg?: string; data?: unknown };
+      } catch {
+        throw new JtCargoError('PARSE', '', 'J&T returned a non-JSON body');
+      }
+      const code = String(body.code ?? '');
+      if (code !== '1') {
+        throw new JtCargoError(
+          classify(code),
+          code,
+          body.msg ?? 'J&T request failed',
+        );
+      }
+      const data = body.data;
+      if (Array.isArray(data)) return data as JtTraceItem[];
+      if (data && typeof data === 'object') return [data as JtTraceItem];
+      return [];
     } finally {
       clearTimeout(timer);
     }
-    if (response.status >= 500) {
-      throw new JtCargoError(
-        'SERVER',
-        String(response.status),
-        'J&T server error',
-        true,
-      );
-    }
-    let body: { code?: string | number; msg?: string; data?: unknown };
-    try {
-      body = await response.json();
-    } catch {
-      throw new JtCargoError('PARSE', '', 'J&T returned a non-JSON body');
-    }
-    const code = String(body.code ?? '');
-    if (code !== '1') {
-      throw new JtCargoError(
-        classify(code),
-        code,
-        body.msg ?? 'J&T request failed',
-      );
-    }
-    const data = body.data;
-    if (Array.isArray(data)) return data as JtTraceItem[];
-    if (data && typeof data === 'object') return [data as JtTraceItem];
-    return [];
   }
 }
