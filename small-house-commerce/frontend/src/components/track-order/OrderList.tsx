@@ -68,8 +68,21 @@ const manilaDate = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
 });
 
+const manilaDateTime = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Manila",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
 function formatDate(value: string): string {
   return manilaDate.format(new Date(value));
+}
+
+function formatDateTime(value: string): string {
+  return manilaDateTime.format(new Date(value));
 }
 
 function Chevron({ open }: { open: boolean }) {
@@ -234,6 +247,10 @@ function OrderCard({
   const currentStatus = timeline[timeline.length - 1]?.label ?? "";
   const statusIsProblem =
     order.orderStatus === "CANCELLED" || order.orderStatus === "DENIED";
+  // J&T's own scans are a separate trail from the business status timeline.
+  // The backend already decided which scan carries the (latest) courier
+  // phone; older responses have no jtTracking at all.
+  const jtTrackingRows = order.shipment?.jtTracking ?? [];
 
   const address = personalDetailsIncluded ? order.shippingAddress : null;
   const addressLines = address
@@ -511,6 +528,30 @@ function OrderCard({
                   </li>
                 ))}
               </ol>
+              {/* J&T's own scans, kept below the business timeline. The
+                  courier phone is shown only on the supplied latest row —
+                  the backend suppresses it after signing, and an older row
+                  must never surface a historical contact. */}
+              {jtTrackingRows.length > 0 ? (
+                <ol
+                  data-testid={`track-jt-tracking-${order.orderNumber}`}
+                  className="mt-3 space-y-1 border-t border-border pt-2.5 text-[13px] text-ink-secondary"
+                >
+                  {jtTrackingRows.map((event, index) => (
+                    <li key={`${event.at}-${index}`}>
+                      <span className="font-medium text-ink">
+                        {event.description}
+                      </span>
+                      {" · "}
+                      {formatDateTime(event.at)}
+                      {event.location ? ` · ${event.location}` : ""}
+                      {event.courierPhone && index === jtTrackingRows.length - 1
+                        ? ` · ${event.courierPhone}`
+                        : ""}
+                    </li>
+                  ))}
+                </ol>
+              ) : null}
             </Section>
           ) : null}
 

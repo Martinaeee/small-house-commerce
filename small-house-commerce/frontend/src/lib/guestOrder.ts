@@ -126,12 +126,33 @@ export interface GuestOrderView {
   shipment?: GuestOrderShipment | null;
 }
 
+/**
+ * One carrier (J&T) scan as a verified guest may see it. The backend keeps
+ * the raw payload, scan type and staff contact to itself; `courierPhone` is
+ * supplied only for the unique latest out-for-delivery scan and is empty
+ * once the parcel is signed, so the UI must render it as-is and never
+ * reconstruct or cache a historical contact.
+ */
+export interface GuestJtTrackingEvent {
+  description: string;
+  location: string | null;
+  at: string;
+  courierPhone?: string;
+}
+
 export interface GuestOrderShipment {
   carrier: string;
   trackingNumber: string | null;
   shippedAt: string;
   signedAt: string | null;
+  /** The business status timeline (order-level carrier states). */
   tracking: Array<{ status: string; at: string }>;
+  /**
+   * J&T's own scans, kept apart from `tracking` because an UNKNOWN scan is
+   * informational, not a business-status update. Absent on older responses
+   * (and when no J&T scan has been recorded), so render it as optional.
+   */
+  jtTracking?: GuestJtTrackingEvent[];
 }
 
 /** The guest lookup response: one or more orders and how they were found. */

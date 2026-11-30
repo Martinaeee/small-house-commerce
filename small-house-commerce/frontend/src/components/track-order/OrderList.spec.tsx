@@ -324,4 +324,115 @@ describe("carrier tracking", () => {
     renderList(result({ orders: [order({ shipment: null })] }));
     expect(screen.queryByText("Tracking")).not.toBeInTheDocument();
   });
+
+  it("renders guest J&T scan rows beside the business status timeline", () => {
+    renderList(
+      result({
+        orders: [
+          order({
+            orderStatus: "CONFIRMED",
+            shipment: {
+              carrier: "SHIPDOC",
+              trackingNumber: "JT-TEST-1",
+              shippedAt: "2026-05-01T00:00:00Z",
+              signedAt: null,
+              tracking: [
+                {
+                  status: "IN_TRANSIT",
+                  at: "2026-05-07T02:00:00.000Z",
+                },
+              ],
+              jtTracking: [
+                {
+                  description: "Arrived at hub",
+                  location: "METRO MANILA",
+                  at: "2026-05-08T00:00:00Z",
+                },
+                {
+                  description: "Out for delivery",
+                  location: "QUEZON CITY",
+                  at: "2026-05-09T01:57:32Z",
+                  courierPhone: "09000000000",
+                },
+              ],
+            },
+          }),
+        ],
+      }),
+    );
+
+    // The business status timeline is still there, separate from the scans.
+    expect(screen.getByText("In transit")).toBeInTheDocument();
+    expect(screen.getByText("SHIPDOC · JT-TEST-1")).toBeInTheDocument();
+
+    const scans = screen.getByTestId("track-jt-tracking-PH100006");
+    expect(scans).toHaveTextContent("Out for delivery");
+    expect(scans).toHaveTextContent("Arrived at hub");
+    expect(scans).toHaveTextContent("QUEZON CITY");
+    // Only the supplied latest scan carries the courier's phone.
+    expect(scans).toHaveTextContent("09000000000");
+  });
+
+  it("hides a courier phone attached to a historical scan", () => {
+    renderList(
+      result({
+        orders: [
+          order({
+            orderStatus: "CONFIRMED",
+            shipment: {
+              carrier: "SHIPDOC",
+              trackingNumber: "JT-TEST-1",
+              shippedAt: "2026-05-01T00:00:00Z",
+              signedAt: null,
+              tracking: [],
+              jtTracking: [
+                {
+                  description: "Scan",
+                  location: "METRO MANILA",
+                  at: "2026-05-08T00:00:00Z",
+                  courierPhone: "09990000000",
+                },
+                {
+                  description: "Out for delivery",
+                  location: "QUEZON CITY",
+                  at: "2026-05-09T01:57:32Z",
+                },
+              ],
+            },
+          }),
+        ],
+      }),
+    );
+
+    const scans = screen.getByTestId("track-jt-tracking-PH100006");
+    expect(scans).toHaveTextContent("Out for delivery");
+    // The UI never surfaces a phone from a scan that is not the latest one.
+    expect(scans).not.toHaveTextContent("09990000000");
+    expect(screen.queryByText(/09990000000/)).toBeNull();
+  });
+
+  it("renders an older response without jtTracking unchanged", () => {
+    renderList(
+      result({
+        orders: [
+          order({
+            orderStatus: "SHIPPING",
+            shipment: {
+              carrier: "SHIPDOC",
+              trackingNumber: "TRACK123",
+              shippedAt: "2026-10-28T02:00:00.000Z",
+              signedAt: null,
+              tracking: [
+                { status: "SHIPPED", at: "2026-10-28T02:00:00.000Z" },
+                { status: "IN_TRANSIT", at: "2026-10-29T02:00:00.000Z" },
+              ],
+            },
+          }),
+        ],
+      }),
+    );
+
+    expect(screen.getByText("In transit")).toBeInTheDocument();
+    expect(screen.queryByTestId("track-jt-tracking-PH100006")).toBeNull();
+  });
 });
