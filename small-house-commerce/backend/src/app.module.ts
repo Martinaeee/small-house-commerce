@@ -25,6 +25,7 @@ import { SystemStatusModule } from './modules/system-status/system-status.module
 import { AnalyticsModule } from './modules/analytics/analytics.module.js';
 import { MetaCapiModule } from './modules/meta-capi/meta-capi.module.js';
 import { QianyiModule } from './modules/qianyi/qianyi.module.js';
+import { JtCargoModule } from './modules/jt-cargo/jt-cargo.module.js';
 import { ShortLinksModule } from './modules/short-links/short-links.module.js';
 import { configuration } from './config/configuration.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -65,6 +66,7 @@ import { UsersModule } from './modules/users/users.module.js';
     AnalyticsModule,
     MetaCapiModule,
     QianyiModule,
+    JtCargoModule,
     ShortLinksModule,
   ],
   controllers: [AppController],

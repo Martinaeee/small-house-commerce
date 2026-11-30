@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { configuration } from './configuration.js';
+import { configuration, projectConfiguration } from './configuration.js';
+import { parseEnv } from './env.validation.js';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -24,4 +25,18 @@ describe('email application configuration', () => {
       storefrontBaseUrl: 'https://luwag.ph',
     });
   });
+});
+
+it('projects J&T Cargo trace settings into ConfigService keys', () => {
+  const env = parseEnv({
+    DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/shop_test',
+    JWT_SECRET: 'x'.repeat(32),
+    JT_CARGO_TRACE_ENABLED: 'true',
+    JT_CARGO_API_ACCOUNT: 'api-account-synthetic',
+    JT_CARGO_PRIVATE_KEY: 'p'.repeat(32),
+  });
+  const tree = projectConfiguration(env);
+  expect(tree.jtCargo.traceEnabled).toBe('true');
+  expect(tree.jtCargo.apiAccount).toBe('api-account-synthetic');
+  expect(tree.jtCargo.baseUrl).toBe('https://openapi.jtcargo.com.ph');
 });

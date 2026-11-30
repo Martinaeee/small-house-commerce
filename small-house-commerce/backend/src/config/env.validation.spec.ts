@@ -49,6 +49,40 @@ describe('qianyi environment validation', () => {
   });
 });
 
+describe('J&T Cargo environment validation', () => {
+  const jt = {
+    JT_CARGO_API_ACCOUNT: 'api-account-synthetic',
+    JT_CARGO_PRIVATE_KEY: 'p'.repeat(32),
+  };
+
+  it('stays disabled when the flag is absent', () => {
+    expect(parseEnv(required).JT_CARGO_TRACE_ENABLED).toBeUndefined();
+  });
+
+  it('requires both credentials when trace is enabled', () => {
+    expect(() =>
+      parseEnv({ ...required, JT_CARGO_TRACE_ENABLED: 'true' }),
+    ).toThrow(/JT_CARGO_API_ACCOUNT/);
+  });
+
+  it('accepts the synthetic trace configuration', () => {
+    const env = parseEnv({ ...required, ...jt, JT_CARGO_TRACE_ENABLED: '1' });
+    expect(env.JT_CARGO_API_ACCOUNT).toBe(jt.JT_CARGO_API_ACCOUNT);
+    expect(env.JT_CARGO_PRIVATE_KEY).toBe(jt.JT_CARGO_PRIVATE_KEY);
+  });
+
+  it('rejects a non-official J&T host', () => {
+    expect(() =>
+      parseEnv({
+        ...required,
+        ...jt,
+        JT_CARGO_TRACE_ENABLED: 'true',
+        JT_CARGO_BASE_URL: 'https://example.com',
+      }),
+    ).toThrow(/official J&T Cargo host/);
+  });
+});
+
 describe('email environment validation', () => {
   it('allows the log gateway without provider configuration', () => {
     const parsed = parseEnv(required);

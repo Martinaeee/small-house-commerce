@@ -201,6 +201,34 @@ export const envSchema = z.object({
   SUNRATE_SIGN_KEY: z.preprocess(blankAsUndefined, z.string().min(16).max(128).optional()),
   // Public site origin for gateway frontURL / backURL construction.
   PAYMENTS_PUBLIC_BASE_URL: z.preprocess(blankAsUndefined, z.string().url().optional()),
+  // J&T Cargo tracing. Credentials are optional so an unconfigured deployment
+  // boots unchanged; the superRefine below refuses a half-configured switch-on.
+  JT_CARGO_TRACE_ENABLED: z.preprocess(
+    blankAsUndefined,
+    z.enum(['true', 'false', '1']).optional(),
+  ),
+  JT_CARGO_BASE_URL: z
+    .preprocess(
+      blankAsUndefined,
+      z.string().url().refine(
+        (value) =>
+          value === 'https://openapi.jtcargo.com.ph' ||
+          value === 'https://demoopenapi.jtcargo.com.ph',
+        { message: 'JT_CARGO_BASE_URL must be an official J&T Cargo host' },
+      ).optional(),
+    ),
+  JT_CARGO_API_ACCOUNT: z.preprocess(
+    blankAsUndefined,
+    z.string().min(8).max(64).optional(),
+  ),
+  JT_CARGO_PRIVATE_KEY: z.preprocess(
+    blankAsUndefined,
+    z.string().min(32).max(128).optional(),
+  ),
+  QIANYI_TRACKING_PROVIDER: z.preprocess(
+    blankAsUndefined,
+    z.enum(['JT_CARGO', 'NONE']).optional(),
+  ),
 }).superRefine((env, ctx) => {
   if (env.EMAIL_API_KEY && !env.EMAIL_FROM) {
     ctx.addIssue({
@@ -255,6 +283,17 @@ export const envSchema = z.object({
           code: 'custom',
           path: [key],
           message: `${key} is required when SUNRATE_ENABLED is true`,
+        });
+      }
+    }
+  }
+  if (env.JT_CARGO_TRACE_ENABLED === 'true' || env.JT_CARGO_TRACE_ENABLED === '1') {
+    for (const key of ['JT_CARGO_API_ACCOUNT', 'JT_CARGO_PRIVATE_KEY'] as const) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `${key} is required when JT_CARGO_TRACE_ENABLED is true`,
         });
       }
     }
