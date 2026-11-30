@@ -223,7 +223,7 @@ export const envSchema = z.object({
   ),
   JT_CARGO_PRIVATE_KEY: z.preprocess(
     blankAsUndefined,
-    z.string().min(32).max(128).optional(),
+    z.string().min(16).max(4096).optional(),
   ),
   QIANYI_TRACKING_PROVIDER: z.preprocess(
     blankAsUndefined,

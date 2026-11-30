@@ -81,6 +81,37 @@ describe('J&T Cargo environment validation', () => {
       }),
     ).toThrow(/official J&T Cargo host/);
   });
+
+  it('accepts a long (PEM-length) synthetic private key when trace is enabled', () => {
+    const longKey = 'p'.repeat(2048);
+    const env = parseEnv({
+      ...required,
+      ...jt,
+      JT_CARGO_PRIVATE_KEY: longKey,
+      JT_CARGO_TRACE_ENABLED: 'true',
+    });
+    expect(env.JT_CARGO_PRIVATE_KEY).toBe(longKey);
+  });
+
+  it('rejects a blank or too-short private key even with an account set', () => {
+    const account = 'api-account-synthetic';
+    expect(() =>
+      parseEnv({
+        ...required,
+        JT_CARGO_TRACE_ENABLED: 'true',
+        JT_CARGO_API_ACCOUNT: account,
+        JT_CARGO_PRIVATE_KEY: '   ',
+      }),
+    ).toThrow(/JT_CARGO_PRIVATE_KEY/);
+    expect(() =>
+      parseEnv({
+        ...required,
+        JT_CARGO_TRACE_ENABLED: 'true',
+        JT_CARGO_API_ACCOUNT: account,
+        JT_CARGO_PRIVATE_KEY: 'too-short',
+      }),
+    ).toThrow(/JT_CARGO_PRIVATE_KEY/);
+  });
 });
 
 describe('email environment validation', () => {
