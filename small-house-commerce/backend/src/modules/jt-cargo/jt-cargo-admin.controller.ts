@@ -1,0 +1,45 @@
+import { Controller, Get, Header, Param, Post, UseGuards } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { Permissions } from '../auth/permissions.decorator.js';
+import { PermissionsGuard } from '../auth/permissions.guard.js';
+import { JtTraceScheduler } from './jt-trace.scheduler.js';
+
+@Controller('admin/jt-cargo')
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@Permissions('SYSTEM_SETTINGS_EDIT')
+export class JtCargoAdminController {
+  constructor(
+    private readonly scheduler: JtTraceScheduler,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  @Get('health')
+  @Header('Cache-Control', 'private, no-store')
+  health() {
+    return this.scheduler.health();
+  }
+
+  @Post('shipments/:shipmentId/refresh')
+  @Permissions('SHIPMENT_CREATE')
+  async refresh(@Param('shipmentId') shipmentId: string) {
+    await this.scheduler.refresh(shipmentId);
+    const shipment = await this.prisma.shipment.findUnique({
+      where: { id: shipmentId },
+      select: { orderId: true, trackingNumber: true },
+    });
+    if (!shipment) throw new Error('Shipment not found');
+    await this.prisma.orderNote.create({
+      data: {
+        orderId: shipment.orderId,
+        noteType: 'SYSTEM',
+        content: 'J&T Cargo trace refreshed manually',
+      },
+    });
+    return {
+      shipmentId,
+      refreshedAt: new Date().toISOString(),
+      trackingNumber: shipment.trackingNumber,
+    };
+  }
+}

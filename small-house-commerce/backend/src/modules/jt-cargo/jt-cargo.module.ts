@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthModule } from '../auth/auth.module.js';
 import { LogisticsEventService } from '../orders/logistics-event.service.js';
+import { JtCargoAdminController } from './jt-cargo-admin.controller.js';
 import { JtCargoClient } from './jt-cargo.client.js';
 import { readJtCargoConfig } from './jt-cargo.config.js';
 import { JtTraceScheduler } from './jt-trace.scheduler.js';
@@ -16,7 +17,7 @@ import { JtTraceService } from './jt-trace.service.js';
  */
 @Module({
   imports: [AuthModule],
-  controllers: [],
+  controllers: [JtCargoAdminController],
   providers: [
     {
       provide: JtCargoClient,
