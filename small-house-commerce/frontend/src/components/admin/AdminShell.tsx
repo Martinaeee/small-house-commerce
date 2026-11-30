@@ -153,6 +153,12 @@ const NAV_ITEMS: NavEntry[] = [
       },
       {
         kind: "item",
+        href: "/admin/settings/jt-cargo",
+        labelKey: "nav_jt_cargo",
+        permission: "SYSTEM_SETTINGS_EDIT",
+      },
+      {
+        kind: "item",
         href: "/admin/settings/payments",
         labelKey: "nav_payments",
         permission: "SYSTEM_SETTINGS_EDIT",
