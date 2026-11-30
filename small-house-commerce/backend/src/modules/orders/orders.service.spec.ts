@@ -2,7 +2,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { InventoryService } from '../inventory/inventory.service.js';
-import { checkoutSchema } from './dto/order.dto.js';
+import { checkoutSchema, shipOrderSchema } from './dto/order.dto.js';
 import { idempotencyFingerprint } from './order-idempotency.js';
 import { buildBundleSnapshot } from './order-item-snapshot.js';
 import { OrdersService } from './orders.service.js';
@@ -539,6 +539,32 @@ describe('OrdersService.ship (§22.3, gates from workbench §6.1)', () => {
     expect(tx.orderNote.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ noteType: 'WAREHOUSE' }) }),
     );
+  });
+
+  it('does not infer the manual tracking provider from J&T carrier text', async () => {
+    const { service, prisma, tx } = createHarness();
+    prisma.order.findUnique.mockResolvedValue(confirmedOrder());
+    const input = shipOrderSchema.parse({ carrier: 'J&T', trackingNumber: 'JT-123', items: shipInput.items });
+
+    await service.ship('order-1', input, 'op-1');
+
+    expect(tx.shipment.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ carrier: 'J&T', trackingNumber: 'JT-123', trackingProvider: null, createdBy: 'op-1' }),
+    }));
+  });
+
+  it('rejects an unknown tracking provider at the ship DTO boundary', () => {
+    const parsed = shipOrderSchema.safeParse({ ...shipInput, trackingProvider: 'UNKNOWN_PROVIDER' });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(parsed.error.issues).toEqual(expect.arrayContaining([
+        expect.objectContaining({ path: ['trackingProvider'] }),
+      ]));
+    }
+  });
+
+  it.each(['JT_CARGO', null, undefined])('accepts trackingProvider=%s at the ship DTO boundary', (trackingProvider) => {
+    expect(shipOrderSchema.parse({ ...shipInput, trackingProvider }).trackingProvider).toBe(trackingProvider);
   });
 
   it('keeps the order SHIPPING when a second partial shipment is added', async () => {

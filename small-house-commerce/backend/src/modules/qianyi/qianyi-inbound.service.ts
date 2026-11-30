@@ -207,10 +207,16 @@ export class QianyiInboundService {
     if (!parcel) return;
     const trackingNumber = qianyiField(payload, 'trackingNumber', 'trackNumber');
     const carrier = qianyiCarrier(parcel.carrier, payload.carrier);
-    if (carrier !== parcel.carrier || (!parcel.trackingNumber && trackingNumber)) {
+    const learnsTrackingNumber = !parcel.trackingNumber && Boolean(trackingNumber);
+    if (carrier !== parcel.carrier || learnsTrackingNumber) {
+      // Binding a manual shipment to an outbound does not transfer ownership:
+      // manual rows retain their creator and require explicit provider selection.
+      const qianyiOwned = Boolean(parcel.qianyiOutboundNumber) && parcel.createdBy === null;
+      const provider = learnsTrackingNumber && qianyiOwned && this.config.trackingProvider === 'JT_CARGO'
+        ? 'JT_CARGO' : null;
       await tx.shipment.update({ where: { id: parcel.id }, data: { carrier,
         trackingNumber: parcel.trackingNumber || trackingNumber || null,
-        trackingProvider: parcel.trackingProvider ?? (this.config.trackingProvider === 'JT_CARGO' ? 'JT_CARGO' : null) } });
+        trackingProvider: parcel.trackingProvider ?? provider } });
     }
   }
 
