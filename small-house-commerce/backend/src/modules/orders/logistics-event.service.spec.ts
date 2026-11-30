@@ -116,6 +116,23 @@ describe('LogisticsEventService', () => {
     expect(db.events).toHaveLength(2);
   });
 
+  it('reads back the existing row when a concurrent insert wins the unique key', async () => {
+    const { service, prisma } = createHarness();
+    const existing = { id: 'ev-race', shipmentId: SHIPMENT_ID };
+    // The pre-check misses the row, the insert loses the race, and the
+    // post-race read finds the winner.
+    prisma.logisticsEvent.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(existing);
+    prisma.logisticsEvent.create.mockRejectedValueOnce({ code: 'P2002' });
+    await expect(service.record(ORDER_ID, SHIPMENT_ID, {
+      source: 'JT_CARGO',
+      normalizedStatus: 'UNKNOWN',
+      externalEventId: 'fingerprint-1',
+      eventTime: new Date(),
+    })).resolves.toBe(existing);
+  });
+
   it('refuses a shipment that belongs to a different order', async () => {
     const { service } = createHarness();
     await expect(

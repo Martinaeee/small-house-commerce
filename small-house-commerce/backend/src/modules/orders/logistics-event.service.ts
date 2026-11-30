@@ -3,6 +3,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 
 export type LogisticsStatus =
+  | 'UNKNOWN'
   | 'SHIPPED'
   | 'IN_TRANSIT'
   | 'OUT_FOR_DELIVERY'
@@ -11,13 +12,27 @@ export type LogisticsStatus =
   | 'RETURNING'
   | 'RETURNED';
 
+export type LogisticsSource = 'QIANYI' | 'JT_CARGO' | 'ADMIN';
+
 export interface RecordLogisticsEventInput {
   normalizedStatus: LogisticsStatus;
+  source?: LogisticsSource;
   externalStatus?: string | null;
   externalEventId?: string | null;
   eventTime?: Date | null;
   province?: string | null;
   city?: string | null;
+  area?: string | null;
+  description?: string | null;
+  scanCode?: string | null;
+  scanType?: string | null;
+  networkName?: string | null;
+  nextStopName?: string | null;
+  problemType?: string | null;
+  staffName?: string | null;
+  staffContact?: string | null;
+  photoUrls?: Prisma.InputJsonValue | null;
+  rawPayload?: Prisma.InputJsonValue | null;
   rawPayloadReference?: string | null;
 }
 
@@ -60,18 +75,39 @@ export class LogisticsEventService {
     });
     if (existing) return existing;
 
-    return client.logisticsEvent.create({
-      data: {
-        shipmentId,
-        carrier: shipment.carrier,
-        externalEventId,
-        externalStatus: input.externalStatus ?? input.normalizedStatus,
-        normalizedStatus: input.normalizedStatus,
-        eventTime,
-        province: input.province ?? null,
-        city: input.city ?? null,
-        rawPayloadReference: input.rawPayloadReference ?? null,
-      },
-    });
+    try {
+      return await client.logisticsEvent.create({
+        data: {
+          shipmentId,
+          carrier: shipment.carrier,
+          source: input.source ?? 'QIANYI',
+          externalEventId,
+          externalStatus: input.externalStatus ?? input.normalizedStatus,
+          normalizedStatus: input.normalizedStatus,
+          eventTime,
+          province: input.province ?? null,
+          city: input.city ?? null,
+          area: input.area ?? null,
+          description: input.description ?? null,
+          scanCode: input.scanCode ?? null,
+          scanType: input.scanType ?? null,
+          networkName: input.networkName ?? null,
+          nextStopName: input.nextStopName ?? null,
+          problemType: input.problemType ?? null,
+          staffName: input.staffName ?? null,
+          staffContact: input.staffContact ?? null,
+          photoUrls: input.photoUrls ?? Prisma.DbNull,
+          rawPayload: input.rawPayload ?? Prisma.DbNull,
+          rawPayloadReference: input.rawPayloadReference ?? null,
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'P2002' || !externalEventId) throw error;
+      const raced = await client.logisticsEvent.findFirst({
+        where: { shipmentId, externalEventId },
+      });
+      if (!raced) throw error;
+      return raced;
+    }
   }
 }
