@@ -345,6 +345,7 @@ describe('OrdersService.lookup — carrier tracking', () => {
         { status: 'SHIPPED', at: '2026-10-28T02:00:00.000Z' },
         { status: 'IN_TRANSIT', at: '2026-10-29T02:00:00.000Z' },
       ],
+      jtTracking: [],
     });
     // Internal ids must not reach the shopper.
     expect(JSON.stringify(result.orders[0])).not.toContain('wh-1');
@@ -358,5 +359,237 @@ describe('OrdersService.lookup — carrier tracking', () => {
     const result = await service.lookup('PH100001', '0917 123 4567');
 
     expect(result.orders[0]!.shipment).toBeNull();
+  });
+
+  it('never leaks a historical courier phone or raw payload to a guest', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findUnique.mockResolvedValue(orderRecord({
+      shipments: [{
+        id: 'ship-1',
+        warehouseId: 'wh-1',
+        createdBy: 'user-1',
+        shippingCost: '0',
+        carrier: 'J&T Cargo',
+        trackingNumber: 'JT-TEST-1',
+        trackingProvider: 'JT_CARGO',
+        shippedAt: '2026-05-07T00:00:00.000Z',
+        signedAt: null,
+        events: [
+          {
+            normalizedStatus: 'UNKNOWN',
+            externalStatus: 'Out for delivery',
+            eventTime: '2026-05-08T00:00:00.000Z',
+            staffContact: '09170000001',
+            rawPayload: { private: 'internal' },
+          },
+          {
+            normalizedStatus: 'UNKNOWN',
+            externalStatus: 'Out for delivery',
+            eventTime: '2026-05-09T00:00:00.000Z',
+            staffContact: '09170000002',
+            rawPayload: { private: 'internal' },
+          },
+        ],
+      }],
+    }));
+
+    const result = await service.lookup('PH100001', '0917 123 4567');
+    const response = JSON.stringify(result);
+    expect(response).not.toContain('09170000001');
+    expect(response).not.toContain('09170000002');
+    expect(response).not.toContain('rawPayload');
+  });
+});
+
+const trackingShipment = {
+  id: 'ship-1',
+  warehouseId: 'wh-1',
+  createdBy: 'user-1',
+  shippingCost: '0',
+  carrier: 'J&T Cargo',
+  trackingNumber: 'JT-TEST-1',
+  trackingProvider: 'JT_CARGO',
+  shippedAt: '2026-05-07T00:00:00.000Z',
+  signedAt: null,
+};
+
+const deliveryScan = {
+  source: 'JT_CARGO',
+  normalizedStatus: 'UNKNOWN',
+  description: 'Out for delivery',
+  scanType: 'Out for delivery',
+  province: 'METRO-MANILA',
+  city: 'QUEZON-CITY',
+  area: 'CPO',
+  staffContact: '09000000000',
+  eventTime: '2026-05-09T00:00:00.000Z',
+  scanCode: 'internal-code',
+  staffName: 'Internal staff',
+  networkName: 'Internal network',
+  nextStopName: 'Internal next stop',
+  problemType: 'Internal problem',
+  photoUrls: ['https://example.invalid/private-photo'],
+  rawPayload: { private: 'internal' },
+  rawPayloadReference: 'internal-reference',
+};
+
+describe('OrdersService.lookup — J&T guest privacy', () => {
+  it.each([
+    { label: 'order number alone', orderNumber: 'PH100001', phone: null },
+    { label: 'both fields', orderNumber: 'PH100001', phone: '0917 123 4567' },
+    { label: 'phone alone', orderNumber: null, phone: '0917 123 4567' },
+  ])('allowlists J&T scans for $label', async ({ orderNumber, phone }) => {
+    const { service, prisma } = createHarness();
+    const order = orderRecord({
+      shipments: [{
+        ...trackingShipment,
+        events: [
+          deliveryScan,
+          {
+            ...deliveryScan,
+            staffContact: '09000000001',
+            eventTime: '2026-05-08T00:00:00.000Z',
+          },
+        ],
+      }],
+    });
+    prisma.order.findUnique.mockResolvedValue(order);
+    prisma.order.findMany.mockResolvedValue([order]);
+
+    const result = await service.lookup(orderNumber, phone);
+
+    expect(result.orders[0]!.shipment).toEqual({
+      carrier: 'J&T Cargo',
+      trackingNumber: 'JT-TEST-1',
+      shippedAt: '2026-05-07T00:00:00.000Z',
+      signedAt: null,
+      tracking: [],
+      jtTracking: [
+        {
+          description: 'Out for delivery',
+          location: 'CPO, QUEZON-CITY, METRO-MANILA',
+          at: '2026-05-08T00:00:00.000Z',
+        },
+        {
+          description: 'Out for delivery',
+          location: 'CPO, QUEZON-CITY, METRO-MANILA',
+          at: '2026-05-09T00:00:00.000Z',
+          courierPhone: '09000000000',
+        },
+      ],
+    });
+    const response = JSON.stringify(result);
+    for (const privateValue of [
+      '09000000001', 'internal', 'staffContact', 'staffName', 'scanCode',
+      'scanType', 'networkName', 'nextStopName', 'problemType', 'photoUrls',
+      'rawPayload', 'wh-1', 'user-1', 'shippingCost', 'trackingProvider',
+    ]) {
+      expect(response).not.toContain(privateValue);
+    }
+  });
+
+  it('hides every phone once the latest J&T event is no longer out for delivery', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findUnique.mockResolvedValue(orderRecord({
+      shipments: [{
+        ...trackingShipment,
+        events: [
+          { ...deliveryScan, eventTime: '2026-05-08T00:00:00.000Z' },
+          { ...deliveryScan, description: 'Delivered', scanType: 'Delivered' },
+        ],
+      }],
+    }));
+
+    const result = await service.lookup('PH100001', '0917 123 4567');
+
+    expect(result.orders[0]!.shipment?.jtTracking).toHaveLength(2);
+    const response = JSON.stringify(result);
+    expect(response).not.toContain('09000000000');
+    expect(response).not.toContain('courierPhone');
+    expect(response).not.toContain('staffContact');
+  });
+
+  it('keeps the business timeline and statuses separate from J&T UNKNOWN scans', async () => {
+    const { service, prisma } = createHarness();
+    const statusHistory = [{
+      id: 'history-1',
+      statusDomain: 'ORDER',
+      oldStatus: 'NEW',
+      newStatus: 'IN_TRANSIT',
+      createdAt: '2026-05-07T00:00:00.000Z',
+    }];
+    const order = orderRecord({
+      orderStatus: 'IN_TRANSIT',
+      statusHistory,
+      shipments: [{
+        ...trackingShipment,
+        events: [
+          {
+            ...deliveryScan,
+            source: 'QIANYI',
+            normalizedStatus: 'IN_TRANSIT',
+            staffContact: '09000000002',
+            eventTime: '2026-05-07T00:00:00.000Z',
+          },
+          deliveryScan,
+        ],
+      }],
+    });
+    prisma.order.findUnique.mockResolvedValue(order);
+
+    const result = await service.lookup('PH100001', '0917 123 4567');
+    const guest = result.orders[0]!;
+
+    expect(guest.orderStatus).toBe('IN_TRANSIT');
+    expect(guest.statusHistory).toEqual(statusHistory);
+    expect(guest.shipment?.tracking).toEqual([
+      { status: 'IN_TRANSIT', at: '2026-05-07T00:00:00.000Z' },
+    ]);
+    expect(guest.shipment?.jtTracking).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toContain('09000000002');
+    expect(order.orderStatus).toBe('IN_TRANSIT');
+    expect(order.statusHistory).toEqual(statusHistory);
+  });
+
+  it.each([undefined, [], [{ ...deliveryScan, source: 'QIANYI' }]])(
+    'returns an empty J&T timeline when there are no J&T events (%j)',
+    async (events) => {
+      const { service, prisma } = createHarness();
+      prisma.order.findUnique.mockResolvedValue(orderRecord({
+        shipments: [{ ...trackingShipment, events }],
+      }));
+
+      const result = await service.lookup('PH100001', '0917 123 4567');
+
+      expect(result.orders[0]!.shipment?.jtTracking).toEqual([]);
+      expect(JSON.stringify(result)).not.toContain('courierPhone');
+    },
+  );
+
+  it('selects only the guest event projection inputs on both query paths', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findUnique.mockResolvedValue(orderRecord());
+    prisma.order.findMany.mockResolvedValue([orderRecord()]);
+
+    await service.lookup('PH100001', null);
+    await service.lookup(null, '0917 123 4567');
+
+    for (const query of [
+      prisma.order.findUnique.mock.calls[0]?.[0],
+      prisma.order.findMany.mock.calls[0]?.[0],
+    ]) {
+      expect(query.include.shipments.select.events.select).toEqual({
+        source: true,
+        normalizedStatus: true,
+        description: true,
+        scanType: true,
+        province: true,
+        city: true,
+        area: true,
+        networkName: true,
+        staffContact: true,
+        eventTime: true,
+      });
+    }
   });
 });

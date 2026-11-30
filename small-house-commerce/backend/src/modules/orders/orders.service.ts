@@ -24,6 +24,7 @@ import {
   type BundleRequirement,
 } from '../inventory/bundle-inventory.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { guestJtTracking, type GuestJtEvent } from '../jt-cargo/jt-guest-tracking.js';
 import { MarketingTouchService } from '../marketing/marketing-touch.service.js';
 import type { AdIdMissingReason, AdidSource } from '../marketing/marketing-attribution.js';
 import { MetaCapiService } from '../meta-capi/meta-capi.service.js';
@@ -202,9 +203,8 @@ const GUEST_ORDER_INCLUDE = {
     },
   },
   shippingAddress: true,
-  // The shopper's carrier timeline. Only the fields the guest projection
-  // forwards are selected here, so warehouse ids and operator ids never leave
-  // the database.
+  // Inputs for the public carrier projection, never the full event graph.
+  // Warehouse/operator ids, raw payloads and photos are not selected.
   shipments: {
     orderBy: { shippedAt: 'asc' as const },
     select: {
@@ -214,7 +214,18 @@ const GUEST_ORDER_INCLUDE = {
       signedAt: true,
       events: {
         orderBy: { eventTime: 'asc' as const },
-        select: { normalizedStatus: true, eventTime: true },
+        select: {
+          source: true,
+          normalizedStatus: true,
+          description: true,
+          scanType: true,
+          province: true,
+          city: true,
+          area: true,
+          networkName: true,
+          staffContact: true,
+          eventTime: true,
+        },
       },
     },
   },
@@ -3252,10 +3263,7 @@ export class OrdersService {
       trackingNumber: string | null;
       shippedAt: Date | string;
       signedAt: Date | string | null;
-      events?: Array<{
-        normalizedStatus: string;
-        eventTime: Date | string;
-      }>;
+      events?: Array<GuestJtEvent & { normalizedStatus: string }>;
     }>;
     items: Array<{
       optionSnapshot: unknown;
@@ -3280,7 +3288,7 @@ export class OrdersService {
         trackingNumber: string | null;
         shippedAt: Date | string;
         signedAt: Date | string | null;
-        events?: Array<{ normalizedStatus: string; eventTime: Date | string }>;
+        events?: Array<GuestJtEvent & { normalizedStatus: string }>;
       }>;
     };
     const iso = (value: Date | string) => new Date(value).toISOString();
@@ -3292,10 +3300,16 @@ export class OrdersService {
           trackingNumber: shipments[0].trackingNumber,
           shippedAt: iso(shipments[0].shippedAt),
           signedAt: shipments[0].signedAt ? iso(shipments[0].signedAt) : null,
-          tracking: (shipments[0].events ?? []).map((event) => ({
-            status: event.normalizedStatus,
-            at: iso(event.eventTime),
-          })),
+          // J&T UNKNOWN scans are informational, not business-status updates.
+          tracking: (shipments[0].events ?? [])
+            .filter((event) => event.source !== 'JT_CARGO')
+            .map((event) => ({
+              status: event.normalizedStatus,
+              at: iso(event.eventTime),
+            })),
+          jtTracking: guestJtTracking(
+            (shipments[0].events ?? []).filter((event) => event.source === 'JT_CARGO'),
+          ),
         }
       : null;
     return {
