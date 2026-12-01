@@ -1,6 +1,6 @@
-import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { describe, expect, it, vi } from 'vitest';
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, RequestMethod, ServiceUnavailableException } from '@nestjs/common';
 import { PERMISSIONS_KEY } from '../../auth/permissions.decorator.js';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard.js';
 import { PermissionsGuard } from '../../auth/permissions.guard.js';
@@ -110,5 +110,46 @@ describe('AdminOrdersController permission rules', () => {
 
     await controller.get('order-1', USER);
     expect(orders.get).toHaveBeenCalledWith('order-1', true);
+  });
+
+  it('rechecks shipping cost with ORDER_CONFIRM and delegates without touching totals', async () => {
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        AdminOrdersController.prototype.recheckShippingCost,
+      ),
+    ).toEqual(['ORDER_CONFIRM']);
+    expect(
+      Reflect.getMetadata(
+        PATH_METADATA,
+        AdminOrdersController.prototype.recheckShippingCost,
+      ),
+    ).toBe(':id/shipping-cost/recheck');
+    expect(
+      Reflect.getMetadata(
+        METHOD_METADATA,
+        AdminOrdersController.prototype.recheckShippingCost,
+      ),
+    ).toBe(RequestMethod.POST);
+
+    const cost = { recheck: vi.fn(async () => ({ id: 'estimate-3' })) };
+    const controller = new AdminOrdersController(
+      { confirm: vi.fn(), updateStatus: vi.fn(), list: vi.fn(), get: vi.fn() } as never,
+      {} as never,
+      { record: vi.fn() } as never,
+      { list: vi.fn(), accept: vi.fn() } as never,
+      { has: vi.fn(async () => true) } as never,
+      cost as never,
+    );
+    const recheck = await controller.recheckShippingCost('order-1');
+    expect(cost.recheck).toHaveBeenCalledWith('order-1');
+    expect(recheck).toEqual({ id: 'estimate-3' });
+  });
+
+  it('returns 503 for a shipping-cost recheck when the cost service is absent', async () => {
+    const { controller } = harness(() => Promise.resolve(true));
+    await expect(
+      controller.recheckShippingCost('order-1'),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });

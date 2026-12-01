@@ -4,6 +4,7 @@ import { AuthModule } from '../auth/auth.module.js';
 import { LogisticsEventService } from '../orders/logistics-event.service.js';
 import { JtAddressMapper } from './jt-address-mapper.js';
 import { JtCargoAdminController } from './jt-cargo-admin.controller.js';
+import { JtCargoCostAdminController } from './jt-cargo-cost-admin.controller.js';
 import { JtCargoClient } from './jt-cargo.client.js';
 import { readJtCargoConfig, type JtCargoConfig } from './jt-cargo.config.js';
 import { JtCostInputService } from './jt-cost-input.service.js';
@@ -21,7 +22,7 @@ import { JtTraceService } from './jt-trace.service.js';
  */
 @Module({
   imports: [AuthModule],
-  controllers: [JtCargoAdminController],
+  controllers: [JtCargoAdminController, JtCargoCostAdminController],
   providers: [
     {
       provide: JT_CARGO_CONFIG,

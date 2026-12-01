@@ -3,11 +3,13 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Optional,
   Param,
   Patch,
   Post,
   Query,
   Req,
+  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
@@ -23,6 +25,7 @@ import { OrderVerificationService } from '../verification.service.js';
 import { LogisticsEventService } from '../logistics-event.service.js';
 import { ReturnAcceptanceService } from '../return-acceptance.service.js';
 import { PermissionsService } from '../../auth/permissions.service.js';
+import { JtCostService } from '../../jt-cargo/jt-cost.service.js';
 import {
   acceptReturnSchema,
   addCustomerNoteSchema,
@@ -71,6 +74,7 @@ export class AdminOrdersController {
     private readonly logisticsEvents: LogisticsEventService,
     private readonly returns: ReturnAcceptanceService,
     private readonly permissions: PermissionsService,
+    @Optional() private readonly jtCost?: JtCostService,
   ) {}
 
   @Get()
@@ -209,6 +213,20 @@ export class AdminOrdersController {
       throw new ForbiddenException('裁决「取消订单」需要 ORDER_CANCEL 权限');
     }
     return this.ordersService.confirm(id, user.userId, body);
+  }
+
+  /**
+   * Cost spec §8.7: a recheck appends a fresh MANUAL_RECHECK snapshot and
+   * re-quotes through the normal worker. It never edits customer shipping or
+   * order totals, and prior snapshots stay as evidence.
+   */
+  @Post(':id/shipping-cost/recheck')
+  @Permissions('ORDER_CONFIRM')
+  async recheckShippingCost(@Param('id') id: string) {
+    if (!this.jtCost) {
+      throw new ServiceUnavailableException('J&T cost is not configured');
+    }
+    return this.jtCost.recheck(id);
   }
 
   @Post(':id/cancel')
