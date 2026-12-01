@@ -85,7 +85,7 @@ export function DetailCarousel({
               <img
                 src={optimizedUploadImage(block.url, 1280)}
                 srcSet={optimizedUploadImageSrcSet(block.url, COLUMN_IMAGE_WIDTHS)}
-                sizes="(min-width: 768px) 720px, 100vw"
+                sizes="(min-width: 1024px) 880px, 100vw"
                 alt={block.altText ?? ""}
                 loading={slide === 0 ? "eager" : "lazy"}
                 onLoad={
