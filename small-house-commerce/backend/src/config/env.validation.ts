@@ -247,15 +247,15 @@ export const envSchema = z.object({
   ),
   JT_CARGO_FREIGHT_VAT_RATE: z.preprocess(
     blankAsUndefined,
-    z.string().regex(/^0\.\d+$/, 'JT_CARGO_FREIGHT_VAT_RATE must be a decimal rate').optional(),
+    z.string().regex(/^0\.(?![0]+$)\d+$/, 'JT_CARGO_FREIGHT_VAT_RATE must be a decimal rate').optional(),
   ),
   JT_CARGO_COD_FEE_RATE: z.preprocess(
     blankAsUndefined,
-    z.string().regex(/^0\.\d+$/, 'JT_CARGO_COD_FEE_RATE must be a decimal rate').optional(),
+    z.string().regex(/^0\.(?![0]+$)\d+$/, 'JT_CARGO_COD_FEE_RATE must be a decimal rate').optional(),
   ),
   JT_CARGO_COD_FEE_VAT_RATE: z.preprocess(
     blankAsUndefined,
-    z.string().regex(/^0\.\d+$/, 'JT_CARGO_COD_FEE_VAT_RATE must be a decimal rate').optional(),
+    z.string().regex(/^0\.(?![0]+$)\d+$/, 'JT_CARGO_COD_FEE_VAT_RATE must be a decimal rate').optional(),
   ),
 }).superRefine((env, ctx) => {
   if (env.EMAIL_API_KEY && !env.EMAIL_FROM) {

@@ -138,6 +138,12 @@ describe('J&T Cargo cost environment validation', () => {
     ).toThrow(/JT_CARGO_FREIGHT_VAT_RATE/);
   });
 
+  it('rejects a zero rate', () => {
+    expect(() =>
+      parseEnv({ ...required, ...base, JT_CARGO_FREIGHT_VAT_RATE: '0.0' }),
+    ).toThrow(/JT_CARGO_FREIGHT_VAT_RATE/);
+  });
+
   it('accepts synthetic cost configuration', () => {
     const parsed = parseEnv({ ...required, ...base });
     expect(parsed.JT_CARGO_COD_FEE_RATE).toBe('0.03');

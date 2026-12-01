@@ -40,7 +40,13 @@ export function readJtCargoConfig(config: ConfigService): JtCargoConfig {
     costEnabled:
       (costFlag === 'true' || costFlag === '1') &&
       Boolean(
-        customerCode && passwordCipher && freightVatRate && codFeeRate && codFeeVatRate,
+        apiAccount &&
+          privateKey &&
+          customerCode &&
+          passwordCipher &&
+          freightVatRate &&
+          codFeeRate &&
+          codFeeVatRate,
       ),
     customerCode,
     passwordCipher,

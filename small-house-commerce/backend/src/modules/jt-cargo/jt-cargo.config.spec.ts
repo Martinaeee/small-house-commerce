@@ -40,6 +40,8 @@ describe('readJtCargoConfig', () => {
     const result = readJtCargoConfig(
       config({
         'jtCargo.costEnabled': '1',
+        'jtCargo.apiAccount': 'api-account-synthetic',
+        'jtCargo.privateKey': 'p'.repeat(32),
         'jtCargo.customerCode': 'CUSTOMER-SYNTHETIC',
         'jtCargo.passwordCipher': 'A'.repeat(32),
         'jtCargo.freightVatRate': '0.12',
@@ -49,6 +51,22 @@ describe('readJtCargoConfig', () => {
     );
     expect(result.costEnabled).toBe(true);
     expect(result.freightVatRate).toBe('0.12');
+  });
+
+  it('keeps cost disabled when signing credentials are blank', () => {
+    const result = readJtCargoConfig(
+      config({
+        'jtCargo.costEnabled': 'true',
+        'jtCargo.apiAccount': '',
+        'jtCargo.privateKey': '',
+        'jtCargo.customerCode': 'CUSTOMER-SYNTHETIC',
+        'jtCargo.passwordCipher': 'A'.repeat(32),
+        'jtCargo.freightVatRate': '0.12',
+        'jtCargo.codFeeRate': '0.03',
+        'jtCargo.codFeeVatRate': '0.12',
+      }),
+    );
+    expect(result.costEnabled).toBe(false);
   });
 
   it('enables a complete configuration', () => {
