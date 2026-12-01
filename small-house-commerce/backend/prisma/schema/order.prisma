@@ -115,6 +115,7 @@ model Warehouse {
   inventoryMovements InventoryMovement[]
   reservations       InventoryReservation[]
   shipments          Shipment[]
+  jtWarehouseProfile JtWarehouseProfile?
 
   @@map("warehouses")
 }
@@ -259,6 +260,7 @@ model Order {
   verificationApprovals   OrderVerificationApproval[]
   handoverEvents          OrderHandoverEvent[]
   returnAcceptances       ReturnAcceptance[]
+  shippingCostEstimates   ShippingCostEstimate[]
 
   @@index([customerId])
   @@index([orderStatus])
@@ -275,17 +277,17 @@ model Order {
 /// Permanent-delete audit. Deliberately no FK to Order: the row must survive
 /// the deletion it records.
 model OrderDeletionLog {
-  id            String   @id @default(uuid(7)) @db.Uuid
-  orderId       String   @map("order_id") @db.Uuid
-  orderNumber   String   @map("order_number")
-  orderStatus   String   @map("order_status")
-  customerId    String?  @map("customer_id") @db.Uuid
-  grandTotal    Decimal? @map("grand_total") @db.Decimal(10, 2)
+  id           String   @id @default(uuid(7)) @db.Uuid
+  orderId      String   @map("order_id") @db.Uuid
+  orderNumber  String   @map("order_number")
+  orderStatus  String   @map("order_status")
+  customerId   String?  @map("customer_id") @db.Uuid
+  grandTotal   Decimal? @map("grand_total") @db.Decimal(10, 2)
   /// none = never reached Qianyi; closed = external sales order closed first.
-  qianyiAction  String?  @map("qianyi_action")
-  snapshot      Json
-  operatorId    String?  @map("operator_id") @db.Uuid
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  qianyiAction String?  @map("qianyi_action")
+  snapshot     Json
+  operatorId   String?  @map("operator_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([orderId])
   @@index([createdAt])
@@ -369,11 +371,12 @@ model Shipment {
   trackingFailures    Int                      @default(0) @map("tracking_failures")
   trackingError       String?                  @map("tracking_error")
 
-  order             Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  warehouse         Warehouse          @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  order             Order                  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  warehouse         Warehouse              @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   items             ShipmentItem[]
   events            LogisticsEvent[]
   returnAcceptances ReturnAcceptance[]
+  costEstimates     ShippingCostEstimate[]
 
   @@index([orderId])
   @@index([trackingProvider, trackingNextCheckAt])
@@ -429,18 +432,18 @@ model LogisticsEvent {
   // Provenance and raw carrier scan detail. source defaults to QIANYI so
   // historical rows remain valid; the remaining columns are additive and
   // nullable, set only by trackers/adapters that provide the field.
-  source          LogisticsEventSource @default(QIANYI)
-  description     String?
-  scanCode        String? @map("scan_code")
-  scanType        String? @map("scan_type")
-  area            String?
-  networkName     String? @map("network_name")
-  nextStopName    String? @map("next_stop_name")
-  problemType     String? @map("problem_type")
-  staffName       String? @map("staff_name")
-  staffContact    String? @map("staff_contact")
-  photoUrls       Json? @map("photo_urls")
-  rawPayload      Json? @map("raw_payload")
+  source              LogisticsEventSource @default(QIANYI)
+  description         String?
+  scanCode            String?              @map("scan_code")
+  scanType            String?              @map("scan_type")
+  area                String?
+  networkName         String?              @map("network_name")
+  nextStopName        String?              @map("next_stop_name")
+  problemType         String?              @map("problem_type")
+  staffName           String?              @map("staff_name")
+  staffContact        String?              @map("staff_contact")
+  photoUrls           Json?                @map("photo_urls")
+  rawPayload          Json?                @map("raw_payload")
 
   shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
 
@@ -582,7 +585,9 @@ model OrderAttribution {
   id                       String     @id @default(uuid(7)) @db.Uuid
   orderId                  String     @unique @map("order_id") @db.Uuid
   sourceType               SourceType @map("source_type")
-  /** The order's advertising number: null for organic/direct orders. */
+  /**
+   * The order's advertising number: null for organic/direct orders.
+   */
   adid                     String?    @map("adid") @db.VarChar(120)
   /**
    * Where the advertising number came from: LINK (a verified CampaignLink),
@@ -651,7 +656,7 @@ model Payment {
   paidAt    DateTime?     @map("paid_at") @db.Timestamptz(3)
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order          Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
   sunrateAttempt SunratePaymentAttempt?
 
   @@index([orderId])
@@ -876,4 +881,141 @@ model OrderHandoverEvent {
 
   @@index([orderId, occurredAt])
   @@map("order_handover_events")
+}
+
+/// J&T Cargo per-warehouse quoting profile (design 2026-11-30 cost plan).
+/// `credentialKey` names a server-side secret; the row never stores account
+/// codes or contract values. An ACTIVE profile must carry all request fields.
+enum JtWarehouseProfileStatus {
+  ACTIVE
+  UNCONFIGURED
+  DISABLED
+}
+
+model JtWarehouseProfile {
+  id            String                   @id @default(uuid(7)) @db.Uuid
+  warehouseId   String                   @unique @map("warehouse_id") @db.Uuid
+  status        JtWarehouseProfileStatus
+  credentialKey String?                  @map("credential_key")
+  currency      String                   @default("PHP") @db.VarChar(3)
+  paymentType   Int?                     @map("payment_type")
+  expressType   String?                  @map("express_type")
+  deliveryType  String?                  @map("delivery_type")
+  goodsType     String?                  @map("goods_type")
+  sendProvince  String?                  @map("send_province")
+  sendCity      String?                  @map("send_city")
+  sendArea      String?                  @map("send_area")
+  createdAt     DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  warehouse     Warehouse              @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  costEstimates ShippingCostEstimate[]
+
+  @@map("jt_warehouse_profiles")
+}
+
+/// Explicit PSGC-to-J&T area mapping. `psgcKey` is a normalized hash so the
+/// nullable barangay never creates ambiguous unique rows.
+enum JtAddressMappingStatus {
+  AUTO_VERIFIED
+  MANUAL_VERIFIED
+  DISABLED
+}
+
+model JtAddressMapping {
+  id           String                 @id @default(uuid(7)) @db.Uuid
+  psgcKey      String                 @unique @map("psgc_key") @db.VarChar(64)
+  psgcProvince String                 @map("psgc_province")
+  psgcCity     String                 @map("psgc_city")
+  psgcBarangay String?                @map("psgc_barangay")
+  jtProvince   String                 @map("jt_province")
+  jtCity       String                 @map("jt_city")
+  jtArea       String                 @map("jt_area")
+  status       JtAddressMappingStatus
+  verifiedAt   DateTime?              @map("verified_at") @db.Timestamptz(3)
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([psgcProvince, psgcCity])
+  @@map("jt_address_mappings")
+}
+
+enum ShippingCostEstimatePhase {
+  INITIAL
+  FULFILLMENT
+  MANUAL_RECHECK
+}
+
+/// Every non-success value names the explicit reason the estimate could not
+/// be produced; the UI never guesses from a generic failure.
+enum ShippingCostEstimateStatus {
+  PENDING
+  SUCCESS
+  PROFILE_UNCONFIGURED
+  ADDRESS_UNMAPPED
+  MISSING_PACKAGE_DATA
+  RATE_UNAVAILABLE
+  AMOUNT_MISMATCH
+  API_ERROR
+}
+
+enum InsuranceKnowledge {
+  UNKNOWN
+  NOT_INSURED
+  INSURED
+}
+
+/// Append-only cost snapshot that doubles as the async job row: callers insert
+/// PENDING, the worker performs the external quote and updates the row.
+/// Snapshots hold routing/package inputs only — never recipient name, phone,
+/// street address, notes, or landmark.
+model ShippingCostEstimate {
+  id                 String                     @id @default(uuid(7)) @db.Uuid
+  orderId            String                     @map("order_id") @db.Uuid
+  shipmentId         String?                    @map("shipment_id") @db.Uuid
+  warehouseProfileId String?                    @map("warehouse_profile_id") @db.Uuid
+  phase              ShippingCostEstimatePhase
+  status             ShippingCostEstimateStatus @default(PENDING)
+  dedupeKey          String                     @unique @map("dedupe_key") @db.VarChar(64)
+  inputHash          String                     @map("input_hash") @db.VarChar(64)
+  currency           String                     @default("PHP") @db.VarChar(3)
+
+  totalQuantity      Int?     @map("total_quantity")
+  actualWeightKg     Decimal? @map("actual_weight_kg") @db.Decimal(12, 3)
+  volumetricWeightKg Decimal? @map("volumetric_weight_kg") @db.Decimal(12, 3)
+  submittedWeightKg  Decimal? @map("submitted_weight_kg") @db.Decimal(12, 3)
+  pricingWeightKg    Decimal? @map("pricing_weight_kg") @db.Decimal(12, 3)
+
+  estimateSumFreight Decimal?           @map("estimate_sum_freight") @db.Decimal(12, 2)
+  baseFreightPreVat  Decimal?           @map("base_freight_pre_vat") @db.Decimal(12, 2)
+  freightVat         Decimal?           @map("freight_vat") @db.Decimal(12, 2)
+  codCollectible     Decimal?           @map("cod_collectible") @db.Decimal(12, 2)
+  codFeePreVat       Decimal?           @map("cod_fee_pre_vat") @db.Decimal(12, 2)
+  codFeeVat          Decimal?           @map("cod_fee_vat") @db.Decimal(12, 2)
+  insuranceKnowledge InsuranceKnowledge @default(UNKNOWN) @map("insurance_knowledge")
+  insuranceFee       Decimal?           @map("insurance_fee") @db.Decimal(12, 2)
+  estimatedTotal     Decimal?           @map("estimated_total") @db.Decimal(12, 2)
+
+  jtCode              String? @map("jt_code")
+  jtMessage           String? @map("jt_message")
+  originSnapshot      Json    @map("origin_snapshot")
+  destinationSnapshot Json    @map("destination_snapshot")
+  packageSnapshot     Json    @map("package_snapshot")
+  responseSnapshot    Json?   @map("response_snapshot")
+
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(3)
+  completedAt   DateTime? @map("completed_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order            Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  shipment         Shipment?           @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  warehouseProfile JtWarehouseProfile? @relation(fields: [warehouseProfileId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, phase])
+  @@index([orderId, createdAt])
+  @@index([shipmentId, createdAt])
+  @@index([status, nextAttemptAt])
+  @@map("shipping_cost_estimates")
 }
