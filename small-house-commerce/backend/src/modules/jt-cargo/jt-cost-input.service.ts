@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -29,7 +29,7 @@ export function inputHashFor(input: unknown): string {
   return sha256(JSON.stringify(stableValue(input)));
 }
 
-type CostPhase = 'INITIAL' | 'FULFILLMENT';
+type CostPhase = 'INITIAL' | 'FULFILLMENT' | 'MANUAL_RECHECK';
 
 type CostAddress = {
   province?: string | null;
@@ -62,6 +62,12 @@ interface FreezeRequest {
   warehouseId: string;
   order: CostOrder;
   lines: CostPackageLine[];
+  /**
+   * Manual rechecks append history instead of overwriting it. A per-call salt
+   * keeps the dedupe key unique without changing the INITIAL/FULFILLMENT
+   * key shape.
+   */
+  dedupeSalt?: string;
 }
 
 /**
@@ -149,6 +155,44 @@ export class JtCostInputService {
     }, profile as unknown as CostProfile);
   }
 
+  /**
+   * Re-fences the order's current inputs as a fresh MANUAL_RECHECK snapshot.
+   * Called from an admin request (outside any caller transaction), so it uses
+   * the root Prisma client. Every call appends a new row; prior snapshots are
+   * never overwritten.
+   */
+  async enqueueManualRecheck(
+    orderId: string,
+  ): Promise<Prisma.ShippingCostEstimateModel | null> {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        shippingAddress: true,
+        items: { include: { sku: true } },
+        payments: { take: 1, orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!order) return null;
+
+    const warehouse = await this.inventory.defaultWarehouse(this.prisma as never);
+    const profile = await this.prisma.jtWarehouseProfile.findUnique({
+      where: { warehouseId: warehouse.id },
+    });
+
+    return this.freeze(this.prisma as unknown as Prisma.TransactionClient, {
+      orderId: order.id,
+      shipmentId: null,
+      phase: 'MANUAL_RECHECK',
+      warehouseId: warehouse.id,
+      order: order as unknown as CostOrder,
+      lines: order.items.map((item) => ({
+        quantity: item.quantity,
+        sku: item.sku,
+      })),
+      dedupeSalt: randomUUID(),
+    }, profile as unknown as CostProfile);
+  }
+
   private costReady(): boolean {
     const raw = this.config.get<string>('jtCargo.costEnabled');
     const flag = String(raw ?? 'false').trim().toLowerCase();
@@ -196,8 +240,9 @@ export class JtCostInputService {
       package: packageSnapshot,
       codCollectible,
     });
+    const baseKey = `${request.orderId}|${request.shipmentId ?? '-'}|${request.phase}|${inputHash}`;
     const dedupeKey = sha256(
-      `${request.orderId}|${request.shipmentId ?? '-'}|${request.phase}|${inputHash}`,
+      request.dedupeSalt ? `${baseKey}|${request.dedupeSalt}` : baseKey,
     );
 
     const status = profile?.status === 'ACTIVE'
