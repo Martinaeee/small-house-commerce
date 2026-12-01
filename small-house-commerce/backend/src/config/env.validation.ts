@@ -229,6 +229,34 @@ export const envSchema = z.object({
     blankAsUndefined,
     z.enum(['JT_CARGO', 'NONE']).optional(),
   ),
+  // J&T Cargo freight quoting. Independently switchable from tracing; every
+  // value is optional so an unconfigured deployment boots unchanged, and the
+  // superRefine below refuses a half-configured switch-on. No rates have
+  // defaults: commercial rates are supplied only through the environment.
+  JT_CARGO_COST_ENABLED: z.preprocess(
+    blankAsUndefined,
+    z.enum(['true', 'false', '1']).optional(),
+  ),
+  JT_CARGO_CUSTOMER_CODE: z.preprocess(
+    blankAsUndefined,
+    z.string().min(4).max(64).optional(),
+  ),
+  JT_CARGO_PASSWORD_CIPHER: z.preprocess(
+    blankAsUndefined,
+    z.string().regex(/^[A-F0-9]{32}$/, 'JT_CARGO_PASSWORD_CIPHER must be uppercase MD5 hex').optional(),
+  ),
+  JT_CARGO_FREIGHT_VAT_RATE: z.preprocess(
+    blankAsUndefined,
+    z.string().regex(/^0\.\d+$/, 'JT_CARGO_FREIGHT_VAT_RATE must be a decimal rate').optional(),
+  ),
+  JT_CARGO_COD_FEE_RATE: z.preprocess(
+    blankAsUndefined,
+    z.string().regex(/^0\.\d+$/, 'JT_CARGO_COD_FEE_RATE must be a decimal rate').optional(),
+  ),
+  JT_CARGO_COD_FEE_VAT_RATE: z.preprocess(
+    blankAsUndefined,
+    z.string().regex(/^0\.\d+$/, 'JT_CARGO_COD_FEE_VAT_RATE must be a decimal rate').optional(),
+  ),
 }).superRefine((env, ctx) => {
   if (env.EMAIL_API_KEY && !env.EMAIL_FROM) {
     ctx.addIssue({
@@ -294,6 +322,25 @@ export const envSchema = z.object({
           code: 'custom',
           path: [key],
           message: `${key} is required when JT_CARGO_TRACE_ENABLED is true`,
+        });
+      }
+    }
+  }
+  if (env.JT_CARGO_COST_ENABLED === 'true' || env.JT_CARGO_COST_ENABLED === '1') {
+    for (const key of [
+      'JT_CARGO_API_ACCOUNT',
+      'JT_CARGO_PRIVATE_KEY',
+      'JT_CARGO_CUSTOMER_CODE',
+      'JT_CARGO_PASSWORD_CIPHER',
+      'JT_CARGO_FREIGHT_VAT_RATE',
+      'JT_CARGO_COD_FEE_RATE',
+      'JT_CARGO_COD_FEE_VAT_RATE',
+    ] as const) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `${key} is required when JT_CARGO_COST_ENABLED is true`,
         });
       }
     }

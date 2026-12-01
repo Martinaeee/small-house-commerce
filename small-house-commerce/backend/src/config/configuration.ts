@@ -82,6 +82,12 @@ export function projectConfiguration(env: Env) {
       baseUrl: env.JT_CARGO_BASE_URL ?? 'https://openapi.jtcargo.com.ph',
       apiAccount: env.JT_CARGO_API_ACCOUNT ?? '',
       privateKey: env.JT_CARGO_PRIVATE_KEY ?? '',
+      costEnabled: env.JT_CARGO_COST_ENABLED ?? 'false',
+      customerCode: env.JT_CARGO_CUSTOMER_CODE ?? '',
+      passwordCipher: env.JT_CARGO_PASSWORD_CIPHER ?? '',
+      freightVatRate: env.JT_CARGO_FREIGHT_VAT_RATE ?? '',
+      codFeeRate: env.JT_CARGO_COD_FEE_RATE ?? '',
+      codFeeVatRate: env.JT_CARGO_COD_FEE_VAT_RATE ?? '',
     },
     qianyi: {
       enabled: env.QIANYI_ENABLED ?? 'false',

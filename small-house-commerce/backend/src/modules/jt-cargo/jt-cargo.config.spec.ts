@@ -26,6 +26,31 @@ describe('readJtCargoConfig', () => {
     expect(result.enabled).toBe(false);
   });
 
+  it('keeps cost disabled when any required cost field is missing', () => {
+    const result = readJtCargoConfig(
+      config({
+        'jtCargo.costEnabled': 'true',
+        'jtCargo.customerCode': 'CUSTOMER-SYNTHETIC',
+      }),
+    );
+    expect(result.costEnabled).toBe(false);
+  });
+
+  it('projects cost credentials and rates without defaults', () => {
+    const result = readJtCargoConfig(
+      config({
+        'jtCargo.costEnabled': '1',
+        'jtCargo.customerCode': 'CUSTOMER-SYNTHETIC',
+        'jtCargo.passwordCipher': 'A'.repeat(32),
+        'jtCargo.freightVatRate': '0.12',
+        'jtCargo.codFeeRate': '0.03',
+        'jtCargo.codFeeVatRate': '0.12',
+      }),
+    );
+    expect(result.costEnabled).toBe(true);
+    expect(result.freightVatRate).toBe('0.12');
+  });
+
   it('enables a complete configuration', () => {
     const result = readJtCargoConfig(
       config({

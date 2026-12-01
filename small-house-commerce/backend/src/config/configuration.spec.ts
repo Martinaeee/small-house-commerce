@@ -40,3 +40,25 @@ it('projects J&T Cargo trace settings into ConfigService keys', () => {
   expect(tree.jtCargo.apiAccount).toBe('api-account-synthetic');
   expect(tree.jtCargo.baseUrl).toBe('https://openapi.jtcargo.com.ph');
 });
+
+it('projects J&T Cargo cost settings into ConfigService keys', () => {
+  const env = parseEnv({
+    DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/shop_test',
+    JWT_SECRET: 'x'.repeat(32),
+    JT_CARGO_COST_ENABLED: 'true',
+    JT_CARGO_API_ACCOUNT: 'api-account-synthetic',
+    JT_CARGO_PRIVATE_KEY: 'p'.repeat(32),
+    JT_CARGO_CUSTOMER_CODE: 'CUSTOMER-SYNTHETIC',
+    JT_CARGO_PASSWORD_CIPHER: 'A'.repeat(32),
+    JT_CARGO_FREIGHT_VAT_RATE: '0.12',
+    JT_CARGO_COD_FEE_RATE: '0.03',
+    JT_CARGO_COD_FEE_VAT_RATE: '0.12',
+  });
+  const tree = projectConfiguration(env);
+  expect(tree.jtCargo.costEnabled).toBe('true');
+  expect(tree.jtCargo.customerCode).toBe('CUSTOMER-SYNTHETIC');
+  expect(tree.jtCargo.passwordCipher).toBe('A'.repeat(32));
+  expect(tree.jtCargo.freightVatRate).toBe('0.12');
+  expect(tree.jtCargo.codFeeRate).toBe('0.03');
+  expect(tree.jtCargo.codFeeVatRate).toBe('0.12');
+});

@@ -114,6 +114,36 @@ describe('J&T Cargo environment validation', () => {
   });
 });
 
+describe('J&T Cargo cost environment validation', () => {
+  const base = {
+    JT_CARGO_API_ACCOUNT: 'api-account-synthetic',
+    JT_CARGO_PRIVATE_KEY: 'p'.repeat(32),
+    JT_CARGO_COST_ENABLED: 'true',
+    JT_CARGO_CUSTOMER_CODE: 'CUSTOMER-SYNTHETIC',
+    JT_CARGO_PASSWORD_CIPHER: 'A'.repeat(32),
+    JT_CARGO_FREIGHT_VAT_RATE: '0.12',
+    JT_CARGO_COD_FEE_RATE: '0.03',
+    JT_CARGO_COD_FEE_VAT_RATE: '0.12',
+  };
+
+  it('requires customer credentials and every rate when cost is enabled', () => {
+    expect(() =>
+      parseEnv({ ...required, JT_CARGO_COST_ENABLED: 'true' }),
+    ).toThrow(/JT_CARGO_CUSTOMER_CODE/);
+  });
+
+  it('rejects rates outside 0..1', () => {
+    expect(() =>
+      parseEnv({ ...required, ...base, JT_CARGO_FREIGHT_VAT_RATE: '12' }),
+    ).toThrow(/JT_CARGO_FREIGHT_VAT_RATE/);
+  });
+
+  it('accepts synthetic cost configuration', () => {
+    const parsed = parseEnv({ ...required, ...base });
+    expect(parsed.JT_CARGO_COD_FEE_RATE).toBe('0.03');
+  });
+});
+
 describe('email environment validation', () => {
   it('allows the log gateway without provider configuration', () => {
     const parsed = parseEnv(required);
