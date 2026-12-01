@@ -155,14 +155,24 @@ describe('JtCargoClient.trace', () => {
 describe('JtCargoClient.quote', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('signs the business digest and sends the profile enums', async () => {
+  it('posts the single signed bizContent to the aging-cost endpoint', async () => {
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
       expect(url).toBe(
         'https://openapi.jtcargo.com.ph/webopenplatformapi/api/agingCost/get',
       );
       const body = String(init.body);
+      expect(body.startsWith('bizContent=')).toBe(true);
       expect(body).not.toContain('+');
-      expect(body).toContain('customerCode=CUSTOMER-SYNTHETIC');
+      const bizContent = new URLSearchParams(body).get('bizContent') ?? '';
+      const payload = JSON.parse(bizContent) as {
+        customerCode?: string;
+        digest?: string;
+      };
+      expect(payload.customerCode).toBe('CUSTOMER-SYNTHETIC');
+      expect(typeof payload.digest).toBe('string');
+      expect(payload.digest).not.toBe('');
+      const headers = init.headers as Record<string, string>;
+      expect(headers.digest).toBe(jtHeaderDigest(bizContent, KEY));
       return new Response(
         JSON.stringify({
           code: 1,
@@ -190,10 +200,10 @@ describe('JtCargoClient.quote', () => {
         totalQuantity: 1,
         sendProv: 'BULACAN',
         sendCity: 'BALAGTAS',
-        sendArea: 'BOROL 1ST',
+        sendArea: 'BOROL1ST',
         receiveProv: 'METRO-MANILA',
         receiveCity: 'QUEZON-CITY',
-        receiveArea: 'QUEZON CITY CPO',
+        receiveArea: 'QUEZONCITYCPO',
         deliveryType: '101',
         goodsType: 'bm000005',
       }),

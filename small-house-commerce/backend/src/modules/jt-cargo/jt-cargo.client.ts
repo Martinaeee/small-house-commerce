@@ -86,19 +86,6 @@ function classify(code: string): JtCargoErrorKind {
   return 'UNKNOWN';
 }
 
-// The cost endpoint takes the profile fields as flat form fields. Spaces must
-// be sent as %20, not the `+` produced by URLSearchParams, so the server does
-// not read a plus sign as a space (§2.3). URLSearchParams still turns a literal
-// `+` into %2B, so the digest round-trips.
-function encodeCostForm(fields: Record<string, unknown>): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(fields)) {
-    if (value === undefined || value === null) continue;
-    params.append(key, String(value));
-  }
-  return params.toString().replace(/\+/g, '%20');
-}
-
 export class JtCargoClient {
   constructor(private readonly config: JtCargoConfig) {}
 
@@ -144,7 +131,7 @@ export class JtCargoClient {
     const data = await this.post(
       '/webopenplatformapi/api/agingCost/get',
       bizContent,
-      encodeCostForm(payload),
+      encodeForm(bizContent).toString(),
     );
     return (data && typeof data === 'object' && !Array.isArray(data)
       ? data
