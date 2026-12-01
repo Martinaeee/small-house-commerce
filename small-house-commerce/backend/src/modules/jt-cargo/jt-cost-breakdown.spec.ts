@@ -79,6 +79,24 @@ describe('classifyQuote', () => {
     ).toEqual({ status: 'AMOUNT_MISMATCH', baseFreightPreVat: null });
   });
 
+  it('treats a blank customer cost as RATE_UNAVAILABLE and does not fall back to the sum', () => {
+    expect(
+      classifyQuote({ estimateCustomerCost: '', estimateSumFreight: '85' }),
+    ).toEqual({ status: 'RATE_UNAVAILABLE', baseFreightPreVat: null });
+  });
+
+  it('treats a non-numeric customer cost as RATE_UNAVAILABLE and does not fall back to the sum', () => {
+    expect(
+      classifyQuote({ estimateCustomerCost: 'abc', estimateSumFreight: '85' }),
+    ).toEqual({ status: 'RATE_UNAVAILABLE', baseFreightPreVat: null });
+  });
+
+  it('accepts a valid customer cost even when the sum freight is empty', () => {
+    expect(
+      classifyQuote({ estimateCustomerCost: '85', estimateSumFreight: '' }),
+    ).toEqual({ status: 'SUCCESS', baseFreightPreVat: '85' });
+  });
+
   it.each(['0', '-1', '', 'not-a-number', 'Infinity'])(
     'treats %s as RATE_UNAVAILABLE',
     (value) => {

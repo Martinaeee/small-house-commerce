@@ -163,12 +163,16 @@ describe('JtCargoClient.quote', () => {
       const body = String(init.body);
       expect(body.startsWith('bizContent=')).toBe(true);
       expect(body).not.toContain('+');
+      expect(body).toContain('%2B');
       const bizContent = new URLSearchParams(body).get('bizContent') ?? '';
+      expect(bizContent).toContain('CPO+TEST');
       const payload = JSON.parse(bizContent) as {
         customerCode?: string;
         digest?: string;
+        receiveArea?: string;
       };
       expect(payload.customerCode).toBe('CUSTOMER-SYNTHETIC');
+      expect(payload.receiveArea).toBe('CPO+TEST');
       expect(typeof payload.digest).toBe('string');
       expect(payload.digest).not.toBe('');
       const headers = init.headers as Record<string, string>;
@@ -203,7 +207,7 @@ describe('JtCargoClient.quote', () => {
         sendArea: 'BOROL1ST',
         receiveProv: 'METRO-MANILA',
         receiveCity: 'QUEZON-CITY',
-        receiveArea: 'QUEZONCITYCPO',
+        receiveArea: 'CPO+TEST',
         deliveryType: '101',
         goodsType: 'bm000005',
       }),

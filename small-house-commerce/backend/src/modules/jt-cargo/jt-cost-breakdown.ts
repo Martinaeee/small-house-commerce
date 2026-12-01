@@ -42,22 +42,37 @@ function round(value: Prisma.Decimal): Prisma.Decimal {
   return value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 }
 
-function money(value: Prisma.Decimal): string {
-  return round(value).toFixed(2);
+function finiteNumber(
+  value: string | number | null | undefined,
+): number | null {
+  if (value == null) return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  const numeric = Number(text);
+  return Number.isFinite(numeric) ? numeric : null;
 }
 
 export function classifyQuote(data: JtAgingCostData): QuoteClassification {
   const customer = data.estimateCustomerCost;
   const sum = data.estimateSumFreight;
-  if (customer != null && sum != null && Number(customer) !== Number(sum)) {
-    return { status: 'AMOUNT_MISMATCH', baseFreightPreVat: null };
+  // The customer cost is authoritative when present. A blank or non-numeric
+  // customer cost is a missing rate, not a reason to fall back to the sum.
+  if (customer != null) {
+    const customerNumber = finiteNumber(customer);
+    if (customerNumber === null || customerNumber <= 0) {
+      return { status: 'RATE_UNAVAILABLE', baseFreightPreVat: null };
+    }
+    const sumNumber = finiteNumber(sum);
+    if (sumNumber !== null && sumNumber !== customerNumber) {
+      return { status: 'AMOUNT_MISMATCH', baseFreightPreVat: null };
+    }
+    return { status: 'SUCCESS', baseFreightPreVat: String(customer) };
   }
-  const value = String(customer ?? sum ?? '');
-  const numeric = Number(value);
-  if (!value || !Number.isFinite(numeric) || numeric <= 0) {
+  const sumNumber = finiteNumber(sum);
+  if (sumNumber === null || sumNumber <= 0) {
     return { status: 'RATE_UNAVAILABLE', baseFreightPreVat: null };
   }
-  return { status: 'SUCCESS', baseFreightPreVat: value };
+  return { status: 'SUCCESS', baseFreightPreVat: String(sum) };
 }
 
 export function computeCostBreakdown(
