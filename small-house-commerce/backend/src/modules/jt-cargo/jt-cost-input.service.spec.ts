@@ -22,8 +22,7 @@ function txWith(order: unknown, profile: unknown) {
     order: { findUnique: vi.fn(async () => order) },
     jtWarehouseProfile: { findUnique: vi.fn(async () => profile) },
     shippingCostEstimate: {
-      create: vi.fn(async ({ data }: any) => data),
-      findUnique: vi.fn(async () => null),
+      upsert: vi.fn(async ({ create }: any) => create),
     },
   };
 }
@@ -161,18 +160,50 @@ describe('JtCostInputService snapshot rules', () => {
     }));
   });
 
-  it('returns the existing row when the dedupe key collides', async () => {
+  it('does nothing when cost credentials are incomplete', async () => {
     const tx = txWith(validOrder, activeProfile);
-    tx.shippingCostEstimate.create = vi.fn(async () => {
-      throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
-    });
-    const existing = { id: 'estimate-existing', dedupeKey: 'same' };
-    tx.shippingCostEstimate.findUnique = vi.fn(async () => existing);
+    const service = new JtCostInputService({} as never, inventory, configService({
+      'jtCargo.costEnabled': 'true',
+      'jtCargo.customerCode': '',
+      'jtCargo.passwordCipher': '',
+    }));
+    await expect(service.enqueueInitial(tx as never, 'order-1')).resolves.toBeNull();
+    expect(tx.order.findUnique).not.toHaveBeenCalled();
+    expect(tx.shippingCostEstimate.upsert).not.toHaveBeenCalled();
+  });
+
+  it('upserts once on the dedupe key instead of inserting and catching', async () => {
+    const tx = txWith(validOrder, activeProfile);
     const service = new JtCostInputService({} as never, inventory, configService());
-    await expect(service.enqueueInitial(tx as never, 'order-1')).resolves.toBe(existing);
-    expect(tx.shippingCostEstimate.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { dedupeKey: expect.any(String) } }),
-    );
+    const row = await service.enqueueInitial(tx as never, 'order-1');
+    expect(tx.shippingCostEstimate.upsert).toHaveBeenCalledTimes(1);
+    expect(tx.shippingCostEstimate.upsert).toHaveBeenCalledWith({
+      where: { dedupeKey: row?.dedupeKey },
+      create: expect.objectContaining({
+        phase: 'INITIAL',
+        status: 'PENDING',
+        dedupeKey: row?.dedupeKey,
+      }),
+      update: expect.objectContaining({ updatedAt: expect.any(Date) }),
+    });
+  });
+
+  it('re-enqueuing the same input returns the existing row', async () => {
+    const tx = txWith(validOrder, activeProfile);
+    const store = new Map<string, any>();
+    tx.shippingCostEstimate.upsert = vi.fn(async ({ where, create }: any) => {
+      const existing = store.get(where.dedupeKey);
+      if (existing) return existing;
+      const row = { id: 'estimate-1', ...create };
+      store.set(where.dedupeKey, row);
+      return row;
+    });
+    const service = new JtCostInputService({} as never, inventory, configService());
+    const first = await service.enqueueInitial(tx as never, 'order-1');
+    const second = await service.enqueueInitial(tx as never, 'order-1');
+    expect(second).toBe(first);
+    expect(tx.shippingCostEstimate.upsert).toHaveBeenCalledTimes(2);
+    expect(store.size).toBe(1);
   });
 });
 
@@ -182,8 +213,7 @@ describe('JtCostInputService.enqueueFulfillment', () => {
       shipment: { findUnique: vi.fn(async () => shipment) },
       jtWarehouseProfile: { findUnique: vi.fn(async () => profile) },
       shippingCostEstimate: {
-        create: vi.fn(async ({ data }: any) => data),
-        findUnique: vi.fn(async () => null),
+        upsert: vi.fn(async ({ create }: any) => create),
       },
     };
   }

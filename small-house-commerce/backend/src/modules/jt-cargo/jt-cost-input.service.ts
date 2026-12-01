@@ -82,7 +82,7 @@ export class JtCostInputService {
     client: Prisma.TransactionClient,
     orderId: string,
   ): Promise<Prisma.ShippingCostEstimateModel | null> {
-    if (!this.costEnabled()) return null;
+    if (!this.costReady()) return null;
 
     const order = await client.order.findUnique({
       where: { id: orderId },
@@ -116,12 +116,11 @@ export class JtCostInputService {
     client: Prisma.TransactionClient,
     shipmentId: string,
   ): Promise<Prisma.ShippingCostEstimateModel | null> {
-    if (!this.costEnabled()) return null;
+    if (!this.costReady()) return null;
 
     const shipment = await client.shipment.findUnique({
       where: { id: shipmentId },
       include: {
-        warehouse: true,
         order: {
           include: {
             shippingAddress: true,
@@ -150,10 +149,13 @@ export class JtCostInputService {
     }, profile as unknown as CostProfile);
   }
 
-  private costEnabled(): boolean {
+  private costReady(): boolean {
     const raw = this.config.get<string>('jtCargo.costEnabled');
     const flag = String(raw ?? 'false').trim().toLowerCase();
-    return flag === 'true' || flag === '1';
+    if (flag !== 'true' && flag !== '1') return false;
+    const customerCode = String(this.config.get<string>('jtCargo.customerCode') ?? '').trim();
+    const passwordCipher = String(this.config.get<string>('jtCargo.passwordCipher') ?? '').trim();
+    return Boolean(customerCode && passwordCipher);
   }
 
   private async freeze(
@@ -223,13 +225,13 @@ export class JtCostInputService {
       nextAttemptAt: pending ? new Date() : null,
     } satisfies Prisma.ShippingCostEstimateUncheckedCreateInput;
 
-    try {
-      return await client.shippingCostEstimate.create({ data });
-    } catch (error) {
-      if ((error as { code?: string }).code === 'P2002') {
-        return client.shippingCostEstimate.findUnique({ where: { dedupeKey } });
-      }
-      throw error;
-    }
+    // Upsert rather than create + catch(P2002): a caught unique violation
+    // aborts the caller's PostgreSQL transaction (25P02), rolling back the
+    // confirmation/outbound work that enqueued this row.
+    return client.shippingCostEstimate.upsert({
+      where: { dedupeKey },
+      create: data,
+      update: { updatedAt: new Date() },
+    });
   }
 }
