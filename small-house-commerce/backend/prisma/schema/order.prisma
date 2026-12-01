@@ -1013,7 +1013,6 @@ model ShippingCostEstimate {
   shipment         Shipment?           @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
   warehouseProfile JtWarehouseProfile? @relation(fields: [warehouseProfileId], references: [id], onDelete: Restrict)
 
-  @@index([orderId, phase])
   @@index([orderId, createdAt])
   @@index([shipmentId, createdAt])
   @@index([status, nextAttemptAt])

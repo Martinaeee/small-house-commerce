@@ -116,9 +116,6 @@ CREATE INDEX "jt_address_mappings_psgc_province_psgc_city_idx" ON "jt_address_ma
 CREATE UNIQUE INDEX "shipping_cost_estimates_dedupe_key_key" ON "shipping_cost_estimates"("dedupe_key");
 
 -- CreateIndex
-CREATE INDEX "shipping_cost_estimates_order_id_phase_idx" ON "shipping_cost_estimates"("order_id", "phase");
-
--- CreateIndex
 CREATE INDEX "shipping_cost_estimates_order_id_created_at_idx" ON "shipping_cost_estimates"("order_id", "created_at");
 
 -- CreateIndex
