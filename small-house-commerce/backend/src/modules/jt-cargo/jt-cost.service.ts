@@ -27,6 +27,23 @@ const MAX_ATTEMPTS = 5;
 /** J&T business code for "ADDRESS matching failed". */
 const ADDRESS_MATCH_FAILED_CODE = '145003066';
 
+/** Truncation for persisted/health diagnostics; never contains credentials. */
+const MAX_ERROR_CHARS = 500;
+
+export interface CostTickResult {
+  processed: number;
+  succeeded: number;
+  failed: number;
+  authPaused: boolean;
+  error: string | null;
+}
+
+interface RowOutcome {
+  succeeded: boolean;
+  auth: boolean;
+  error: string | null;
+}
+
 type SettledStatus =
   | 'PROFILE_UNCONFIGURED'
   | 'ADDRESS_UNMAPPED'
@@ -84,6 +101,20 @@ function isAddressMatchFailure(error: unknown): boolean {
   return errorCode(error) === ADDRESS_MATCH_FAILED_CODE;
 }
 
+function isAuthFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const kind = (error as { kind?: unknown }).kind;
+  return kind === 'AUTH' || kind === 'BUSINESS_AUTH';
+}
+
+/** Non-secret `code: message` diagnostic for health. */
+function describeError(error: unknown): string | null {
+  const code = errorCode(error);
+  const message = errorMessage(error);
+  if (code && message) return `${code}: ${message}`;
+  return message ?? code;
+}
+
 function truncate(value: string | null, limit: number): string | null {
   return value ? value.slice(0, limit) : null;
 }
@@ -125,14 +156,23 @@ export class JtCostService {
    * Re-fences the order's current inputs as a MANUAL_RECHECK snapshot. The
    * row is queued for the normal worker; history is never overwritten.
    */
-  async recheck(orderId: string) {
+  async recheck(orderId: string, now?: Date) {
     if (!this.input) {
       throw new Error('J&T cost input service is unavailable');
     }
-    return this.input.enqueueManualRecheck(orderId);
+    return now
+      ? this.input.enqueueManualRecheck(orderId, now)
+      : this.input.enqueueManualRecheck(orderId);
   }
 
-  async processPending(now: Date = new Date()): Promise<void> {
+  async processPending(now: Date = new Date()): Promise<CostTickResult> {
+    const result: CostTickResult = {
+      processed: 0,
+      succeeded: 0,
+      failed: 0,
+      authPaused: false,
+      error: null,
+    };
     const due = await this.prisma.shippingCostEstimate.findMany({
       where: { status: 'PENDING', nextAttemptAt: { lte: now } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -151,15 +191,45 @@ export class JtCostService {
         },
       });
       if (claim.count !== 1) continue;
-      await this.processRow(row, now, row.attempts + 1);
+
+      result.processed += 1;
+      const attempt = row.attempts + 1;
+      let outcome: RowOutcome;
+      try {
+        outcome = await this.processRow(row, now, attempt);
+      } catch (error) {
+        // One unexpected row failure must not abort the rest of the batch.
+        // The claim already incremented `attempts`; treat it as a transport
+        // failure and let the normal backoff/attempt cap decide.
+        outcome = { succeeded: false, auth: false, error: describeError(error) };
+        try {
+          await this.fail(row.id, now, attempt, {
+            retryable: true,
+            message: describeError(error) ?? 'cost row processing failed',
+          });
+        } catch {
+          // The claim lease keeps the row reserved for a later tick.
+        }
+      }
+
+      if (outcome.succeeded) result.succeeded += 1;
+      else result.failed += 1;
+      if (outcome.error) result.error = truncate(outcome.error, MAX_ERROR_CHARS);
+      if (outcome.auth) {
+        // Authentication failures pause the worker; never burn the remaining
+        // backlog into API_ERROR while the credentials are known to be bad.
+        result.authPaused = true;
+        break;
+      }
     }
+    return result;
   }
 
   private async processRow(
     row: Prisma.ShippingCostEstimateModel,
     now: Date,
     attempt: number,
-  ): Promise<void> {
+  ): Promise<RowOutcome> {
     const origin = asObject(row.originSnapshot);
     const destination = asObject(row.destinationSnapshot);
     const snapshot = asObject(row.packageSnapshot);
@@ -178,7 +248,11 @@ export class JtCostService {
         'PROFILE_UNCONFIGURED',
         { jtMessage: 'warehouse profile is not active' },
       );
-      return;
+      return {
+        succeeded: false,
+        auth: false,
+        error: 'PROFILE_UNCONFIGURED: warehouse profile is not active',
+      };
     }
 
     const submittedWeight = snapshot.submittedWeightKg ?? row.submittedWeightKg;
@@ -189,7 +263,11 @@ export class JtCostService {
         'MISSING_PACKAGE_DATA',
         { jtMessage: 'submitted weight is missing' },
       );
-      return;
+      return {
+        succeeded: false,
+        auth: false,
+        error: 'MISSING_PACKAGE_DATA: submitted weight is missing',
+      };
     }
 
     const totalQuantity =
@@ -213,7 +291,11 @@ export class JtCostService {
       await this.settle(row.id, now, 'ADDRESS_UNMAPPED', {
         jtMessage: 'no destination candidate matched',
       });
-      return;
+      return {
+        succeeded: false,
+        auth: false,
+        error: 'ADDRESS_UNMAPPED: no destination candidate matched',
+      };
     }
 
     for (const candidate of candidates) {
@@ -233,7 +315,11 @@ export class JtCostService {
         // is not, so it settles the row immediately.
         if (isAddressMatchFailure(error)) continue;
         await this.fail(row.id, now, attempt, error);
-        return;
+        return {
+          succeeded: false,
+          auth: isAuthFailure(error),
+          error: describeError(error),
+        };
       }
 
       const classified = classifyQuote(data);
@@ -249,7 +335,11 @@ export class JtCostService {
             completedAt: now,
           },
         });
-        return;
+        return {
+          succeeded: false,
+          auth: false,
+          error: `${classified.status}: J&T returned no valid rate`,
+        };
       }
 
       // Only an implicit candidate may be promoted; an explicit or manual
@@ -311,7 +401,7 @@ export class JtCostService {
           completedAt: now,
         },
       });
-      return;
+      return { succeeded: true, auth: false, error: null };
     }
 
     // Every candidate failed address matching.
@@ -319,6 +409,11 @@ export class JtCostService {
       jtCode: ADDRESS_MATCH_FAILED_CODE,
       jtMessage: 'no destination candidate matched',
     });
+    return {
+      succeeded: false,
+      auth: false,
+      error: 'ADDRESS_UNMAPPED: no destination candidate matched',
+    };
   }
 
   private quoteInput(
@@ -362,9 +457,8 @@ export class JtCostService {
     now: Date,
   ): Promise<void> {
     try {
-      await this.prisma.jtAddressMapping.upsert({
-        where: { psgcKey: psgcKey(province, city, barangay) },
-        create: {
+      await this.prisma.jtAddressMapping.create({
+        data: {
           psgcKey: psgcKey(province, city, barangay),
           psgcProvince: province,
           psgcCity: city,
@@ -375,17 +469,11 @@ export class JtCostService {
           status: 'AUTO_VERIFIED',
           verifiedAt: now,
         },
-        // Do not change status: a DISABLED mapping stays disabled until an
-        // operator explicitly re-enables it.
-        update: {
-          jtProvince: candidate.province,
-          jtCity: candidate.city,
-          jtArea: candidate.area,
-          verifiedAt: now,
-        },
       });
     } catch {
-      // A mapping write must never discard a successful quote.
+      // A mapping write must never discard a successful quote. A P2002 means
+      // another row (possibly MANUAL_VERIFIED or DISABLED) already owns this
+      // PSGC key; the requirement is to keep that row untouched.
     }
   }
 

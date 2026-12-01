@@ -3,6 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { Permissions } from '../auth/permissions.decorator.js';
 import { PermissionsGuard } from '../auth/permissions.guard.js';
+import { JtCostScheduler } from './jt-cost.scheduler.js';
 import { JtTraceScheduler } from './jt-trace.scheduler.js';
 
 @Controller('admin/jt-cargo')
@@ -12,12 +13,19 @@ export class JtCargoAdminController {
   constructor(
     private readonly scheduler: JtTraceScheduler,
     private readonly prisma: PrismaService,
+    private readonly costScheduler: JtCostScheduler,
   ) {}
 
   @Get('health')
   @Header('Cache-Control', 'private, no-store')
   health() {
-    return this.scheduler.health();
+    // Keep the existing trace contract at the top level and add cost health
+    // under `cost` so the settings page can render both without a breaking
+    // shape change.
+    return {
+      ...this.scheduler.health(),
+      cost: this.costScheduler.health(),
+    };
   }
 
   @Post('shipments/:shipmentId/refresh')

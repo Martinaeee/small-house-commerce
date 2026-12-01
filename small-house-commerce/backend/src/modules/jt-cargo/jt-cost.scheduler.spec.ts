@@ -17,6 +17,13 @@ function config(costEnabled = true) {
   };
 }
 
+function tickResult(overrides: Record<string, unknown> = {}) {
+  return {
+    processed: 1, succeeded: 1, failed: 0, authPaused: false, error: null,
+    ...overrides,
+  };
+}
+
 function prismaWith(counts: Record<string, number> = {}) {
   return {
     shippingCostEstimate: {
@@ -26,8 +33,8 @@ function prismaWith(counts: Record<string, number> = {}) {
 }
 
 describe('JtCostScheduler.tick', () => {
-  it('asks the processor for due work', async () => {
-    const cost = { processPending: vi.fn(async () => undefined) };
+  it('asks the processor for due work and records a successful tick', async () => {
+    const cost = { processPending: vi.fn(async () => tickResult()) };
     const scheduler = new JtCostScheduler(prismaWith() as never, cost as never, config() as never);
     const now = new Date('2026-12-01T00:00:00.000Z');
     await scheduler.tick(now);
@@ -36,12 +43,48 @@ describe('JtCostScheduler.tick', () => {
     expect(scheduler.health().lastError).toBeNull();
   });
 
+  it('does not report success when every attempt in a tick failed', async () => {
+    const cost = {
+      processPending: vi.fn()
+        .mockResolvedValueOnce(tickResult())
+        .mockResolvedValueOnce(tickResult({
+          succeeded: 0, failed: 1, error: 'VALIDATION: bad request',
+        })),
+    };
+    const scheduler = new JtCostScheduler(prismaWith() as never, cost as never, config() as never);
+    const first = new Date('2026-12-01T00:00:00.000Z');
+    const second = new Date('2026-12-01T00:01:00.000Z');
+    await scheduler.tick(first);
+    expect(scheduler.health().lastSuccessAt).toEqual(first);
+    await scheduler.tick(second);
+    expect(scheduler.health().lastSuccessAt).toEqual(first);
+    expect(scheduler.health().lastError).toContain('VALIDATION: bad request');
+  });
+
   it('does nothing while the cost switch is off', async () => {
-    const cost = { processPending: vi.fn(async () => undefined) };
+    const cost = { processPending: vi.fn(async () => tickResult()) };
     const scheduler = new JtCostScheduler(prismaWith() as never, cost as never, config(false) as never);
     await scheduler.tick(new Date());
     expect(cost.processPending).not.toHaveBeenCalled();
     expect(scheduler.health().enabled).toBe(false);
+  });
+
+  it('pauses for an hour after an auth failure and skips later ticks', async () => {
+    const cost = {
+      processPending: vi.fn(async () => tickResult({
+        succeeded: 0, failed: 1, authPaused: true, error: 'AUTH: authentication failed',
+      })),
+    };
+    const scheduler = new JtCostScheduler(prismaWith() as never, cost as never, config() as never);
+    const now = new Date('2026-12-01T00:00:00.000Z');
+    await scheduler.tick(now);
+    expect(scheduler.health().pausedUntil).toEqual(
+      new Date(now.getTime() + 60 * 60_000),
+    );
+    expect(scheduler.health().lastError).toContain('AUTH');
+
+    await scheduler.tick(new Date(now.getTime() + 30_000));
+    expect(cost.processPending).toHaveBeenCalledTimes(1);
   });
 
   it('catches a processor failure into health instead of throwing', async () => {
@@ -52,7 +95,7 @@ describe('JtCostScheduler.tick', () => {
   });
 
   it('reports the four failure counts', async () => {
-    const cost = { processPending: vi.fn(async () => undefined) };
+    const cost = { processPending: vi.fn(async () => tickResult({ succeeded: 0, failed: 3 })) };
     const scheduler = new JtCostScheduler(
       prismaWith({
         PENDING: 3, PROFILE_UNCONFIGURED: 1, ADDRESS_UNMAPPED: 2, RATE_UNAVAILABLE: 4,

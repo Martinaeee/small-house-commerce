@@ -8,6 +8,9 @@ import { buildPackageInput, type CostPackageLine } from './jt-package-input.js';
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
+/** A recheck click within this window reuses the row instead of appending. */
+const RECHECK_COOLDOWN_MS = 60_000;
+
 /**
  * Stable JSON for hashing: object keys are sorted recursively so two inputs
  * with the same values always hash identically regardless of key order.
@@ -159,11 +162,25 @@ export class JtCostInputService {
    * Re-fences the order's current inputs as a fresh MANUAL_RECHECK snapshot.
    * Called from an admin request (outside any caller transaction), so it uses
    * the root Prisma client. Every call appends a new row; prior snapshots are
-   * never overwritten.
+   * never overwritten. A row created inside the cooldown window is returned
+   * as-is so button clicks cannot enqueue a burst of quotes.
    */
   async enqueueManualRecheck(
     orderId: string,
+    now: Date = new Date(),
   ): Promise<Prisma.ShippingCostEstimateModel | null> {
+    const recent = await this.prisma.shippingCostEstimate.findFirst({
+      where: { orderId, phase: 'MANUAL_RECHECK' },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (
+      recent &&
+      recent.createdAt &&
+      now.getTime() - new Date(recent.createdAt).getTime() < RECHECK_COOLDOWN_MS
+    ) {
+      return recent;
+    }
+
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: {

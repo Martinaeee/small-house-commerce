@@ -11,6 +11,14 @@ import { JT_CARGO_CONFIG, JtCostService } from './jt-cost.service.js';
 
 /** How often the worker looks for due snapshots. */
 const TICK_MS = 30_000;
+/** Authentication failures stop the worker for this long. */
+const AUTH_PAUSE_MS = 60 * 60_000;
+/** Health diagnostics are truncated and never contain credentials. */
+const MAX_ERROR_CHARS = 500;
+
+function truncateError(value: string | null): string | null {
+  return value ? value.slice(0, MAX_ERROR_CHARS) : null;
+}
 
 type CostCounts = {
   pending: number;
@@ -30,6 +38,7 @@ export class JtCostScheduler implements OnModuleInit, OnApplicationShutdown {
   private timer: ReturnType<typeof setInterval> | null = null;
   /** Guards against a slow tick overlapping the next interval firing. */
   private ticking = false;
+  private pausedUntil: Date | null = null;
   private lastSuccessAt: Date | null = null;
   private lastError: string | null = null;
   private counts: CostCounts = {
@@ -61,6 +70,7 @@ export class JtCostScheduler implements OnModuleInit, OnApplicationShutdown {
   health() {
     return {
       enabled: this.config.costEnabled,
+      pausedUntil: this.pausedUntil,
       lastSuccessAt: this.lastSuccessAt,
       lastError: this.lastError,
       counts: { ...this.counts },
@@ -69,20 +79,33 @@ export class JtCostScheduler implements OnModuleInit, OnApplicationShutdown {
 
   async tick(now: Date = new Date()): Promise<void> {
     if (!this.config.costEnabled) return;
+    if (this.pausedUntil && now < this.pausedUntil) return;
     if (this.ticking) return;
     this.ticking = true;
     try {
-      await this.cost.processPending(now);
-      this.lastSuccessAt = now;
-      this.lastError = null;
+      const result = await this.cost.processPending(now);
+      if (result.authPaused) {
+        this.pausedUntil = new Date(now.getTime() + AUTH_PAUSE_MS);
+      }
+      // Truthful health: a tick only counts as a success when at least one
+      // quote actually succeeded; a failing-only tick leaves the previous
+      // success timestamp alone.
+      if (result.succeeded > 0) this.lastSuccessAt = now;
+      if (result.failed > 0) {
+        this.lastError = truncateError(
+          result.error ?? `${result.failed} cost attempt(s) failed`,
+        );
+      } else if (result.succeeded > 0) {
+        this.lastError = null;
+      }
     } catch (error) {
-      this.lastError = String(error);
+      this.lastError = truncateError(String(error));
       this.logger.error(`J&T cost tick failed: ${String(error)}`);
     } finally {
       try {
         this.counts = await this.refreshCounts();
       } catch (error) {
-        this.lastError = String(error);
+        this.lastError = truncateError(String(error));
       }
       this.ticking = false;
     }

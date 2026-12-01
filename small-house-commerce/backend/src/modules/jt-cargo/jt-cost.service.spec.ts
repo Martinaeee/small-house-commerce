@@ -40,7 +40,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
       deliveryType: '101', goodsType: 'bm000005', sendProvince: 'BULACAN',
       sendCity: 'BALAGTAS', sendArea: 'BOROL 1ST', currency: 'PHP',
     })) },
-    jtAddressMapping: { findUnique: vi.fn(async () => null), upsert: vi.fn() },
+    jtAddressMapping: { findUnique: vi.fn(async () => null), create: vi.fn(async () => ({})) },
   };
   const mapper = { candidatesFor: vi.fn(async () => ({
     mapping: null,
@@ -98,11 +98,101 @@ describe('JtCostService.processPending', () => {
     const f = fixture();
     const service = new JtCostService(f.prisma as never, f.client as never, f.mapper as never, config());
     await service.processPending(new Date());
-    expect(f.prisma.jtAddressMapping.upsert).toHaveBeenCalled();
+    expect(f.prisma.jtAddressMapping.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'AUTO_VERIFIED' }),
+    }));
   });
 });
 
 describe('JtCostService explicit gates', () => {
+  it('returns a truthful tick summary', async () => {
+    const f = fixture();
+    const service = serviceWith(f);
+    const result = await service.processPending(new Date());
+    expect(result).toMatchObject({ processed: 1, succeeded: 1, failed: 0, authPaused: false });
+  });
+
+  it('marks missing package data without sending a quote', async () => {
+    const f = fixture({ packageSnapshot: { submittedWeightKg: null, totalQuantity: 1 } });
+    const service = serviceWith(f);
+    await service.processPending(new Date());
+    expect(f.client.quote).not.toHaveBeenCalled();
+    expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'MISSING_PACKAGE_DATA', nextAttemptAt: null }),
+    }));
+  });
+
+  it('does not overwrite an explicit manual mapping', async () => {
+    const f = fixture();
+    f.mapper.candidatesFor = vi.fn(async () => ({
+      mapping: {
+        status: 'MANUAL_VERIFIED',
+        jtProvince: 'METRO-MANILA',
+        jtCity: 'QUEZON-CITY',
+        jtArea: 'QUEZON CITY CPO',
+      },
+      candidates: [{ province: 'METRO-MANILA', city: 'QUEZON-CITY', area: 'QUEZON CITY CPO' }],
+    }));
+    const service = serviceWith(f);
+    await service.processPending(new Date());
+    expect(f.prisma.jtAddressMapping.create).not.toHaveBeenCalled();
+    expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'SUCCESS' }),
+    }));
+  });
+
+  it('keeps a disabled mapping when the AUTO_VERIFIED create hits P2002', async () => {
+    const f = fixture();
+    const unique = Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+    f.prisma.jtAddressMapping.create = vi.fn(async () => {
+      throw unique;
+    });
+    const service = serviceWith(f);
+    await service.processPending(new Date());
+    expect(f.prisma.jtAddressMapping.create).toHaveBeenCalled();
+    expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'SUCCESS' }),
+    }));
+  });
+
+  it('isolates an unexpected row failure and keeps processing the batch', async () => {
+    const f = fixture();
+    const second = { ...f.row, id: 'estimate-2', orderId: 'order-2' };
+    f.prisma.shippingCostEstimate.findMany = vi.fn(async () => [f.row, second]);
+    f.mapper.candidatesFor = vi.fn(async () => {
+      throw new Error('mapper boom');
+    });
+    const service = serviceWith(f);
+    await expect(service.processPending(new Date())).resolves.toMatchObject({
+      processed: 2, succeeded: 0, failed: 2,
+    });
+    expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledTimes(2);
+    expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'estimate-2' },
+      data: expect.objectContaining({ status: 'PENDING', nextAttemptAt: expect.any(Date) }),
+    }));
+  });
+
+  it('pauses on an auth failure and leaves the rest of the batch unclaimed', async () => {
+    const f = fixture();
+    const second = {
+      ...f.row, id: 'estimate-2', orderId: 'order-2',
+    };
+    f.prisma.shippingCostEstimate.findMany = vi.fn(async () => [f.row, second]);
+    f.client.quote = vi.fn(async () => {
+      throw new JtCargoError('AUTH', '145003030', 'authentication failed', false);
+    });
+    const service = serviceWith(f);
+    const result = await service.processPending(new Date());
+    expect(result).toMatchObject({ processed: 1, succeeded: 0, failed: 1, authPaused: true });
+    expect(f.client.quote).toHaveBeenCalledTimes(1);
+    expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledTimes(1);
+    expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'estimate-1' },
+      data: expect.objectContaining({ status: 'API_ERROR' }),
+    }));
+    expect(f.prisma.shippingCostEstimate.updateMany).toHaveBeenCalledTimes(1);
+  });
   it('claims only rows whose conditional update returns exactly one', async () => {
     const f = fixture();
     f.prisma.shippingCostEstimate.updateMany = vi.fn(async () => ({ count: 0 }));
@@ -290,7 +380,10 @@ describe('JtCostInputService.enqueueManualRecheck', () => {
     return {
       order: { findUnique: vi.fn(async () => order) },
       jtWarehouseProfile: { findUnique: vi.fn(async () => activeProfile) },
-      shippingCostEstimate: { upsert: vi.fn(async ({ create }: any) => create) },
+      shippingCostEstimate: {
+        findFirst: vi.fn(async () => null),
+        upsert: vi.fn(async ({ create }: any) => create),
+      },
     };
   }
 
@@ -314,5 +407,15 @@ describe('JtCostInputService.enqueueManualRecheck', () => {
       ([args]: any[]) => args.where.dedupeKey as string,
     );
     expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  it('returns a recheck created within the last minute instead of appending', async () => {
+    const prisma = rootPrisma();
+    const recent = { id: 'estimate-2', phase: 'MANUAL_RECHECK', status: 'PENDING', createdAt: new Date() };
+    prisma.shippingCostEstimate.findFirst = vi.fn(async () => recent);
+    const service = new JtCostInputService(prisma as never, inventory, configService);
+    const row = await service.enqueueManualRecheck('order-1', new Date());
+    expect(row).toBe(recent);
+    expect(prisma.shippingCostEstimate.upsert).not.toHaveBeenCalled();
   });
 });

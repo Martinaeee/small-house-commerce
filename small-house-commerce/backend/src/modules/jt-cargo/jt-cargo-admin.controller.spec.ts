@@ -26,6 +26,15 @@ function setup() {
     })),
     refresh: vi.fn(async (_shipmentId: string) => ({ inserted: 0 })),
   };
+  const costScheduler = {
+    health: vi.fn(() => ({
+      enabled: true,
+      pausedUntil: null,
+      lastSuccessAt: null,
+      lastError: null,
+      counts: { pending: 3, unconfigured: 1, unmapped: 2, unavailable: 4 },
+    })),
+  };
   const prisma = {
     shipment: {
       findUnique: vi.fn(async () => ({
@@ -38,8 +47,9 @@ function setup() {
   const controller = new JtCargoAdminController(
     scheduler as never,
     prisma as never,
+    costScheduler as never,
   );
-  return { controller, scheduler, prisma };
+  return { controller, scheduler, costScheduler, prisma };
 }
 
 afterEach(() => {
@@ -89,16 +99,24 @@ describe('JtCargoAdminController', () => {
     expect(Reflect.getMetadata(METHOD_METADATA, refresh)).toBe(RequestMethod.POST);
   });
 
-  it('returns scheduler health without refreshing or writing an audit note', async () => {
-    const { controller, scheduler, prisma } = setup();
+  it('returns trace health at the top level and cost health nested', async () => {
+    const { controller, scheduler, costScheduler, prisma } = setup();
     await expect(Promise.resolve(controller.health())).resolves.toEqual({
       enabled: true,
       pausedUntil: null,
       lastSuccessAt: null,
       lastError: null,
       counts: { due: 2, unknownScans: 1 },
+      cost: {
+        enabled: true,
+        pausedUntil: null,
+        lastSuccessAt: null,
+        lastError: null,
+        counts: { pending: 3, unconfigured: 1, unmapped: 2, unavailable: 4 },
+      },
     });
     expect(scheduler.health).toHaveBeenCalledOnce();
+    expect(costScheduler.health).toHaveBeenCalledOnce();
     expect(scheduler.refresh).not.toHaveBeenCalled();
     expect(prisma.orderNote.create).not.toHaveBeenCalled();
   });
