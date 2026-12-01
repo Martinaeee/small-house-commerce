@@ -133,6 +133,46 @@ describe('summarizeOrderCosts', () => {
     expect(result.failureMessage).toBe('RATE_ZERO');
   });
 
+  it('nulls every monetary component of a failed row even when it stored a zero', () => {
+    // This is the real persisted Davao zero-quote shape: the failed row can
+    // carry "0.00" in baseFreightPreVat, but zero is not a price.
+    const result = summarizeOrderCosts([
+      row({
+        status: 'RATE_UNAVAILABLE',
+        estimatedTotal: '0.00',
+        baseFreightPreVat: '0.00',
+        freightVat: '0.00',
+        codFeePreVat: '0.00',
+        codFeeVat: '0.00',
+        insuranceKnowledge: 'INSURED',
+        insuranceFee: '0.00',
+      }),
+    ]);
+    expect(result.status).toBe('RATE_UNAVAILABLE');
+    expect(result.estimatedTotal).toBeNull();
+    expect(result.baseFreightPreVat).toBeNull();
+    expect(result.freightVat).toBeNull();
+    expect(result.codFeePreVat).toBeNull();
+    expect(result.codFeeVat).toBeNull();
+    expect(result.insuranceFee).toBeNull();
+  });
+
+  it('nulls the components of a failure shown for a shipped order', () => {
+    const result = summarizeOrderCosts([
+      row({
+        id: 'f1',
+        phase: 'FULFILLMENT',
+        shipmentId: 's1',
+        status: 'AMOUNT_MISMATCH',
+        estimatedTotal: '85.00',
+        baseFreightPreVat: '85.00',
+      }),
+    ]);
+    expect(result.status).toBe('AMOUNT_MISMATCH');
+    expect(result.estimatedTotal).toBeNull();
+    expect(result.baseFreightPreVat).toBeNull();
+  });
+
   it('flags insurance unknown even when freight is known', () => {
     const result = summarizeOrderCosts([row({ insuranceKnowledge: 'UNKNOWN' })]);
     expect(result.insuranceKnowledge).toBe('UNKNOWN');

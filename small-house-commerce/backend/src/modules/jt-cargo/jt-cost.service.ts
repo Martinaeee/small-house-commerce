@@ -328,8 +328,18 @@ export class JtCostService {
           where: { id: row.id },
           data: {
             status: classified.status,
+            // The raw quote stays diagnosable in estimateSumFreight and the
+            // response snapshot, but a rejected quote (zero rate or amount
+            // mismatch) never carries a cost component. Writing the customer
+            // estimate here would persist the Davao "0.00" as if it were a
+            // price; SUCCESS is the only path that fills these columns.
             estimateSumFreight: decimalText(data.estimateSumFreight),
-            baseFreightPreVat: decimalText(data.estimateCustomerCost),
+            baseFreightPreVat: null,
+            freightVat: null,
+            codFeePreVat: null,
+            codFeeVat: null,
+            insuranceFee: null,
+            estimatedTotal: null,
             responseSnapshot: quoteSnapshot(data),
             nextAttemptAt: null,
             completedAt: now,

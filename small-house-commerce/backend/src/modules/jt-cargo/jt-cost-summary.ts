@@ -257,14 +257,17 @@ function failureSummary(
     status: row.status,
     phase,
     currency: currencyOf([row]),
-    // A named failure never reports a total; especially never ₱0.
+    // A named failure never reports a price: especially never ₱0, but also
+    // never a stale component. estimateCustomerCost sometimes lands in
+    // baseFreightPreVat even on a failed quote (e.g. the Davao zero rate),
+    // so every monetary field is nulled regardless of the stored row.
     estimatedTotal: null,
     insuranceKnowledge: insuranceKnowledgeOf([row]),
-    baseFreightPreVat: money(row.baseFreightPreVat),
-    freightVat: money(row.freightVat),
-    codFeePreVat: money(row.codFeePreVat),
-    codFeeVat: money(row.codFeeVat),
-    insuranceFee: money(row.insuranceFee),
+    baseFreightPreVat: null,
+    freightVat: null,
+    codFeePreVat: null,
+    codFeeVat: null,
+    insuranceFee: null,
     warehouse: warehouseLabel(row),
     failureMessage: failureMessageOf(row),
     initial,

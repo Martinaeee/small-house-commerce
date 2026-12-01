@@ -74,13 +74,21 @@ describe('JtCostService.processPending', () => {
     }));
   });
 
-  it('marks a zero quote unavailable without retrying', async () => {
+  it('marks a zero quote unavailable without retrying or storing a price', async () => {
     const f = fixture();
     f.client.quote = vi.fn(async () => ({ estimateCustomerCost: '0', estimateSumFreight: '0' }));
     const service = new JtCostService(f.prisma as never, f.client as never, f.mapper as never, config());
     await service.processPending(new Date());
     expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ status: 'RATE_UNAVAILABLE' }),
+      data: expect.objectContaining({
+        status: 'RATE_UNAVAILABLE',
+        baseFreightPreVat: null,
+        estimatedTotal: null,
+        freightVat: null,
+        codFeePreVat: null,
+        codFeeVat: null,
+        insuranceFee: null,
+      }),
     }));
   });
 
@@ -236,8 +244,11 @@ describe('JtCostService explicit gates', () => {
     expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         status: 'AMOUNT_MISMATCH',
+        // Both originals remain diagnosable in the sum and the snapshot,
+        // but no cost component is written for a rejected quote.
         estimateSumFreight: '100',
-        baseFreightPreVat: '85',
+        baseFreightPreVat: null,
+        estimatedTotal: null,
       }),
     }));
   });
