@@ -367,11 +367,12 @@ describe("PdpDetails", () => {
     const detailVideo = screen.getByLabelText(
       "Folding demonstration",
     ) as HTMLVideoElement;
-    expect(detailVideo).toHaveAttribute("data-video-mode", "CONTENT");
+    expect(detailVideo).toHaveAttribute("data-video-mode", "TEASER");
     expect(detailVideo).toHaveAttribute("data-video-source", "remaining-2.mp4");
     expect(detailVideo).not.toHaveAttribute("src");
     expect(detailVideo.querySelector("source")).toBeNull();
-    expect(detailVideo).toHaveAttribute("controls");
+    expect(detailVideo).not.toHaveAttribute("controls");
+    expect(detailVideo).toHaveAttribute("loop");
     expect(detailVideo).toHaveProperty("muted", true);
     expect(detailVideo).toHaveAttribute("playsinline");
   });

@@ -6,6 +6,7 @@ import {
   listMunicipalities,
   listProvinces,
 } from "@/lib/psgc";
+import { trackFirstParty } from "@/lib/analytics";
 
 type AddressValues = Record<
   "name" | "phone" | "province" | "city" | "barangay" | "postalCode" | "streetAddress" | "landmark",
@@ -42,6 +43,11 @@ export function RegionPicker({
   const [loadingBarangays, setLoadingBarangays] = useState(false);
   const [barangayError, setBarangayError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+
+  // Mounted only when the shopper opens the picker; one event per opening.
+  useEffect(() => {
+    trackFirstParty("CHECKOUT_REGION_PICKER_OPENED");
+  }, []);
 
   const provinces = useMemo(() => listProvinces(), []);
   const cities = useMemo(
@@ -90,6 +96,7 @@ export function RegionPicker({
 
   function select(value: string) {
     setQuery("");
+    trackFirstParty("CHECKOUT_REGION_SELECTED", { metadata: { level: tab } });
     if (tab === "province") {
       onProvince(value);
       setTab("city");

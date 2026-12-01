@@ -35,7 +35,9 @@ function DetailMedia({
     return (
       <ViewportVideo
         src={block.url}
-        mode="CONTENT"
+        // Short product loops: silent, looping and chromeless, like the
+        // animated images they replace.
+        mode="TEASER"
         ariaLabel={block.altText ?? "Product detail video"}
         className={`${frame} bg-black`}
       />
