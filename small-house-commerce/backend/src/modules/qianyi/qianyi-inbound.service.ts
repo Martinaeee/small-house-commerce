@@ -1,9 +1,10 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { requirementsFromBundleSnapshot } from '../inventory/bundle-inventory.js';
+import { JtCostInputService } from '../jt-cargo/jt-cost-input.service.js';
 import { LogisticsEventService, type LogisticsStatus } from '../orders/logistics-event.service.js';
 import { readBundleSnapshot } from '../orders/order-item-snapshot.js';
 import { signShipmentWithin } from '../orders/sign-shipment.js';
@@ -23,8 +24,20 @@ export class QianyiInboundService {
   private readonly config: QianyiConfig;
 
   constructor(private readonly prisma: PrismaService, private readonly inventory: InventoryService,
-    private readonly logistics: LogisticsEventService, config: ConfigService) {
+    private readonly logistics: LogisticsEventService, config: ConfigService,
+    // Cost snapshots are frozen inside the outbound transaction; there is no
+    // external call here. Optional so hand-built services keep working.
+    @Optional() private readonly jtCost?: JtCostInputService) {
     this.config = readQianyiConfig(config);
+  }
+
+  /**
+   * One hook for both outbound paths (a fresh Qianyi shipment and a reused
+   * manual one): freeze the FULFILLMENT cost snapshot for the shipment inside
+   * the caller's transaction. The worker quotes it later.
+   */
+  async queueOutboundCost(tx: Prisma.TransactionClient, shipmentId: string): Promise<void> {
+    await this.jtCost?.enqueueFulfillment(tx, shipmentId);
   }
 
   async handle(serviceType: string, payload: Payload, client?: Prisma.TransactionClient): Promise<void> {
@@ -147,6 +160,7 @@ export class QianyiInboundService {
         throw new BadRequestException('Qianyi quantities conflict with the existing manual shipment');
       }
       await tx.shipment.update({ where: { id: box.id }, data: { qianyiOutboundNumber: number, carrier: qianyiCarrier(box.carrier, carrier) } });
+      await this.queueOutboundCost(tx, box.id);
     } else {
       const already = new Map<string, number>();
       for (const box of order.shipments) for (const line of box.items) already.set(line.orderItemId, (already.get(line.orderItemId) ?? 0) + line.quantity);
@@ -172,6 +186,7 @@ export class QianyiInboundService {
       const provider = this.config.trackingProvider === 'JT_CARGO' ? 'JT_CARGO' : null;
       const shipment = await tx.shipment.create({ data: { orderId: order.id, warehouseId: warehouse.id, carrier, trackingNumber,
         qianyiOutboundNumber: number, shippedAt: qianyiEventTime(payload) ?? new Date(), items: { create: lines }, trackingProvider: provider } });
+      await this.queueOutboundCost(tx, shipment.id);
       await this.inventory.consumeForOrder(tx, order.id, new Map([...requirements].sort(([a], [b]) => a.localeCompare(b))));
       if (order.orderStatus !== 'SHIPPING') {
         await tx.order.update({ where: { id: order.id }, data: { orderStatus: 'SHIPPING' } });

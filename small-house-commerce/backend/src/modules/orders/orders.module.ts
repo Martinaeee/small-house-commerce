@@ -4,6 +4,7 @@ import { CatalogModule } from '../catalog/catalog.module.js';
 import { MetaCapiModule } from '../meta-capi/meta-capi.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
 import { QianyiModule } from '../qianyi/qianyi.module.js';
+import { JtCargoModule } from '../jt-cargo/jt-cargo.module.js';
 import { NewsletterModule } from '../newsletter/newsletter.module.js';
 import { OrdersService } from './orders.service.js';
 import { OrderReceiptService } from './order-receipt.service.js';
@@ -31,6 +32,7 @@ import { ReturnAcceptanceService } from './return-acceptance.service.js';
     NewsletterModule,
     PaymentsModule,
     QianyiModule,
+    JtCargoModule,
   ],
   controllers: [
     StorefrontOrdersController,

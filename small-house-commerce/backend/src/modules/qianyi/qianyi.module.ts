@@ -1,5 +1,6 @@
 import { MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
+import { JtCargoModule } from '../jt-cargo/jt-cargo.module.js';
 import { LogisticsEventService } from '../orders/logistics-event.service.js';
 import { QianyiClient } from './qianyi.client.js';
 import { QianyiSyncService } from './qianyi-sync.service.js';
@@ -16,9 +17,11 @@ import { QianyiAdminController } from './qianyi-admin.controller.js';
  * import here. `LogisticsEventService` is provided locally rather than by
  * importing OrdersModule: OrdersModule imports this module, and a circular
  * module dependency is worse than one extra stateless provider instance.
+ * `JtCargoModule` supplies `JtCostInputService` for the outbound cost snapshot;
+ * it imports only AuthModule, so it introduces no cycle.
  */
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, JtCargoModule],
   controllers: [QianyiWebhookController, QianyiAdminController],
   providers: [
     QianyiClient,

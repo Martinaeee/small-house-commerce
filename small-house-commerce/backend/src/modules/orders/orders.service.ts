@@ -24,6 +24,7 @@ import {
   type BundleRequirement,
 } from '../inventory/bundle-inventory.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { JtCostInputService } from '../jt-cargo/jt-cost-input.service.js';
 import { guestJtTracking, type GuestJtEvent } from '../jt-cargo/jt-guest-tracking.js';
 import { MarketingTouchService } from '../marketing/marketing-touch.service.js';
 import type { AdIdMissingReason, AdidSource } from '../marketing/marketing-attribution.js';
@@ -357,6 +358,9 @@ export class OrdersService {
     // The per-method payment switches. Optional so hand-built services keep
     // working; without it only COD can be served.
     @Optional() private readonly paymentMethods?: PaymentMethodsService,
+    // Cost snapshots are inserted inside the caller's transaction; there is no
+    // external call here. Optional so hand-built services keep working.
+    @Optional() private readonly jtCost?: JtCostInputService,
   ) {}
 
   /**
@@ -997,6 +1001,7 @@ export class OrdersService {
         } });
         await tx.orderStatusHistory.create({ data: { orderId: created.id, statusDomain: 'CONFIRMATION_STATUS', oldStatus: 'UNCONFIRMED', newStatus: 'CONFIRMED', source: 'ADMIN', operatorId: manualDraft.operatorId } });
         await this.qianyi?.enqueue(tx, 'PUSH_ORDER', created.id);
+        await this.jtCost?.enqueueInitial(tx, created.id);
       } else {
         await persistConvertedDraft(tx, {
           rawToken: input.checkoutDraftToken,
@@ -1537,6 +1542,7 @@ export class OrdersService {
       // Push happens through the outbox, inside this transaction: a rolled
       // back confirmation must not leave a queued push behind.
       await this.qianyi?.enqueue(tx, 'PUSH_ORDER', orderId);
+      await this.jtCost?.enqueueInitial(tx, orderId);
       return { updated, promoReleased: false, backInStockClaims: [] };
     });
     await this.backInStock.deliverClaims(backInStockClaims);
@@ -3034,6 +3040,10 @@ export class OrdersService {
           content: `Shipped via ${input.carrier}${input.trackingNumber ? ` · tracking ${input.trackingNumber}` : ''} (${input.items.reduce((s, i) => s + i.quantity, 0)} item(s))`,
         },
       });
+
+      // The fulfillment cost snapshot is frozen inside this transaction; the
+      // worker quotes it later. No external call happens here.
+      await this.jtCost?.enqueueFulfillment(tx, shipment.id);
 
       return { shipmentId: shipment.id, orderStatus, confirmationStatus: order.confirmationStatus };
     });

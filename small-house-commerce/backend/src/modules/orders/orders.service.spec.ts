@@ -51,7 +51,19 @@ function checkoutOverrides(overrides: Record<string, unknown> = {}) {
   });
 }
 
-function createHarness(options: { skus?: Record<string, unknown>; metaCapi?: { enqueuePurchase: (...args: unknown[]) => Promise<boolean> } } = {}) {
+function createHarness(options: {
+  skus?: Record<string, unknown>;
+  metaCapi?: { enqueuePurchase: (...args: unknown[]) => Promise<boolean> };
+  qianyi?: { enqueue: (...args: unknown[]) => Promise<unknown> };
+  paymentMethods?: {
+    listEffectiveMethods: (...args: unknown[]) => Promise<unknown>;
+    gatewayConfig: (...args: unknown[]) => unknown;
+  };
+  jtCost?: {
+    enqueueInitial: (...args: unknown[]) => Promise<unknown>;
+    enqueueFulfillment: (...args: unknown[]) => Promise<unknown>;
+  };
+} = {}) {
   const skus = options.skus ?? { [SKU_ID]: skuRecord() };
   const tx: Record<string, any> = {
     $queryRaw: vi.fn(async (query: TemplateStringsArray) => query.join('').includes("nextval('order_number_seq')") ? [{ nextval: 1n }] : []),
@@ -130,6 +142,15 @@ function createHarness(options: { skus?: Record<string, unknown>; metaCapi?: { e
     deliverClaims: vi.fn(async () => undefined),
   };
   const metaCapi = options.metaCapi ?? { enqueuePurchase: vi.fn(async () => true) };
+  const qianyi = options.qianyi ?? {
+    enqueue: vi.fn(async () => undefined),
+    cancelWithin: vi.fn(async () => undefined),
+    closeForDeleteWithin: vi.fn(async () => undefined),
+  };
+  const paymentMethods = options.paymentMethods ?? {
+    listEffectiveMethods: vi.fn(async () => ({ codEnabled: true, methods: [] })),
+    gatewayConfig: vi.fn(() => null),
+  };
   const service = new OrdersService(
     prisma as never,
     inventory as unknown as InventoryService,
@@ -138,6 +159,9 @@ function createHarness(options: { skus?: Record<string, unknown>; metaCapi?: { e
     promotions as never,
     backInStock as never,
     metaCapi as never,
+    qianyi as never,
+    paymentMethods as never,
+    options.jtCost as never,
   );
   return {
     service,
@@ -148,6 +172,8 @@ function createHarness(options: { skus?: Record<string, unknown>; metaCapi?: { e
     promotions,
     backInStock,
     metaCapi,
+    qianyi,
+    paymentMethods,
   };
 }
 
@@ -320,6 +346,24 @@ describe('OrdersService confirm gate (CUSTOMER_RISK_SPEC §17)', () => {
     });
     const out = await service.confirm('order-1', 'op-1');
     expect(out.confirmationStatus).toBe('CONFIRMED');
+  });
+
+  it('queues an initial cost snapshot inside confirmation, not an HTTP call', async () => {
+    const jtCost = {
+      enqueueInitial: vi.fn(async () => ({ id: 'estimate-1' })),
+      enqueueFulfillment: vi.fn(),
+    };
+    const { service, prisma } = createHarness({ jtCost });
+    prisma.order.findUnique.mockResolvedValue({
+      id: 'order-1',
+      orderNumber: 'PH100001',
+      orderStatus: 'NEW',
+      confirmationStatus: 'UNCONFIRMED',
+      customerClassification: 'NEW',
+      customerId: 'cust-1',
+    });
+    await service.confirm('order-1', 'op-1');
+    expect(jtCost.enqueueInitial).toHaveBeenCalledWith(expect.anything(), 'order-1');
   });
 });
 
@@ -499,7 +543,11 @@ describe('OrdersService.ship (§22.3, gates from workbench §6.1)', () => {
   });
 
   it('creates a shipment, flips to SHIPPING, consumes reservations and writes notes/history', async () => {
-    const { service, prisma, tx, inventory } = createHarness();
+    const jtCost = {
+      enqueueInitial: vi.fn(),
+      enqueueFulfillment: vi.fn(async () => ({ id: 'estimate-1' })),
+    };
+    const { service, prisma, tx, inventory } = createHarness({ jtCost });
     prisma.order.findUnique.mockResolvedValue(confirmedOrder());
     prisma.$transaction = vi.fn(async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx));
     tx.shipment = { create: vi.fn(async () => ({ id: 'ship-1' })) };
@@ -539,6 +587,7 @@ describe('OrdersService.ship (§22.3, gates from workbench §6.1)', () => {
     expect(tx.orderNote.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ noteType: 'WAREHOUSE' }) }),
     );
+    expect(jtCost.enqueueFulfillment).toHaveBeenCalledWith(tx, 'ship-1');
   });
 
   it('does not infer the manual tracking provider from J&T carrier text', async () => {

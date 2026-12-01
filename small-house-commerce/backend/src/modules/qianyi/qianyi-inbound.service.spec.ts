@@ -10,12 +10,16 @@ function config(enabled: boolean, trackingProvider?: string) {
     trackingProvider, localWarehouseId: 'warehouse-test',
   } });
 }
-function build(enabled = true, trackingProvider?: string) {
+function build(
+  enabled = true,
+  trackingProvider?: string,
+  jtCost?: { enqueueFulfillment: (...args: unknown[]) => Promise<unknown> },
+) {
   const prisma = { $transaction: vi.fn(), $queryRaw: vi.fn(async () => []), order: { findUnique: vi.fn(async () => null) } };
   const inventory = { consumeForOrder: vi.fn(async () => undefined) };
   const logistics = { record: vi.fn(async () => undefined) };
   return { prisma, inventory, logistics,
-    service: new QianyiInboundService(prisma as never, inventory as never, logistics as never, config(enabled, trackingProvider)) };
+    service: new QianyiInboundService(prisma as never, inventory as never, logistics as never, config(enabled, trackingProvider), jtCost as never) };
 }
 const tx = { $queryRaw: vi.fn(async () => []), order: { findUnique: vi.fn(async () => null) } };
 
@@ -190,5 +194,13 @@ describe('QianyiInboundService', () => {
     expect(inventory.consumeForOrder).toHaveBeenCalledWith(txWithOutbound, 'order-1', new Map([['sku-test', 1]]));
     expect(txWithOutbound.order.update).toHaveBeenCalledWith({ where: { id: 'order-1' }, data: { orderStatus: 'SHIPPING' } });
     expect(logistics.record).toHaveBeenCalledWith('order-1', 'box-1', expect.objectContaining({ normalizedStatus: 'SHIPPED' }), txWithOutbound);
+  });
+
+  it('queues a cost snapshot for the created outbound shipment', async () => {
+    const jtCost = { enqueueFulfillment: vi.fn(async () => ({})) };
+    const { service } = build(true, undefined, jtCost);
+    const queueTx = { $queryRaw: vi.fn(async () => []), order: { findUnique: vi.fn(async () => null) } };
+    await service.queueOutboundCost(queueTx as never, 'shipment-1');
+    expect(jtCost.enqueueFulfillment).toHaveBeenCalledWith(queueTx, 'shipment-1');
   });
 });
