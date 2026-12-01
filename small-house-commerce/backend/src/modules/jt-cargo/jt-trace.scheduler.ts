@@ -5,6 +5,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { JtCargoClient, type JtTraceItem } from './jt-cargo.client.js';
 import { JtTraceService } from './jt-trace.service.js';
 
@@ -97,8 +98,7 @@ export class JtTraceScheduler implements OnModuleInit, OnApplicationShutdown {
       pausedUntil: this.pausedUntil,
       lastSuccessAt: this.lastSuccessAt,
       lastError: this.lastError,
-      due: this.counts.due,
-      unknownScans: this.counts.unknownScans,
+      counts: { due: this.counts.due, unknownScans: this.counts.unknownScans },
     };
   }
 
@@ -109,16 +109,7 @@ export class JtTraceScheduler implements OnModuleInit, OnApplicationShutdown {
     this.ticking = true;
     try {
       const due = await this.prisma.shipment.findMany({
-        where: {
-          trackingProvider: 'JT_CARGO',
-          trackingNumber: { not: null },
-          shippedAt: { gte: new Date(now.getTime() - LOOKBACK_MS) },
-          status: { not: 'SIGNED' },
-          OR: [
-            { trackingNextCheckAt: null },
-            { trackingNextCheckAt: { lte: now } },
-          ],
-        },
+        where: this.dueWhere(now),
         orderBy: [
           { trackingCheckedAt: { sort: 'asc', nulls: 'first' } },
           { shippedAt: 'asc' },
@@ -137,6 +128,10 @@ export class JtTraceScheduler implements OnModuleInit, OnApplicationShutdown {
           this.lastError = String(error);
           this.logger.error(`J&T trace batch failed: ${String(error)}`);
         }
+        // runBatch pauses the worker on an authentication failure. Stop
+        // immediately so the remaining batches do not keep hitting the API
+        // with the rejected credentials.
+        if (this.pausedUntil && now < this.pausedUntil) break;
       }
       await this.refreshHealthCounts(now);
     } finally {
@@ -244,15 +239,28 @@ export class JtTraceScheduler implements OnModuleInit, OnApplicationShutdown {
     return { inserted: 0 };
   }
 
+  /**
+   * The predicate that decides what is actionable work: J&T shipments inside
+   * the lookback window that are not signed yet and whose next check is due.
+   * `tick()` and the health counts share it so the reported number always
+   * matches what the next tick would actually poll.
+   */
+  private dueWhere(now: Date): Prisma.ShipmentWhereInput {
+    return {
+      trackingProvider: 'JT_CARGO',
+      trackingNumber: { not: null },
+      shippedAt: { gte: new Date(now.getTime() - LOOKBACK_MS) },
+      status: { not: 'SIGNED' },
+      OR: [
+        { trackingNextCheckAt: null },
+        { trackingNextCheckAt: { lte: now } },
+      ],
+    };
+  }
+
   private async refreshHealthCounts(now: Date): Promise<void> {
     const [due, unknownScans] = await Promise.all([
-      this.prisma.shipment.count({
-        where: {
-          trackingProvider: 'JT_CARGO',
-          trackingNumber: { not: null },
-          trackingNextCheckAt: { lte: now },
-        },
-      }),
+      this.prisma.shipment.count({ where: this.dueWhere(now) }),
       this.prisma.logisticsEvent.count({
         where: { source: 'JT_CARGO', normalizedStatus: 'UNKNOWN' },
       }),

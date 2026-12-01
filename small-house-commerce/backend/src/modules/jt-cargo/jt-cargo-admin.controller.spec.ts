@@ -22,8 +22,7 @@ function setup() {
       pausedUntil: null,
       lastSuccessAt: null,
       lastError: null,
-      due: 2,
-      unknownScans: 1,
+      counts: { due: 2, unknownScans: 1 },
     })),
     refresh: vi.fn(async (_shipmentId: string) => ({ inserted: 0 })),
   };
@@ -97,12 +96,21 @@ describe('JtCargoAdminController', () => {
       pausedUntil: null,
       lastSuccessAt: null,
       lastError: null,
-      due: 2,
-      unknownScans: 1,
+      counts: { due: 2, unknownScans: 1 },
     });
     expect(scheduler.health).toHaveBeenCalledOnce();
     expect(scheduler.refresh).not.toHaveBeenCalled();
     expect(prisma.orderNote.create).not.toHaveBeenCalled();
+  });
+
+  // Contract with the frontend: `adminApi.getJtCargoHealth` and the settings
+  // page read a nested `counts` object, not flat due/unknownScans fields.
+  it('emits the nested counts shape the frontend admin settings page consumes', async () => {
+    const { controller } = setup();
+    const body = await Promise.resolve(controller.health());
+    expect(body.counts).toEqual({ due: 2, unknownScans: 1 });
+    expect(body).not.toHaveProperty('due');
+    expect(body).not.toHaveProperty('unknownScans');
   });
 
   it('waits for a successful refresh before writing one SYSTEM note and returning the receipt', async () => {

@@ -341,6 +341,44 @@ describe('JtTraceScheduler.tick', () => {
     expect(trace.ingest).not.toHaveBeenCalled();
   });
 
+  it('stops remaining batches in the same tick once authentication pauses the worker', async () => {
+    const rows = Array.from({ length: 31 }, (_, i) => ({
+      id: `ship-${i}`,
+      trackingNumber: `JT-${i}`,
+      trackingFailures: 0,
+    }));
+    const prisma = {
+      shipment: {
+        findMany: vi.fn(async () => rows),
+        update: vi.fn(async () => ({})),
+        count: vi.fn(async () => 0),
+      },
+      logisticsEvent: { count: vi.fn(async () => 0) },
+    };
+    const calls: string[][] = [];
+    const client = {
+      enabled: true,
+      trace: vi.fn(async (codes: string[]) => {
+        calls.push(codes);
+        // The first batch (30 codes) is rejected as an authentication failure.
+        throw { kind: 'AUTH', code: '145003030' };
+      }),
+    };
+    const trace = { ingest: vi.fn(async () => ({ inserted: 0, skipped: 0 })) };
+    const scheduler = new JtTraceScheduler(
+      prisma as never,
+      client as never,
+      trace as never,
+    );
+    await scheduler.tick(new Date('2026-01-01T00:00:00Z'));
+
+    // Two batches exist, but the pause stops the second from being attempted.
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toHaveLength(30);
+    expect(scheduler.health().pausedUntil).toBeInstanceOf(Date);
+    expect(trace.ingest).not.toHaveBeenCalled();
+  });
+
   it('skips a tick while paused and resumes after the pause expires', async () => {
     const { prisma, trace } = schedulerFixture();
     const client = {
@@ -391,8 +429,49 @@ describe('JtTraceScheduler.tick', () => {
     expect(prisma.shipment.count).toHaveBeenCalled();
     expect(prisma.logisticsEvent.count).toHaveBeenCalled();
     expect(scheduler.health()).toEqual(
-      expect.objectContaining({ due: 3, unknownScans: 2 }),
+      expect.objectContaining({ counts: { due: 3, unknownScans: 2 } }),
     );
+    // The frontend contract is nested-only; do not regress to flat fields.
+    expect(scheduler.health()).not.toHaveProperty('due');
+    expect(scheduler.health()).not.toHaveProperty('unknownScans');
+  });
+
+  it('counts only genuinely due shipments for the health number', async () => {
+    const now = new Date('2026-01-01T00:00:00Z');
+    const countCalls: any[] = [];
+    const prisma = {
+      shipment: {
+        findMany: vi.fn(async () => []),
+        update: vi.fn(async () => ({})),
+        count: vi.fn(async (args: any) => {
+          countCalls.push(args);
+          return 4;
+        }),
+      },
+      logisticsEvent: { count: vi.fn(async () => 1) },
+    };
+    const client = { enabled: true, trace: vi.fn(async () => []) };
+    const trace = { ingest: vi.fn(async () => ({ inserted: 0, skipped: 0 })) };
+    const scheduler = new JtTraceScheduler(
+      prisma as never,
+      client as never,
+      trace as never,
+    );
+    await scheduler.tick(now);
+
+    // The health count uses the same predicate as tick(), so SIGNED and
+    // out-of-lookback rows are excluded instead of inflating the number.
+    expect(countCalls[0].where).toEqual({
+      trackingProvider: 'JT_CARGO',
+      trackingNumber: { not: null },
+      shippedAt: { gte: new Date('2025-12-02T00:00:00Z') },
+      status: { not: 'SIGNED' },
+      OR: [
+        { trackingNextCheckAt: null },
+        { trackingNextCheckAt: { lte: now } },
+      ],
+    });
+    expect(scheduler.health().counts).toEqual({ due: 4, unknownScans: 1 });
   });
 
   it('retries with a short backoff when ingest fails after a successful trace', async () => {
