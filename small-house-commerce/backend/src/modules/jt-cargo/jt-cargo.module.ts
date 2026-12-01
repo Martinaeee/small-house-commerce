@@ -5,6 +5,7 @@ import { LogisticsEventService } from '../orders/logistics-event.service.js';
 import { JtCargoAdminController } from './jt-cargo-admin.controller.js';
 import { JtCargoClient } from './jt-cargo.client.js';
 import { readJtCargoConfig } from './jt-cargo.config.js';
+import { JtCostInputService } from './jt-cost-input.service.js';
 import { JtTraceScheduler } from './jt-trace.scheduler.js';
 import { JtTraceService } from './jt-trace.service.js';
 
@@ -26,8 +27,9 @@ import { JtTraceService } from './jt-trace.service.js';
     },
     JtTraceService,
     JtTraceScheduler,
+    JtCostInputService,
     LogisticsEventService,
   ],
-  exports: [JtCargoClient, JtTraceService],
+  exports: [JtCargoClient, JtTraceService, JtCostInputService],
 })
 export class JtCargoModule {}
