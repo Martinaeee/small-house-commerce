@@ -57,37 +57,105 @@ function scrollTrackTo(track: HTMLDivElement, left: number) {
   track.scrollLeft = left;
 }
 
+/** Chevron control drawn over the desktop stage. */
+function GalleryStepButton({
+  side,
+  disabled,
+  onClick,
+}: {
+  side: -1 | 1;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const previous = side < 0;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={previous ? "Show previous media" : "Show next media"}
+      className={`absolute top-1/2 z-10 flex h-16 w-9 -translate-y-1/2 items-center justify-center rounded-md border border-white/40 bg-ink/40 text-white shadow-sm backdrop-blur-sm transition-opacity hover:bg-ink/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cta disabled:cursor-default disabled:opacity-30 ${
+        previous ? "left-3" : "right-3"
+      }`}
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className="h-5 w-5">
+        <path d={previous ? "m15 6-6 6 6 6" : "m9 6 6 6-6 6"} />
+      </svg>
+    </button>
+  );
+}
+
+function revealThumbnail(track: HTMLDivElement, index: number) {
+  const thumb = track.querySelector<HTMLElement>(`[aria-label="View media ${index + 1}"]`);
+  if (!thumb) return;
+  const left = thumb.offsetLeft - track.offsetLeft;
+  if (left < track.scrollLeft) track.scrollLeft = left;
+  else if (left + thumb.offsetWidth > track.scrollLeft + track.clientWidth) {
+    track.scrollLeft = left + thumb.offsetWidth - track.clientWidth;
+  }
+}
+
 /**
  * PDP_SPEC §6.3 + refinement: main media opens the lightbox. On phones the
  * media is a native scroll-snap carousel — the finger follows the image,
  * momentum carries it, and each frame fills the screen edge to edge with no
  * frame or gap. From sm up the carousel stays inside the content column.
- * Thumbnails mirror the same selection: with 1–5 entries all thumbnails are
- * shown directly (up to five); with 6+ the strip shows four direct thumbnails
- * followed by a "+N" tile (N = total − 4) that opens the lightbox at index 4.
  * Gallery entries can be photos or short videos — only the active video is
  * mounted, with a play badge until its inline preview starts playing.
  */
 export function ProductGallery({ images, active, onSelect, onOpenLightbox }: Props) {
   const desktop = useDesktopViewport();
   const hasRealImages = images.length > 0 && images.some((image) => image.url);
-  const directCount = desktop && images.length > 5 ? 4 : images.length;
-  const extra = desktop && images.length > 5 ? images.length - 4 : 0;
   const thumbsRef = useRef<HTMLDivElement>(null);
+  const thumbPrevRef = useRef<HTMLButtonElement>(null);
+  const thumbNextRef = useRef<HTMLButtonElement>(null);
+  const activeRef = useRef(active);
+  const [thumbScroll, setThumbScroll] = useState({ left: false, right: false });
 
   useEffect(() => {
     const track = thumbsRef.current;
-    const thumb = track?.querySelector<HTMLElement>(`[aria-label="View media ${active + 1}"]`);
-    if (!track || !thumb) return;
-    const left = thumb.offsetLeft - track.offsetLeft;
-    if (left < track.scrollLeft) track.scrollLeft = left;
-    else if (left + thumb.offsetWidth > track.scrollLeft + track.clientWidth) {
-      track.scrollLeft = left + thumb.offsetWidth - track.clientWidth;
-    }
+    if (track) revealThumbnail(track, active);
   }, [active, images, desktop]);
 
+  useEffect(() => {
+    const track = thumbsRef.current;
+    if (!track || !desktop) return;
+    const update = () => {
+      const left = track.scrollLeft > 1;
+      const right = track.scrollLeft + track.clientWidth < track.scrollWidth - 1;
+      if (!left && document.activeElement === thumbPrevRef.current) {
+        track.querySelector<HTMLButtonElement>("button:first-child")?.focus({ preventScroll: true });
+      }
+      if (!right && document.activeElement === thumbNextRef.current) {
+        track.querySelector<HTMLButtonElement>("button:last-child")?.focus({ preventScroll: true });
+      }
+      setThumbScroll((current) =>
+        current.left === left && current.right === right ? current : { left, right },
+      );
+    };
+    update();
+    const observer = new ResizeObserver(() => {
+      revealThumbnail(track, activeRef.current);
+      update();
+    });
+    observer.observe(track);
+    track.addEventListener("scroll", update);
+    return () => {
+      observer.disconnect();
+      track.removeEventListener("scroll", update);
+    };
+  }, [images, desktop]);
+
+  const scrollThumbnails = (direction: number) => {
+    const track = thumbsRef.current;
+    if (!track) return;
+    track.scrollBy({
+      left: direction * track.clientWidth * 0.8,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  };
+
   const trackRef = useRef<HTMLDivElement>(null);
-  const activeRef = useRef(active);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pointerStartRef = useRef<number | null>(null);
 
@@ -226,59 +294,73 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox }: Pro
           {active + 1}/{images.length}
         </span>
       )}
+      {desktop && images.length > 1 && (
+        <>
+          <GalleryStepButton side={-1} disabled={active === 0} onClick={() => onSelect(active - 1)} />
+          <GalleryStepButton
+            side={1}
+            disabled={active === images.length - 1}
+            onClick={() => onSelect(active + 1)}
+          />
+        </>
+      )}
       </div>
 
       {images.length > 1 && (
-        <div ref={thumbsRef} data-testid="gallery-thumbs" className="mt-3 hidden gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-0 lg:flex">
-          {images.slice(0, directCount).map((image, index) => (
-            <button
-              key={image.id}
-              type="button"
-              onClick={() => onSelect(index)}
-              aria-label={`View media ${index + 1}`}
-              className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-md border-2 transition-colors sm:h-20 sm:w-20 ${
-                index === active ? "border-cta" : "border-border hover:border-primary"
-              }`}
-            >
-              {image.type === "VIDEO" ? (
-                <span className="absolute inset-0 bg-black">
-                  <PlayBadge />
-                </span>
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={optimizedUploadImage(image.url, 96)} alt="" className="h-full w-full object-cover" />
-              )}
-            </button>
-          ))}
-
-          {extra > 0 && (() => {
-            // The overflow tile previews the media it hides instead of a flat
-            // colour block: the fifth entry becomes its backdrop.
-            const preview = images[directCount];
-            return (
+        <div data-testid="gallery-thumbs" className="relative mt-3 hidden min-w-0 lg:flex">
+          <div
+            ref={thumbsRef}
+            data-testid="gallery-thumbs-track"
+            className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {images.map((image, index) => (
               <button
+                key={image.id}
                 type="button"
-                onClick={() => onOpenLightbox(directCount)}
-                aria-label={`View all ${images.length} photos and videos`}
-                className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md border-2 border-border text-sm font-semibold text-white transition-colors hover:border-primary sm:h-20 sm:w-20"
+                onClick={() => onSelect(index)}
+                aria-label={`View media ${index + 1}`}
+                aria-current={index === active ? "true" : undefined}
+                className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-md border-2 transition-colors sm:h-20 sm:w-20 ${
+                  index === active ? "border-cta" : "border-border hover:border-primary"
+                }`}
               >
-                {preview?.type === "IMAGE" && preview.url ? (
-                  <>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={optimizedUploadImage(preview.url, 96)}
-                      alt=""
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
-                    <span aria-hidden className="absolute inset-0 bg-black/45" />
-                  </>
+                {image.type === "VIDEO" ? (
+                  <span className="absolute inset-0 bg-black">
+                    <PlayBadge />
+                  </span>
                 ) : (
-                  <span aria-hidden className="absolute inset-0 bg-black/70" />
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={optimizedUploadImage(image.url, 96)} alt="" loading="lazy" className="h-full w-full object-cover" />
                 )}
-                <span className="relative">+{extra}</span>
               </button>
-            );
-          })()}
+            ))}
+          </div>
+          {thumbScroll.left && (
+            <button
+              ref={thumbPrevRef}
+              type="button"
+              onClick={() => scrollThumbnails(-1)}
+              aria-label="Scroll thumbnails left"
+              className="absolute left-1 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-ink shadow-sm hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cta"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className="h-4 w-4">
+                <path d="m15 6-6 6 6 6" />
+              </svg>
+            </button>
+          )}
+          {thumbScroll.right && (
+            <button
+              ref={thumbNextRef}
+              type="button"
+              onClick={() => scrollThumbnails(1)}
+              aria-label="Scroll thumbnails right"
+              className="absolute right-1 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-ink shadow-sm hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cta"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className="h-4 w-4">
+                <path d="m9 6 6 6-6 6" />
+              </svg>
+            </button>
+          )}
         </div>
       )}
     </div>
