@@ -54,6 +54,27 @@ type SettledStatus =
 
 type JsonObject = Record<string, unknown>;
 
+type FrozenQuoteOrigin = {
+  province: string;
+  city: string;
+  area: string;
+  paymentType: number;
+  expressType: string;
+  deliveryType: string;
+  goodsType: string;
+};
+
+function hasFrozenQuoteProfile(origin: JsonObject): origin is JsonObject & FrozenQuoteOrigin {
+  return (
+    typeof origin.paymentType === 'number' &&
+    Number.isInteger(origin.paymentType) &&
+    ['province', 'city', 'area', 'expressType', 'deliveryType', 'goodsType'].every((key) => {
+      const value = origin[key];
+      return typeof value === 'string' && value.trim() !== '';
+    })
+  );
+}
+
 function asObject(value: unknown): JsonObject {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as JsonObject)
@@ -239,6 +260,8 @@ export class JtCostService {
     const profile = warehouseId
       ? await this.prisma.jtWarehouseProfile.findUnique({
           where: { warehouseId },
+          // Current configuration is an enablement gate only, never quote input.
+          select: { status: true },
         })
       : null;
     if (!profile || profile.status !== 'ACTIVE') {
@@ -252,6 +275,19 @@ export class JtCostService {
         succeeded: false,
         auth: false,
         error: 'PROFILE_UNCONFIGURED: warehouse profile is not active',
+      };
+    }
+
+    // Older/incomplete snapshots must be re-fenced with a manual recheck,
+    // never silently completed using a profile edited after they were queued.
+    if (!hasFrozenQuoteProfile(origin)) {
+      await this.settle(row.id, now, 'PROFILE_UNCONFIGURED', {
+        jtMessage: 'frozen warehouse quote fields are missing',
+      });
+      return {
+        succeeded: false,
+        auth: false,
+        error: 'PROFILE_UNCONFIGURED: frozen warehouse quote fields are missing',
       };
     }
 
@@ -303,7 +339,6 @@ export class JtCostService {
       try {
         data = await this.client.quote(
           this.quoteInput(
-            profile,
             origin,
             candidate,
             String(submittedWeight),
@@ -427,35 +462,26 @@ export class JtCostService {
   }
 
   private quoteInput(
-    profile: {
-      paymentType: number | null;
-      expressType: string | null;
-      deliveryType: string | null;
-      goodsType: string | null;
-      sendProvince: string | null;
-      sendCity: string | null;
-      sendArea: string | null;
-    },
-    origin: JsonObject,
+    origin: FrozenQuoteOrigin,
     candidate: { province: string; city: string; area: string },
     weight: string,
     totalQuantity: number,
   ): JtAgingCostInput {
     return {
-      paymentType: profile.paymentType ?? 0,
-      expressType: profile.expressType ?? '',
+      paymentType: origin.paymentType,
+      expressType: origin.expressType,
       weight,
       totalQuantity,
-      // The warehouse profile already holds J&T dictionary values for the
-      // origin; destination candidates come from the address mapper.
-      sendProv: profile.sendProvince ?? String(origin.province ?? ''),
-      sendCity: profile.sendCity ?? String(origin.city ?? ''),
-      sendArea: profile.sendArea ?? String(origin.area ?? ''),
+      // All profile-derived request fields come from the hashed snapshot.
+      // The live profile is only an ACTIVE gate; edits affect future rows.
+      sendProv: origin.province,
+      sendCity: origin.city,
+      sendArea: origin.area,
       receiveProv: candidate.province,
       receiveCity: candidate.city,
       receiveArea: candidate.area,
-      deliveryType: profile.deliveryType ?? '',
-      goodsType: profile.goodsType ?? '',
+      deliveryType: origin.deliveryType,
+      goodsType: origin.goodsType,
     };
   }
 

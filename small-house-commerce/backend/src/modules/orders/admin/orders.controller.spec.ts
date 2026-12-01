@@ -132,7 +132,30 @@ describe('AdminOrdersController permission rules', () => {
       ),
     ).toBe(RequestMethod.POST);
 
-    const cost = { recheck: vi.fn(async () => ({ id: 'estimate-3' })) };
+    const cost = {
+      recheck: vi.fn(async () => ({
+        id: 'estimate-3',
+        phase: 'MANUAL_RECHECK',
+        status: 'SUCCESS',
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+        estimatedTotal: '934.56',
+        baseFreightPreVat: '712.34',
+        freightVat: '85.48',
+        codCollectible: '2345.67',
+        codFeePreVat: '70.37',
+        codFeeVat: '8.44',
+        insuranceKnowledge: 'INSURED',
+        insuranceFee: '57.93',
+        originSnapshot: { province: 'ORIGIN-SYNTHETIC' },
+        destinationSnapshot: { province: 'DESTINATION-SYNTHETIC' },
+        packageSnapshot: { submittedWeightKg: '5.000' },
+        responseSnapshot: { estimateCustomerCost: '712.34' },
+        jtCode: 'SYNTHETIC-CODE',
+        jtMessage: 'Synthetic carrier message',
+        inputHash: 'synthetic-input-hash',
+        dedupeKey: 'synthetic-dedupe-key',
+      })),
+    };
     const controller = new AdminOrdersController(
       { confirm: vi.fn(), updateStatus: vi.fn(), list: vi.fn(), get: vi.fn() } as never,
       {} as never,
@@ -143,7 +166,35 @@ describe('AdminOrdersController permission rules', () => {
     );
     const recheck = await controller.recheckShippingCost('order-1');
     expect(cost.recheck).toHaveBeenCalledWith('order-1');
-    expect(recheck).toEqual({ id: 'estimate-3' });
+    // A cooldown hit may return a completed snapshot. ORDER_CONFIRM permits
+    // queueing it, not reading its costs or internal request/response evidence.
+    const serialized = JSON.stringify(recheck);
+    expect(JSON.parse(serialized)).toEqual({
+      estimateId: 'estimate-3',
+      phase: 'MANUAL_RECHECK',
+      status: 'SUCCESS',
+      queuedAt: '2026-12-01T00:00:00.000Z',
+    });
+    for (const money of ['934.56', '712.34', '85.48', '2345.67', '70.37', '8.44', '57.93']) {
+      expect(serialized).not.toContain(money);
+    }
+  });
+
+  it('returns a null-field receipt when recheck produces no snapshot', async () => {
+    const controller = new AdminOrdersController(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { recheck: vi.fn(async () => null) } as never,
+    );
+    await expect(controller.recheckShippingCost('order-1')).resolves.toEqual({
+      estimateId: null,
+      phase: null,
+      status: null,
+      queuedAt: null,
+    });
   });
 
   it('returns 503 for a shipping-cost recheck when the cost service is absent', async () => {

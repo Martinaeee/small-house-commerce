@@ -226,7 +226,15 @@ export class AdminOrdersController {
     if (!this.jtCost) {
       throw new ServiceUnavailableException('J&T cost is not configured');
     }
-    return this.jtCost.recheck(id);
+    const row = await this.jtCost.recheck(id);
+    // ORDER_CONFIRM allows triggering a quote, not reading profit data. A
+    // cooldown hit may return a completed row, so always project a receipt.
+    return {
+      estimateId: row?.id ?? null,
+      phase: row?.phase ?? null,
+      status: row?.status ?? null,
+      queuedAt: row?.createdAt ?? null,
+    };
   }
 
   @Post(':id/cancel')

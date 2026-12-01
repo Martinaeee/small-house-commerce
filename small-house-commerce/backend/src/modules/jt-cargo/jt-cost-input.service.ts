@@ -53,6 +53,10 @@ type CostProfile = {
   warehouseId: string;
   status: string;
   currency?: string | null;
+  paymentType?: number | null;
+  expressType?: string | null;
+  deliveryType?: string | null;
+  goodsType?: string | null;
   sendProvince?: string | null;
   sendCity?: string | null;
   sendArea?: string | null;
@@ -239,6 +243,11 @@ export class JtCostInputService {
       province: profile?.sendProvince ?? null,
       city: profile?.sendCity ?? null,
       area: profile?.sendArea ?? null,
+      paymentType: profile?.paymentType ?? null,
+      expressType: profile?.expressType ?? null,
+      deliveryType: profile?.deliveryType ?? null,
+      goodsType: profile?.goodsType ?? null,
+      currency: profile?.currency ?? 'PHP',
     };
     const packageSnapshot = {
       totalQuantity: packages.totalQuantity,
@@ -275,7 +284,7 @@ export class JtCostInputService {
       status,
       dedupeKey,
       inputHash,
-      currency: profile?.currency ?? 'PHP',
+      currency: originSnapshot.currency,
       totalQuantity: packages.totalQuantity > 0 ? packages.totalQuantity : null,
       actualWeightKg: packages.actualWeightKg,
       volumetricWeightKg: packages.volumetricWeightKg,

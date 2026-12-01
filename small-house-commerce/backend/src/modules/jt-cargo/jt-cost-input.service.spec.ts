@@ -45,6 +45,10 @@ const activeProfile = {
   warehouseId: 'wh-1',
   status: 'ACTIVE',
   currency: 'PHP',
+  paymentType: 1,
+  expressType: 'EXPRESS-SYNTHETIC',
+  deliveryType: 'DELIVERY-SYNTHETIC',
+  goodsType: 'GOODS-SYNTHETIC',
   sendProvince: 'BULACAN',
   sendCity: 'BALAGTAS',
   sendArea: 'BOROL 1ST',
@@ -98,7 +102,7 @@ describe('JtCostInputService.enqueueInitial', () => {
 });
 
 describe('JtCostInputService snapshot rules', () => {
-  it('keeps origin snapshot to the four routing fields and no credential', async () => {
+  it('freezes every non-secret quote profile field in the origin snapshot', async () => {
     const tx = txWith(validOrder, activeProfile);
     const service = new JtCostInputService({} as never, inventory, configService());
     const row = await service.enqueueInitial(tx as never, 'order-1');
@@ -107,10 +111,34 @@ describe('JtCostInputService snapshot rules', () => {
       province: 'BULACAN',
       city: 'BALAGTAS',
       area: 'BOROL 1ST',
+      paymentType: 1,
+      expressType: 'EXPRESS-SYNTHETIC',
+      deliveryType: 'DELIVERY-SYNTHETIC',
+      goodsType: 'GOODS-SYNTHETIC',
+      currency: 'PHP',
     });
+    expect(row?.currency).toBe('PHP');
+    expect(row?.originSnapshot).not.toHaveProperty('credentialKey');
     const serialized = JSON.stringify(row?.originSnapshot);
     expect(serialized).not.toContain('SECRET-CRED');
     expect(serialized).not.toContain('SECRET-CIPHER');
+  });
+
+  it.each([
+    ['paymentType', 2],
+    ['expressType', 'EXPRESS-CHANGED'],
+    ['deliveryType', 'DELIVERY-CHANGED'],
+    ['goodsType', 'GOODS-CHANGED'],
+  ])('changes the input hash when the frozen profile %s changes', async (field, value) => {
+    const service = new JtCostInputService({} as never, inventory, configService());
+    const original = await service.enqueueInitial(
+      txWith(validOrder, activeProfile) as never, 'order-1',
+    );
+    const changed = await service.enqueueInitial(
+      txWith(validOrder, { ...activeProfile, [field]: value }) as never, 'order-1',
+    );
+    expect(changed?.inputHash).not.toBe(original?.inputHash);
+    expect(changed?.dedupeKey).not.toBe(original?.dedupeKey);
   });
 
   it('stores payment method, catalog weight source and a queued attempt', async () => {
@@ -254,6 +282,17 @@ describe('JtCostInputService.enqueueFulfillment', () => {
       totalQuantity: 2,
       paymentMethod: 'COD',
       weightSource: 'CATALOG',
+    });
+    expect(row?.originSnapshot).toEqual({
+      warehouseId: 'wh-1',
+      province: 'BULACAN',
+      city: 'BALAGTAS',
+      area: 'BOROL 1ST',
+      paymentType: 1,
+      expressType: 'EXPRESS-SYNTHETIC',
+      deliveryType: 'DELIVERY-SYNTHETIC',
+      goodsType: 'GOODS-SYNTHETIC',
+      currency: 'PHP',
     });
     expect(row?.dedupeKey).toBe(sha(`order-1|ship-1|FULFILLMENT|${row?.inputHash}`));
   });

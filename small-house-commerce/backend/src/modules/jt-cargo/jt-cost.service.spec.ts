@@ -19,11 +19,17 @@ function config() {
   };
 }
 
+const frozenOrigin = {
+  warehouseId: 'wh-1', province: 'BULACAN', city: 'BALAGTAS', area: 'BOROL 1ST',
+  paymentType: 1, expressType: 'SC', deliveryType: '101', goodsType: 'bm000005', currency: 'PHP',
+};
+
 function fixture(overrides: Record<string, unknown> = {}) {
   const row = {
     id: 'estimate-1', orderId: 'order-1', shipmentId: null, phase: 'INITIAL',
     status: 'PENDING', attempts: 0, dedupeKey: 'd', inputHash: 'h',
-    originSnapshot: { warehouseId: 'wh-1', province: 'BULACAN', city: 'BALAGTAS', area: 'BOROL 1ST' },
+    originSnapshot: { ...frozenOrigin },
+    currency: 'PHP',
     destinationSnapshot: { province: 'Metro Manila', city: 'Quezon City', barangay: 'CPO', postalCode: '1100' },
     packageSnapshot: { submittedWeightKg: '5.000', totalQuantity: 1 },
     codCollectible: '0', ...overrides,
@@ -54,6 +60,59 @@ const serviceWith = (f: ReturnType<typeof fixture>) =>
   new JtCostService(f.prisma as never, f.client as never, f.mapper as never, config());
 
 describe('JtCostService.processPending', () => {
+  it('quotes the frozen profile A even when the current profile has been edited to B', async () => {
+    const f = fixture({
+      originSnapshot: {
+        warehouseId: 'wh-1', province: 'PROVINCE-A', city: 'CITY-A', area: 'AREA-A',
+        paymentType: 2, expressType: 'EXPRESS-A', deliveryType: 'DELIVERY-A',
+        goodsType: 'GOODS-A', currency: 'PHP',
+      },
+    });
+    f.prisma.jtWarehouseProfile.findUnique.mockResolvedValueOnce({
+      id: 'profile-1', status: 'ACTIVE', currency: 'PHP',
+      paymentType: 3, expressType: 'EXPRESS-B', deliveryType: 'DELIVERY-B',
+      goodsType: 'GOODS-B', sendProvince: 'PROVINCE-B', sendCity: 'CITY-B', sendArea: 'AREA-B',
+    });
+
+    await serviceWith(f).processPending(new Date());
+
+    expect(f.client.quote).toHaveBeenCalledExactlyOnceWith({
+      paymentType: 2,
+      expressType: 'EXPRESS-A',
+      deliveryType: 'DELIVERY-A',
+      goodsType: 'GOODS-A',
+      sendProv: 'PROVINCE-A',
+      sendCity: 'CITY-A',
+      sendArea: 'AREA-A',
+      receiveProv: 'METRO-MANILA',
+      receiveCity: 'QUEZON-CITY',
+      receiveArea: 'CPO',
+      weight: '5.000',
+      totalQuantity: 1,
+    });
+    expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'SUCCESS' }),
+    }));
+  });
+
+  it.each(
+    ['province', 'city', 'area', 'paymentType', 'expressType', 'deliveryType', 'goodsType']
+      .flatMap((field) => [
+        { field, value: null },
+        { field, value: undefined },
+      ]),
+  )('rejects missing frozen $field ($value) instead of using the current profile', async ({ field, value }) => {
+    const f = fixture({ originSnapshot: { ...frozenOrigin, [field]: value } });
+
+    await serviceWith(f).processPending(new Date());
+
+    expect(f.client.quote).not.toHaveBeenCalled();
+    expect(f.mapper.candidatesFor).not.toHaveBeenCalled();
+    expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'PROFILE_UNCONFIGURED', nextAttemptAt: null }),
+    }));
+  });
+
   it('does not send a profile-unconfigured row', async () => {
     const f = fixture();
     f.prisma.jtWarehouseProfile.findUnique = vi.fn(async () => null);
@@ -384,6 +443,7 @@ describe('JtCostInputService.enqueueManualRecheck', () => {
   };
   const activeProfile = {
     id: 'profile-1', warehouseId: 'wh-1', status: 'ACTIVE', currency: 'PHP',
+    paymentType: 1, expressType: 'EXPRESS-SYNTHETIC', deliveryType: 'DELIVERY-SYNTHETIC', goodsType: 'GOODS-SYNTHETIC',
     sendProvince: 'BULACAN', sendCity: 'BALAGTAS', sendArea: 'BOROL 1ST',
   };
 
@@ -403,6 +463,17 @@ describe('JtCostInputService.enqueueManualRecheck', () => {
     const service = new JtCostInputService(prisma as never, inventory, configService);
     const row = await service.enqueueManualRecheck('order-1');
     expect(row).toMatchObject({ phase: 'MANUAL_RECHECK', status: 'PENDING' });
+    expect(row?.originSnapshot).toEqual({
+      warehouseId: 'wh-1',
+      province: 'BULACAN',
+      city: 'BALAGTAS',
+      area: 'BOROL 1ST',
+      paymentType: 1,
+      expressType: 'EXPRESS-SYNTHETIC',
+      deliveryType: 'DELIVERY-SYNTHETIC',
+      goodsType: 'GOODS-SYNTHETIC',
+      currency: 'PHP',
+    });
     expect(row?.packageSnapshot).toMatchObject({ paymentMethod: 'COD', submittedWeightKg: '5.000' });
     expect(prisma.shippingCostEstimate.upsert).toHaveBeenCalledWith(expect.objectContaining({
       create: expect.objectContaining({ phase: 'MANUAL_RECHECK', status: 'PENDING' }),
