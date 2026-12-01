@@ -8,8 +8,13 @@ import { AdminOrdersController } from './orders.controller.js';
 
 const USER = { userId: 'op-1' };
 
-function harness(has: (permission: string) => Promise<boolean>) {
-  const orders = { confirm: vi.fn(async () => ({})), updateStatus: vi.fn(async () => ({})) };
+function harness(has: (...args: string[]) => Promise<boolean>) {
+  const orders = {
+    confirm: vi.fn(async () => ({})),
+    updateStatus: vi.fn(async () => ({})),
+    list: vi.fn(async () => ({ items: [], total: 0 })),
+    get: vi.fn(async () => ({})),
+  };
   const verification = {} as never;
   const permissions = { has: vi.fn(has) };
   const controller = new AdminOrdersController(
@@ -37,6 +42,7 @@ describe('AdminOrdersController permission rules', () => {
         AdminOrdersController.prototype[method] as object,
       );
     expect(permissionOf('list')).toEqual(['ORDER_VIEW_ALL']);
+    expect(permissionOf('get')).toEqual(['ORDER_VIEW_ALL']);
     expect(permissionOf('addNote')).toEqual(['ORDER_NOTE_WRITE']);
     expect(permissionOf('addRiskFlag')).toEqual(['ORDER_RISK_WRITE']);
     expect(permissionOf('resolveRiskFlag')).toEqual(['ORDER_RISK_WRITE']);
@@ -76,5 +82,33 @@ describe('AdminOrdersController permission rules', () => {
       controller.updateStatus('order-1', { status: 'DENIED' } as never, USER),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(orders.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('withholds cost fields from an ORDER_VIEW_ALL-only operator', async () => {
+    const { controller, orders, permissions } = harness(async (_userId, code) =>
+      code === 'ORDER_VIEW_ALL',
+    );
+    const query = { page: 1, pageSize: 20 } as never;
+
+    const list = await controller.list(query, USER);
+    expect(permissions.has).toHaveBeenCalledWith(USER.userId, 'REPORT_PROFIT_VIEW');
+    expect(orders.list).toHaveBeenCalledWith(query, USER.userId, false);
+    expect(list).not.toHaveProperty('costSummary');
+
+    const detail = await controller.get('order-1', USER);
+    expect(orders.get).toHaveBeenCalledWith('order-1', false);
+    expect(detail).not.toHaveProperty('costSummary');
+    expect(detail).not.toHaveProperty('costEstimates');
+  });
+
+  it('includes cost for a REPORT_PROFIT_VIEW holder', async () => {
+    const { controller, orders } = harness(async () => true);
+    const query = { page: 1, pageSize: 20 } as never;
+
+    await controller.list(query, USER);
+    expect(orders.list).toHaveBeenCalledWith(query, USER.userId, true);
+
+    await controller.get('order-1', USER);
+    expect(orders.get).toHaveBeenCalledWith('order-1', true);
   });
 });

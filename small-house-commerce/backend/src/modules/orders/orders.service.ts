@@ -25,6 +25,7 @@ import {
 } from '../inventory/bundle-inventory.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { JtCostInputService } from '../jt-cargo/jt-cost-input.service.js';
+import { summarizeOrderCosts, type CostSummary } from '../jt-cargo/jt-cost-summary.js';
 import { guestJtTracking, type GuestJtEvent } from '../jt-cargo/jt-guest-tracking.js';
 import { MarketingTouchService } from '../marketing/marketing-touch.service.js';
 import type { AdIdMissingReason, AdidSource } from '../marketing/marketing-attribution.js';
@@ -2722,7 +2723,7 @@ export class OrdersService {
     }
   }
 
-  async list(query: OrderQuery, currentUserId?: string) {
+  async list(query: OrderQuery, currentUserId?: string, includeCost = false) {
     const base = this.buildListWhere(query);
     // The tab of the workbench selects a bucket of the queue; it is combined
     // with the filters, never with them.
@@ -2862,7 +2863,53 @@ export class OrdersService {
       };
     });
 
-    return { items: enriched, total, page: query.page, pageSize: query.pageSize };
+    const costByOrder = includeCost
+      ? await this.costSummariesByOrder(items.map((o) => o.id))
+      : null;
+
+    return {
+      items: costByOrder
+        ? enriched.map((o) => ({
+            ...o,
+            costSummary: costByOrder.get(o.id) ?? null,
+          }))
+        : enriched,
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
+  }
+
+  /**
+   * One batched read for the whole visible page; grouping happens in memory
+   * so a page never issues a shipping-cost query per row. The warehouse
+   * profile is joined so the summary can label the warehouse without another
+   * round trip (`warehouse` falls back to the origin snapshot).
+   */
+  private async costSummariesByOrder(
+    orderIds: string[],
+  ): Promise<Map<string, CostSummary | null>> {
+    const summaries = new Map<string, CostSummary | null>();
+    if (orderIds.length === 0) return summaries;
+    for (const orderId of orderIds) summaries.set(orderId, null);
+
+    const rows = await this.prisma.shippingCostEstimate.findMany({
+      where: { orderId: { in: orderIds } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      include: {
+        warehouseProfile: { include: { warehouse: { select: { name: true } } } },
+      },
+    });
+    const grouped = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const group = grouped.get(row.orderId);
+      if (group) group.push(row);
+      else grouped.set(row.orderId, [row]);
+    }
+    for (const [orderId, group] of grouped) {
+      summaries.set(orderId, summarizeOrderCosts(group));
+    }
+    return summaries;
   }
 
   /**
@@ -3057,7 +3104,7 @@ export class OrdersService {
     });
   }
 
-  async get(orderId: string) {
+  async get(orderId: string, includeCost = false) {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: ORDER_DETAIL_INCLUDE,
@@ -3091,7 +3138,17 @@ export class OrdersService {
       ? { id: order.assignedBy, name: nameById.get(order.assignedBy) ?? null }
       : null;
 
-    return {
+    const costEstimates = includeCost
+      ? await this.prisma.shippingCostEstimate.findMany({
+          where: { orderId },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          include: {
+            warehouseProfile: { include: { warehouse: { select: { name: true } } } },
+          },
+        })
+      : null;
+
+    const result = {
       ...order,
       adid: order.attribution?.adid ?? null,
       assignedTo: assignee,
@@ -3114,6 +3171,17 @@ export class OrdersService {
           operatorName: r.operatorId ? (nameById.get(r.operatorId) ?? null) : null,
         })),
       },
+    };
+
+    if (!costEstimates) return result;
+
+    return {
+      ...result,
+      // The joined profile only labels the summary; the estimates themselves
+      // keep the persisted snapshot shape the drawer renders.
+      costEstimates: costEstimates.map(({ warehouseProfile: _profile, ...estimate }) => estimate),
+      costSummary:
+        costEstimates.length > 0 ? summarizeOrderCosts(costEstimates) : null,
     };
   }
 

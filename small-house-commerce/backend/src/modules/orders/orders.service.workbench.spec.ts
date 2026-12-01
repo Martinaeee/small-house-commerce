@@ -21,8 +21,12 @@ function createHarness() {
   const prisma = {
     order: {
       findMany: vi.fn(async (_args?: unknown) => [] as unknown[]),
+      findUnique: vi.fn(async (_args?: unknown) => null as unknown),
       count: vi.fn(async (_args?: unknown) => 0),
       groupBy: vi.fn(async (_args?: unknown) => [] as unknown[]),
+    },
+    shippingCostEstimate: {
+      findMany: vi.fn(async (_args?: unknown) => [] as unknown[]),
     },
     // the list reads with a promise array, the writes with a callback
     $transaction: vi.fn(async (arg: unknown) =>
@@ -245,6 +249,98 @@ describe('the workbench list', () => {
     expect(where).toContain('RETURNING');
     expect(where).toContain('"status":"SHIPPING"');
     expect(where).toContain('"resolved":false');
+  });
+});
+
+describe('the workbench cost summaries', () => {
+  const estimateRow = (overrides: Record<string, unknown> = {}) => ({
+    id: 'est-1',
+    orderId: 'order-1',
+    shipmentId: null,
+    phase: 'INITIAL',
+    status: 'SUCCESS',
+    createdAt: new Date('2026-05-01T00:00:00Z'),
+    estimatedTotal: '100.00',
+    currency: 'PHP',
+    insuranceKnowledge: 'UNKNOWN',
+    insuranceFee: null,
+    baseFreightPreVat: '85.00',
+    freightVat: '10.20',
+    codFeePreVat: '0',
+    codFeeVat: '0',
+    jtCode: null,
+    jtMessage: null,
+    originSnapshot: { warehouseId: 'wh-1', province: 'BULACAN' },
+    warehouseProfile: null,
+    ...overrides,
+  });
+
+  it('loads no cost data unless the caller asks for it', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findMany.mockResolvedValue([listRow()]);
+    const result = await service.list({ page: 1, pageSize: 20 });
+    expect(prisma.shippingCostEstimate.findMany).not.toHaveBeenCalled();
+    expect(result.items[0]).not.toHaveProperty('costSummary');
+  });
+
+  it('loads one batched estimate query for the whole page and attaches summaries', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findMany.mockResolvedValue([
+      listRow(),
+      listRow({ id: 'order-2' }),
+    ]);
+    prisma.shippingCostEstimate.findMany.mockResolvedValue([estimateRow()]);
+
+    const result = await service.list({ page: 1, pageSize: 20 }, undefined, true);
+
+    expect(prisma.shippingCostEstimate.findMany).toHaveBeenCalledTimes(1);
+    expect(
+      (prisma.shippingCostEstimate.findMany.mock.calls[0]![0] as {
+        where: { orderId: { in: string[] } };
+      }).where,
+    ).toEqual({ orderId: { in: ['order-1', 'order-2'] } });
+    expect(prisma.order.findUnique).not.toHaveBeenCalled();
+
+    const first = result.items[0] as unknown as {
+      costSummary: { status: string; estimatedTotal: string } | null;
+    };
+    const second = result.items[1] as unknown as {
+      costSummary: unknown;
+    };
+    expect(first.costSummary).toMatchObject({
+      status: 'SUCCESS',
+      estimatedTotal: '100.00',
+    });
+    expect(second.costSummary).toBeNull();
+  });
+
+  it('attaches the detail estimates and summary only when asked', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findUnique.mockResolvedValue({
+      id: 'order-1',
+      assignedToId: null,
+      assignedBy: null,
+      customer: { notes: [], riskLogs: [] },
+      statusHistory: [],
+      notes: [],
+      verificationAssignments: [],
+      attribution: null,
+    });
+    prisma.shippingCostEstimate.findMany.mockResolvedValue([estimateRow()]);
+
+    const detail = (await service.get('order-1', true)) as unknown as {
+      costEstimates: unknown[];
+      costSummary: { estimatedTotal: string | null } | null;
+    };
+    expect(prisma.shippingCostEstimate.findMany).toHaveBeenCalledTimes(1);
+    expect(detail.costEstimates).toHaveLength(1);
+    expect(detail.costSummary?.estimatedTotal).toBe('100.00');
+
+    prisma.shippingCostEstimate.findMany.mockClear();
+    const plain = await service.get('order-1');
+    expect(prisma.shippingCostEstimate.findMany).not.toHaveBeenCalled();
+    expect(plain).not.toHaveProperty('costEstimates');
+    expect(plain).not.toHaveProperty('costSummary');
   });
 });
 

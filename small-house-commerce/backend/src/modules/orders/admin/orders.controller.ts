@@ -75,11 +75,12 @@ export class AdminOrdersController {
 
   @Get()
   @Permissions('ORDER_VIEW_ALL')
-  list(
+  async list(
     @Query(new ZodValidationPipe(orderQuerySchema)) query: OrderQuery,
     @CurrentUser() user: { userId: string },
   ) {
-    return this.ordersService.list(query, user.userId);
+    const includeCost = await this.permissions.has(user.userId, 'REPORT_PROFIT_VIEW');
+    return this.ordersService.list(query, user.userId, includeCost);
   }
 
   @Get('assignees')
@@ -182,8 +183,12 @@ export class AdminOrdersController {
 
   @Get(':id')
   @Permissions('ORDER_VIEW_ALL')
-  get(@Param('id') id: string) {
-    return this.ordersService.get(id);
+  async get(
+    @Param('id') id: string,
+    @CurrentUser() user: { userId: string },
+  ) {
+    const includeCost = await this.permissions.has(user.userId, 'REPORT_PROFIT_VIEW');
+    return this.ordersService.get(id, includeCost);
   }
 
   @Post(':id/confirm')
