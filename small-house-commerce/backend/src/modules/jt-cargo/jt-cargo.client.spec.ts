@@ -9,6 +9,12 @@ const config = {
   apiAccount: 'api-account-synthetic',
   privateKey: KEY,
   timeoutMs: 1000,
+  costEnabled: true,
+  customerCode: '',
+  passwordCipher: '',
+  freightVatRate: '0.12',
+  codFeeRate: '0.03',
+  codFeeVatRate: '0.12',
 };
 
 function response(body: unknown, status = 200) {
@@ -142,6 +148,63 @@ describe('JtCargoClient.trace', () => {
     await expect(client.trace(['JT-TEST-1'])).rejects.toMatchObject({
       kind: 'TRANSPORT',
       retryable: true,
+    });
+  });
+});
+
+describe('JtCargoClient.quote', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('signs the business digest and sends the profile enums', async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      expect(url).toBe(
+        'https://openapi.jtcargo.com.ph/webopenplatformapi/api/agingCost/get',
+      );
+      const body = String(init.body);
+      expect(body).not.toContain('+');
+      expect(body).toContain('customerCode=CUSTOMER-SYNTHETIC');
+      return new Response(
+        JSON.stringify({
+          code: 1,
+          msg: 'success',
+          data: {
+            estimateSumFreight: '85',
+            estimateCustomerCost: '85',
+            estimateInsuranceCost: '0',
+          },
+        }),
+        { status: 200 },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new JtCargoClient({
+      ...config,
+      customerCode: 'CUSTOMER-SYNTHETIC',
+      passwordCipher: 'A'.repeat(32),
+    });
+    await expect(
+      client.quote({
+        paymentType: 1,
+        expressType: 'SC',
+        weight: '5.0',
+        totalQuantity: 1,
+        sendProv: 'BULACAN',
+        sendCity: 'BALAGTAS',
+        sendArea: 'BOROL 1ST',
+        receiveProv: 'METRO-MANILA',
+        receiveCity: 'QUEZON-CITY',
+        receiveArea: 'QUEZON CITY CPO',
+        deliveryType: '101',
+        goodsType: 'bm000005',
+      }),
+    ).resolves.toMatchObject({ estimateCustomerCost: '85' });
+  });
+
+  it('does not call the cost endpoint without cost credentials', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const client = new JtCargoClient(config);
+    await expect(client.quote({} as never)).rejects.toMatchObject({
+      kind: 'BUSINESS_AUTH',
     });
   });
 });

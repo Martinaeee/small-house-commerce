@@ -1,4 +1,8 @@
-import { jtHeaderDigest, encodeForm } from './jt-cargo.signing.js';
+import {
+  encodeForm,
+  jtBusinessDigest,
+  jtHeaderDigest,
+} from './jt-cargo.signing.js';
 import type { JtCargoConfig } from './jt-cargo.config.js';
 
 export type JtCargoErrorKind =
@@ -36,6 +40,29 @@ export interface JtTraceItem {
   details: JtTraceDetail[];
 }
 
+export interface JtAgingCostInput {
+  paymentType: number;
+  expressType: string;
+  weight: string;
+  totalQuantity: number;
+  sendProv: string;
+  sendCity: string;
+  sendArea: string;
+  receiveProv: string;
+  receiveCity: string;
+  receiveArea: string;
+  deliveryType: string;
+  goodsType: string;
+  offerFee?: string;
+}
+
+export interface JtAgingCostData {
+  estimateSumFreight?: string | number | null;
+  estimateCustomerCost?: string | number | null;
+  estimateInsuranceCost?: string | number | null;
+  [key: string]: unknown;
+}
+
 export class JtCargoError extends Error {
   constructor(
     readonly kind: JtCargoErrorKind,
@@ -59,6 +86,19 @@ function classify(code: string): JtCargoErrorKind {
   return 'UNKNOWN';
 }
 
+// The cost endpoint takes the profile fields as flat form fields. Spaces must
+// be sent as %20, not the `+` produced by URLSearchParams, so the server does
+// not read a plus sign as a space (§2.3). URLSearchParams still turns a literal
+// `+` into %2B, so the digest round-trips.
+function encodeCostForm(fields: Record<string, unknown>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined || value === null) continue;
+    params.append(key, String(value));
+  }
+  return params.toString().replace(/\+/g, '%20');
+}
+
 export class JtCargoClient {
   constructor(private readonly config: JtCargoConfig) {}
 
@@ -67,27 +107,71 @@ export class JtCargoClient {
   }
 
   async trace(billCodes: string[]): Promise<JtTraceItem[]> {
-    const payload = { billCodes: billCodes.join(',') };
+    const bizContent = JSON.stringify({ billCodes: billCodes.join(',') });
+    const data = await this.post(
+      '/webopenplatformapi/api/logistics/trace',
+      bizContent,
+      encodeForm(bizContent).toString(),
+    );
+    if (Array.isArray(data)) return data as JtTraceItem[];
+    if (data && typeof data === 'object') return [data as JtTraceItem];
+    return [];
+  }
+
+  async quote(input: JtAgingCostInput): Promise<JtAgingCostData> {
+    if (
+      !this.config.costEnabled ||
+      !this.config.customerCode ||
+      !this.config.passwordCipher
+    ) {
+      throw new JtCargoError(
+        'BUSINESS_AUTH',
+        '',
+        'J&T cost credentials are not configured',
+      );
+    }
+    const businessDigest = jtBusinessDigest(
+      this.config.customerCode,
+      this.config.passwordCipher,
+      this.config.privateKey,
+    );
+    const payload = {
+      ...input,
+      customerCode: this.config.customerCode,
+      digest: businessDigest,
+    };
     const bizContent = JSON.stringify(payload);
+    const data = await this.post(
+      '/webopenplatformapi/api/agingCost/get',
+      bizContent,
+      encodeCostForm(payload),
+    );
+    return (data && typeof data === 'object' && !Array.isArray(data)
+      ? data
+      : {}) as JtAgingCostData;
+  }
+
+  private async post(
+    endpoint: string,
+    bizContent: string,
+    body: string,
+  ): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
     try {
       let response: Response;
       try {
-        response = await fetch(
-          `${this.config.baseUrl}/webopenplatformapi/api/logistics/trace`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/x-www-form-urlencoded',
-              apiAccount: this.config.apiAccount,
-              digest: jtHeaderDigest(bizContent, this.config.privateKey),
-              timestamp: String(Date.now()),
-            },
-            body: encodeForm(bizContent).toString(),
-            signal: controller.signal,
+        response = await fetch(`${this.config.baseUrl}${endpoint}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            apiAccount: this.config.apiAccount,
+            digest: jtHeaderDigest(bizContent, this.config.privateKey),
+            timestamp: String(Date.now()),
           },
-        );
+          body,
+          signal: controller.signal,
+        });
       } catch (error) {
         throw new JtCargoError('TRANSPORT', '', String(error), true);
       }
@@ -116,24 +200,25 @@ export class JtCargoClient {
       } catch (error) {
         throw new JtCargoError('TRANSPORT', '', String(error), true);
       }
-      let body: { code?: string | number; msg?: string; data?: unknown };
+      let parsed: { code?: string | number; msg?: string; data?: unknown };
       try {
-        body = JSON.parse(raw) as { code?: string | number; msg?: string; data?: unknown };
+        parsed = JSON.parse(raw) as {
+          code?: string | number;
+          msg?: string;
+          data?: unknown;
+        };
       } catch {
         throw new JtCargoError('PARSE', '', 'J&T returned a non-JSON body');
       }
-      const code = String(body.code ?? '');
+      const code = String(parsed.code ?? '');
       if (code !== '1') {
         throw new JtCargoError(
           classify(code),
           code,
-          body.msg ?? 'J&T request failed',
+          parsed.msg ?? 'J&T request failed',
         );
       }
-      const data = body.data;
-      if (Array.isArray(data)) return data as JtTraceItem[];
-      if (data && typeof data === 'object') return [data as JtTraceItem];
-      return [];
+      return parsed.data;
     } finally {
       clearTimeout(timer);
     }
