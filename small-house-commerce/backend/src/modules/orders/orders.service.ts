@@ -155,6 +155,39 @@ const ORDER_DETAIL_INCLUDE = {
 } satisfies Prisma.OrderInclude;
 
 /**
+ * The only cost-estimate fields the admin drawer/panel renders. The queue
+ * internals (responseSnapshot, dedupeKey, inputHash, warehouseProfileId) are
+ * deliberately absent so a detail response never carries raw payloads.
+ * `orderId`, `shipmentId` and the profile relation are needed to build the
+ * summary and are stripped from the returned estimates.
+ */
+const COST_ESTIMATE_QUERY_SELECT = {
+  id: true,
+  orderId: true,
+  shipmentId: true,
+  phase: true,
+  status: true,
+  currency: true,
+  estimatedTotal: true,
+  baseFreightPreVat: true,
+  freightVat: true,
+  codCollectible: true,
+  codFeePreVat: true,
+  codFeeVat: true,
+  insuranceKnowledge: true,
+  insuranceFee: true,
+  originSnapshot: true,
+  destinationSnapshot: true,
+  packageSnapshot: true,
+  jtCode: true,
+  jtMessage: true,
+  attempts: true,
+  completedAt: true,
+  createdAt: true,
+  warehouseProfile: { select: { warehouse: { select: { name: true } } } },
+} satisfies Prisma.ShippingCostEstimateSelect;
+
+/**
  * What the guest order-tracking page is allowed to see. Deliberately NOT
  * ORDER_DETAIL_INCLUDE: that one carries staff notes, risk flags, optimizer
  * attribution, inventory reservations and the per-line cost snapshot — none
@@ -2896,9 +2929,7 @@ export class OrdersService {
     const rows = await this.prisma.shippingCostEstimate.findMany({
       where: { orderId: { in: orderIds } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      include: {
-        warehouseProfile: { include: { warehouse: { select: { name: true } } } },
-      },
+      select: COST_ESTIMATE_QUERY_SELECT,
     });
     const grouped = new Map<string, typeof rows>();
     for (const row of rows) {
@@ -3142,9 +3173,7 @@ export class OrdersService {
       ? await this.prisma.shippingCostEstimate.findMany({
           where: { orderId },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          include: {
-            warehouseProfile: { include: { warehouse: { select: { name: true } } } },
-          },
+          select: COST_ESTIMATE_QUERY_SELECT,
         })
       : null;
 
@@ -3177,9 +3206,12 @@ export class OrdersService {
 
     return {
       ...result,
-      // The joined profile only labels the summary; the estimates themselves
-      // keep the persisted snapshot shape the drawer renders.
-      costEstimates: costEstimates.map(({ warehouseProfile: _profile, ...estimate }) => estimate),
+      // The queue/routing helpers only label the summary; the returned rows
+      // keep exactly the display fields the drawer renders.
+      costEstimates: costEstimates.map(
+        ({ orderId: _orderId, shipmentId: _shipmentId, warehouseProfile: _profile, ...estimate }) =>
+          estimate,
+      ),
       costSummary:
         costEstimates.length > 0 ? summarizeOrderCosts(costEstimates) : null,
     };

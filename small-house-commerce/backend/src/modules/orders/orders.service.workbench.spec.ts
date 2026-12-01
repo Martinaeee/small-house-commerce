@@ -329,11 +329,23 @@ describe('the workbench cost summaries', () => {
     prisma.shippingCostEstimate.findMany.mockResolvedValue([estimateRow()]);
 
     const detail = (await service.get('order-1', true)) as unknown as {
-      costEstimates: unknown[];
+      costEstimates: Record<string, unknown>[];
       costSummary: { estimatedTotal: string | null } | null;
     };
     expect(prisma.shippingCostEstimate.findMany).toHaveBeenCalledTimes(1);
+    const select = (prisma.shippingCostEstimate.findMany.mock.calls[0]![0] as {
+      select: Record<string, unknown>;
+    }).select;
+    // Queue internals and raw payloads never reach the detail response.
+    expect(select).not.toHaveProperty('responseSnapshot');
+    expect(select).not.toHaveProperty('dedupeKey');
+    expect(select).not.toHaveProperty('inputHash');
+    expect(select).not.toHaveProperty('warehouseProfileId');
+    expect(select).toHaveProperty('originSnapshot');
+    expect(select).toHaveProperty('packageSnapshot');
     expect(detail.costEstimates).toHaveLength(1);
+    expect(detail.costEstimates[0]).not.toHaveProperty('shipmentId');
+    expect(detail.costEstimates[0]).not.toHaveProperty('warehouseProfile');
     expect(detail.costSummary?.estimatedTotal).toBe('100.00');
 
     prisma.shippingCostEstimate.findMany.mockClear();

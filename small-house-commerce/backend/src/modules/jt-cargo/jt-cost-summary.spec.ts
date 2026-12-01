@@ -55,6 +55,67 @@ describe('summarizeOrderCosts', () => {
     expect(result.initial).toEqual({ status: 'SUCCESS', estimatedTotal: '500.00' });
   });
 
+  it('refuses to present a partial shipment total as SUCCESS', () => {
+    const result = summarizeOrderCosts([
+      row({ id: 'f1', phase: 'FULFILLMENT', shipmentId: 's1', estimatedTotal: '100' }),
+      row({
+        id: 'f2',
+        phase: 'FULFILLMENT',
+        shipmentId: 's2',
+        status: 'RATE_UNAVAILABLE',
+        estimatedTotal: null,
+        baseFreightPreVat: null,
+        freightVat: null,
+        codFeePreVat: null,
+        codFeeVat: null,
+      }),
+    ]);
+    expect(result.status).not.toBe('SUCCESS');
+    expect(result.status).toBe('RATE_UNAVAILABLE');
+    expect(result.estimatedTotal).toBeNull();
+    expect(result.baseFreightPreVat).toBeNull();
+    expect(result.fulfillment).toEqual({
+      status: 'RATE_UNAVAILABLE',
+      estimatedTotal: null,
+    });
+  });
+
+  it('reports the failure of the lowest shipmentId when several boxes fail', () => {
+    const result = summarizeOrderCosts([
+      row({
+        id: 'late',
+        phase: 'FULFILLMENT',
+        shipmentId: 's2',
+        status: 'ADDRESS_UNMAPPED',
+        estimatedTotal: null,
+        createdAt: new Date('2026-05-02T00:00:00Z'),
+      }),
+      row({
+        id: 'early',
+        phase: 'FULFILLMENT',
+        shipmentId: 's1',
+        status: 'MISSING_PACKAGE_DATA',
+        estimatedTotal: null,
+        createdAt: new Date('2026-05-01T00:00:00Z'),
+      }),
+    ]);
+    expect(result.status).toBe('MISSING_PACKAGE_DATA');
+    expect(result.estimatedTotal).toBeNull();
+    expect(result.fulfillment).toEqual({
+      status: 'MISSING_PACKAGE_DATA',
+      estimatedTotal: null,
+    });
+  });
+
+  it('breaks a createdAt tie by id when choosing the latest success', () => {
+    const result = summarizeOrderCosts([
+      row({ id: 'f-a', phase: 'FULFILLMENT', shipmentId: 's1', estimatedTotal: '100' }),
+      row({ id: 'f-b', phase: 'FULFILLMENT', shipmentId: 's1', estimatedTotal: '110' }),
+    ]);
+    expect(result.estimatedTotal).toBe('110.00');
+    expect(result.fulfillment).toEqual({ status: 'SUCCESS', estimatedTotal: '110.00' });
+  });
+
   it('shows the failure state instead of zero when nothing succeeded', () => {
     const result = summarizeOrderCosts([
       row({ status: 'PROFILE_UNCONFIGURED', estimatedTotal: null, baseFreightPreVat: null }),

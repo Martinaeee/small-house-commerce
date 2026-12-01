@@ -126,6 +126,29 @@ function latestFailure(rows: CostEstimateRow[]): CostEstimateRow | null {
 }
 
 /**
+ * Multiple shipments may fail independently. The aggregate reports the
+ * deterministic one: the lowest shipmentId, then the newest row inside that
+ * shipment, so two viewers never see a different failure for the same order.
+ */
+function lowestShipmentFailure(rows: CostEstimateRow[]): CostEstimateRow | null {
+  let best: CostEstimateRow | null = null;
+  for (const row of rows) {
+    if (!best) {
+      best = row;
+      continue;
+    }
+    const rowKey = row.shipmentId ?? '';
+    const bestKey = best.shipmentId ?? '';
+    if (rowKey !== bestKey) {
+      if (rowKey < bestKey) best = row;
+      continue;
+    }
+    if (isLater(row, best)) best = row;
+  }
+  return best;
+}
+
+/**
  * The display rule of §8.7: the latest success is authoritative; when no
  * success exists the latest named failure is shown instead of a fake zero.
  */
@@ -326,30 +349,24 @@ export function summarizeOrderCosts(rows: CostEstimateRow[]): CostSummary {
 
   if (fulfillmentRows.length > 0) {
     const choice = choosePerShipment(fulfillmentRows);
-    if (choice.successes.length > 0) {
-      // The sub-summary carries the same per-shipment aggregate as the total,
-      // so a two-box CSV row does not report only the newest box.
-      const fulfillment: CostPhaseSummary = {
-        status: 'SUCCESS',
-        estimatedTotal: sumMoney(choice.successes.map((row) => row.estimatedTotal)),
-      };
-      const total = successSummary(choice.successes, 'FULFILLMENT', initial, fulfillment);
-      // A shipment that never succeeded cannot add a total; if none of the
-      // shipments succeeded the failure below is surfaced instead.
-      const failure = latest(choice.failures);
+    // The order total is trustworthy only when EVERY applicable shipment
+    // succeeded. Summing the successful boxes while a box is failed would
+    // understate the logistics cost the finance CSV reports.
+    if (choice.failures.length > 0) {
+      const failure = lowestShipmentFailure(choice.failures);
+      const fulfillment: CostPhaseSummary | null = failure
+        ? { status: failure.status, estimatedTotal: null }
+        : null;
       if (failure) {
-        total.failureMessage = failureMessageOf(failure);
+        return failureSummary(failure, 'FULFILLMENT', initial, fulfillment);
       }
-      return total;
     }
 
-    const failure = latest(choice.failures) ?? latest(fulfillmentRows);
-    const fulfillment: CostPhaseSummary | null = failure
-      ? { status: failure.status, estimatedTotal: null }
-      : null;
-    if (failure) {
-      return failureSummary(failure, 'FULFILLMENT', initial, fulfillment);
-    }
+    const fulfillment: CostPhaseSummary = {
+      status: 'SUCCESS',
+      estimatedTotal: sumMoney(choice.successes.map((row) => row.estimatedTotal)),
+    };
+    return successSummary(choice.successes, 'FULFILLMENT', initial, fulfillment);
   }
 
   // No shipment-level fulfillment row exists: the INITIAL snapshot is the
