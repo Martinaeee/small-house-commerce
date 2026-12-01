@@ -5,6 +5,23 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 const clean = (value: string | null | undefined) =>
   (value ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
 
+/**
+ * Normalize province/city names for J&T dictionary matching: strip diacritics
+ * (NFKD plus combining marks), turn punctuation other than hyphen/space into
+ * spaces, collapse whitespace, and uppercase.
+ */
+const normalize = (value: string | null | undefined) =>
+  (value ?? '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^\p{L}\p{N}\- ]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+
+// Longest first so "CITY OF THE X" is not mistaken for "CITY OF THE".
+const CITY_OF_PREFIXES = ['CITY OF THE ', 'CITY OF '];
+
 export function psgcKey(
   province: string,
   city: string,
@@ -15,8 +32,15 @@ export function psgcKey(
     .digest('hex');
 }
 
-function hyphenated(value: string): string {
-  return clean(value).replace(/\s+/g, '-');
+function hyphenated(value: string | null | undefined): string {
+  const normalized = normalize(value);
+  for (const prefix of CITY_OF_PREFIXES) {
+    if (normalized.startsWith(prefix)) {
+      const rest = normalized.slice(prefix.length).replace(/\s+/g, '-');
+      return rest.endsWith('-CITY') ? rest : `${rest}-CITY`;
+    }
+  }
+  return normalized.replace(/\s+/g, '-');
 }
 
 export function addressCandidates(
@@ -24,10 +48,18 @@ export function addressCandidates(
   city: string,
   barangay: string | null | undefined,
 ) {
-  return [
-    { province: clean(province), city: clean(city), area: clean(barangay) },
-    { province: hyphenated(province), city: hyphenated(city), area: clean(barangay) },
+  const area = clean(barangay);
+  const candidates = [
+    { province: normalize(province), city: normalize(city), area },
+    { province: hyphenated(province), city: hyphenated(city), area },
   ];
+  const seen = new Set<string>();
+  return candidates.filter(({ province: p, city: c, area: a }) => {
+    const key = `${p}|${c}|${a}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 @Injectable()

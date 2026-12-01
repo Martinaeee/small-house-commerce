@@ -21,6 +21,26 @@ describe('addressCandidates', () => {
   it('is deterministic and capped', () => {
     expect(addressCandidates('Davao del Sur', 'Davao City', 'Matina Crossing').length).toBeLessThanOrEqual(2);
   });
+
+  it('turns "City of X" into the J&T CITY-suffix form', () => {
+    expect(
+      addressCandidates('Metro Manila', 'City of Quezon', 'Quezon City CPO').some(
+        (candidate) => candidate.city === 'QUEZON-CITY',
+      ),
+    ).toBe(true);
+  });
+
+  it('strips combining diacritics', () => {
+    expect(
+      addressCandidates('Niño', 'Cebu', null).some(
+        (candidate) => candidate.province === 'NINO',
+      ),
+    ).toBe(true);
+  });
+
+  it('dedupes identical candidates for single-token province and city', () => {
+    expect(addressCandidates('Bulacan', 'Balagtas', null)).toHaveLength(1);
+  });
 });
 
 describe('JtAddressMapper', () => {
