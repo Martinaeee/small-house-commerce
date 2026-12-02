@@ -68,7 +68,7 @@ export function PaymentMethodSelector({
       <legend
         className={
           plain
-            ? "px-0 text-sm font-medium text-ink"
+            ? "sr-only"
             : compact
               ? "px-1 text-xs font-medium text-ink-secondary"
               : "text-sm font-medium text-ink"
@@ -81,9 +81,11 @@ export function PaymentMethodSelector({
           <label
             key={method.id}
             className={
-              dense
-                ? "flex cursor-pointer items-center gap-2.5 py-1.5 text-sm text-ink"
-                : "flex cursor-pointer items-start gap-3 text-sm text-ink"
+              plain
+                ? "flex cursor-pointer items-center gap-2.5 py-1.5 text-[13px] text-ink"
+                : dense
+                  ? "flex cursor-pointer items-center gap-2.5 py-1.5 text-sm text-ink"
+                  : "flex cursor-pointer items-start gap-3 text-sm text-ink"
             }
           >
             <input

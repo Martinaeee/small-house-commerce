@@ -777,50 +777,88 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
             data-testid="checkout-totals"
             className="border-t border-border px-4 py-4 sm:px-5"
           >
-            <dl className="flex flex-col gap-2.5 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-ink-secondary">Item Subtotal</dt>
-                <dd data-testid="checkout-subtotal-compare" className="font-medium text-ink">
-                  {isBuyNow && total === null
-                    ? "Calculated at checkout"
-                    : totals.savings > 0
-                      ? formatPrice(totals.compareAtTotal)
-                      : formatPrice(totals.subtotal)}
-                </dd>
-              </div>
-              {summaryOpen && totals.savings > 0 && !(isBuyNow && total === null) && (
+            {summaryOpen ? (
+              <dl className="flex flex-col gap-2.5 text-sm">
                 <div className="flex justify-between">
-                  <dt className="text-ink-secondary">You save</dt>
-                  <dd className="font-medium text-sale">−{formatPrice(totals.savings)}</dd>
+                  <dt className="text-ink-secondary">Item Subtotal</dt>
+                  <dd data-testid="checkout-subtotal-compare" className="font-medium text-ink">
+                    {isBuyNow && total === null
+                      ? "Calculated at checkout"
+                      : totals.savings > 0
+                        ? formatPrice(totals.compareAtTotal)
+                        : formatPrice(totals.subtotal)}
+                  </dd>
                 </div>
-              )}
-              {summaryOpen && totals.discount > 0 && (
-                <div className="flex justify-between">
-                  <dt className="text-ink-secondary">Discount</dt>
-                  <dd className="font-medium text-sale">−{formatPrice(totals.discount)}</dd>
-                </div>
-              )}
-              {summaryOpen && appliedPromo && appliedPromo.discountAmount > 0 && (
-                <div className="flex justify-between" data-testid="checkout-promo-discount">
-                  <dt className="text-ink-secondary">Promo discount</dt>
-                  <dd className="font-medium text-sale">−{formatPrice(appliedPromo.discountAmount)}</dd>
-                </div>
-              )}
-              {summaryOpen && (
+                {totals.savings > 0 && !(isBuyNow && total === null) && (
+                  <div className="flex justify-between">
+                    <dt className="text-ink-secondary">You save</dt>
+                    <dd className="font-medium text-sale">−{formatPrice(totals.savings)}</dd>
+                  </div>
+                )}
+                {totals.discount > 0 && (
+                  <div className="flex justify-between">
+                    <dt className="text-ink-secondary">Discount</dt>
+                    <dd className="font-medium text-sale">−{formatPrice(totals.discount)}</dd>
+                  </div>
+                )}
+                {appliedPromo && appliedPromo.discountAmount > 0 && (
+                  <div className="flex justify-between" data-testid="checkout-promo-discount">
+                    <dt className="text-ink-secondary">Promo discount</dt>
+                    <dd className="font-medium text-sale">−{formatPrice(appliedPromo.discountAmount)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <dt className="text-ink-secondary">Shipping</dt>
                   <dd className="font-semibold text-ink">Free</dd>
                 </div>
+                <div className="flex justify-between border-t border-border pt-3 text-base">
+                  <dt className="font-semibold text-ink">
+                    {paymentMethod === "COD" ? "Total (COD)" : "Total"}
+                  </dt>
+                  <dd className="font-bold text-ink">
+                    {discountedTotal !== null ? formatPrice(discountedTotal) : "Calculated at checkout"}
+                  </dd>
+                </div>
+              </dl>
+            ) : null}
+
+            {/* The payment choice belongs inside the receipt: right under the
+                total it explains, and above the promo code. */}
+            <div
+              data-testid="checkout-payment-section"
+              className={summaryOpen ? "mt-3 border-t border-border pt-3" : ""}
+            >
+              {preselectedPayment ? (
+                <p data-testid="payment-preselected" className="text-sm font-medium text-ink">
+                  {PAYMENT_METHOD_LABELS[paymentMethod]}
+                </p>
+              ) : (
+                <>
+                  <PaymentMethodSelector
+                    methods={paymentMethods.methods}
+                    value={paymentMethod}
+                    onChange={setPaymentMethod}
+                    disabled={paymentMethods.loading || paymentMethods.error !== null}
+                    plain
+                  />
+                  {paymentMethods.error !== null && (
+                    <div
+                      data-testid="payment-methods-error"
+                      className="mt-2 flex items-center justify-between gap-3 text-xs text-sale"
+                    >
+                      <span>{paymentMethods.error}</span>
+                      <button
+                        type="button"
+                        onClick={paymentMethods.reload}
+                        className="font-medium underline"
+                      >
+                        Try again
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
-              <div className="flex justify-between border-t border-border pt-3 text-base">
-                <dt className="font-semibold text-ink">
-                  {paymentMethod === "COD" ? "Total (COD)" : "Total"}
-                </dt>
-                <dd className="font-bold text-ink">
-                  {discountedTotal !== null ? formatPrice(discountedTotal) : "Calculated at checkout"}
-                </dd>
-              </div>
-            </dl>
+            </div>
 
             <PromoCodeField
               subtotal={totals.subtotal}
@@ -885,44 +923,6 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
               </label>
             ) : null}
           </div>
-        </section>
-
-        {/* 3. Payment method — plain rows below the order summary; no card
-            frame around the choice. */}
-        <section data-testid="checkout-payment-section" aria-label="Payment method">
-          {preselectedPayment ? (
-            <p data-testid="payment-preselected" className="text-sm text-ink-secondary">
-              Payment:{" "}
-              <span className="font-medium text-ink">
-                {PAYMENT_METHOD_LABELS[paymentMethod]}
-              </span>
-            </p>
-          ) : (
-            <>
-              <PaymentMethodSelector
-                methods={paymentMethods.methods}
-                value={paymentMethod}
-                onChange={setPaymentMethod}
-                disabled={paymentMethods.loading || paymentMethods.error !== null}
-                plain
-              />
-              {paymentMethods.error !== null && (
-                <div
-                  data-testid="payment-methods-error"
-                  className="mt-2 flex items-center justify-between gap-3 text-xs text-sale"
-                >
-                  <span>{paymentMethods.error}</span>
-                  <button
-                    type="button"
-                    onClick={paymentMethods.reload}
-                    className="font-medium underline"
-                  >
-                    Try again
-                  </button>
-                </div>
-              )}
-            </>
-          )}
         </section>
 
         <CheckoutTrustStrip

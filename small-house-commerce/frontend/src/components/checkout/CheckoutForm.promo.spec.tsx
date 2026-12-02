@@ -349,12 +349,12 @@ describe("CheckoutForm totals summary", () => {
       total: 100,
     });
     render(<CheckoutForm itemsParam="item-1" />);
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
 
     // The money rows read: the pre-discount total, then what it saves.
     const subtotal = screen.getByTestId("checkout-subtotal-compare");
     expect(subtotal).toHaveTextContent("₱130.00");
     expect(subtotal).not.toHaveClass("line-through");
-    await user.click(screen.getByTestId("checkout-summary-toggle"));
     expect(screen.getByText("You save").nextElementSibling).toHaveTextContent(
       "−₱30.00",
     );
@@ -451,7 +451,7 @@ describe("CheckoutForm mobile summary order", () => {
     }));
     expect(routerMock.push).not.toHaveBeenCalled();
   });
-  it("lays the page out address → summary (with notes) → payment → submit", async () => {
+  it("lays the page out address → summary (with notes and payment) → submit", async () => {
     const user = userEvent.setup();
     render(<CheckoutForm itemsParam="item-1" />);
 
@@ -461,22 +461,28 @@ describe("CheckoutForm mobile summary order", () => {
     const payment = screen.getByTestId("checkout-payment-section");
     const submit = screen.getByTestId("review-order");
 
-    // One card carries the items, the totals and the order note together.
+    // One card carries the items, the totals, the payment choice and the note.
     expect(summarySection).toHaveAttribute("aria-label", "Order summary");
     expect(summarySection.contains(totals)).toBe(true);
+    expect(totals.contains(payment)).toBe(true);
     await user.click(screen.getByTestId("checkout-notes-toggle"));
     expect(summarySection.contains(screen.getByTestId("checkout-notes"))).toBe(true);
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
     // Shopee/JD checkout order: title, address, items, then payment, submit.
     expect(
       address.compareDocumentPosition(summarySection) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      summarySection.compareDocumentPosition(payment) &
+      screen.getByText("Total (COD)").compareDocumentPosition(payment) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      payment.compareDocumentPosition(submit) &
+      payment.compareDocumentPosition(screen.getByRole("button", { name: "Have a promo code?" })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      summarySection.compareDocumentPosition(submit) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     // The preferred-date picker and the small print are hidden for now.
@@ -503,8 +509,10 @@ describe("CheckoutForm mobile summary order", () => {
     expect(within(compact).getByText("₱4,599.00")).toHaveClass("line-through");
     expect(within(compact).getByText("₱3,699.00")).toBeInTheDocument();
 
-    expect(screen.getByText("Item Subtotal")).toBeInTheDocument();
-    expect(screen.getByText("Total (COD)")).toBeInTheDocument();
+    // The receipt rows stay folded; the item row already carries the prices.
+    expect(screen.queryByText("Item Subtotal")).toBeNull();
+    expect(screen.queryByText("Total (COD)")).toBeNull();
+    expect(screen.getByTestId("checkout-payment-section")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Have a promo code?" })).toBeInTheDocument();
     expect(screen.getByTestId("checkout-notes-toggle")).toBeInTheDocument();
     expect(screen.queryByTestId("checkout-notes")).toBeNull();
@@ -515,19 +523,26 @@ describe("CheckoutForm mobile summary order", () => {
     mockSummaryLines();
     render(<CheckoutForm itemsParam="item-1" />);
 
+    expect(screen.queryByText("Item Subtotal")).toBeNull();
+    expect(screen.queryByText("Total (COD)")).toBeNull();
     expect(screen.queryByText("Shipping")).toBeNull();
     expect(screen.queryByText("You save")).toBeNull();
 
     await user.click(screen.getByTestId("checkout-summary-toggle"));
     expect(screen.getByTestId("checkout-summary-toggle")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Item Subtotal")).toBeInTheDocument();
+    expect(screen.getByText("Total (COD)")).toBeInTheDocument();
     expect(screen.getByText("Shipping").nextElementSibling).toHaveTextContent("Free");
     expect(screen.getByText("You save").nextElementSibling).toHaveTextContent("−₱900.00");
 
     await user.click(screen.getByTestId("checkout-summary-toggle"));
+    expect(screen.queryByText("Item Subtotal")).toBeNull();
+    expect(screen.queryByText("Total (COD)")).toBeNull();
     expect(screen.queryByText("Shipping")).toBeNull();
   });
 
-  it("renders the payment method below the summary without a framing card", async () => {
+  it("places the payment choice inside the summary, under the total and above the promo code", async () => {
+    const user = userEvent.setup();
     render(<CheckoutForm itemsParam="item-1" />);
 
     const payment = screen.getByTestId("checkout-payment-section");
@@ -537,8 +552,16 @@ describe("CheckoutForm mobile summary order", () => {
     expect(
       await within(payment).findByText("Cash on Delivery"),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("checkout-totals").contains(payment)).toBe(true);
+    // No visible "Payment method" heading: the total above already frames it.
+    expect(within(payment).getByText("Payment method")).toHaveClass("sr-only");
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
     expect(
-      screen.getByLabelText("Order summary").compareDocumentPosition(payment) &
+      screen.getByText("Total (COD)").compareDocumentPosition(payment) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      payment.compareDocumentPosition(screen.getByRole("button", { name: "Have a promo code?" })) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });

@@ -103,11 +103,13 @@ beforeEach(() => {
 
 describe("CheckoutForm payment method", () => {
   it("renders cash on delivery selected by default and lists only the enabled methods", async () => {
+    const user = userEvent.setup();
     render(<CheckoutForm itemsParam="item-1" />);
 
     expect(await screen.findByTestId("payment-method-cod")).toBeChecked();
     expect(screen.getByTestId("payment-method-card")).toBeInTheDocument();
     expect(screen.queryByTestId("payment-method-gcash")).toBeNull();
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
     expect(screen.getByText("Total (COD)")).toBeInTheDocument();
   });
 
@@ -126,6 +128,7 @@ describe("CheckoutForm payment method", () => {
     await waitFor(() =>
       expect(screen.getByTestId("payment-method-card")).toBeInTheDocument(),
     );
+    await userEvent.setup().click(screen.getByTestId("checkout-summary-toggle"));
     // The total no longer promises cash on delivery.
     await waitFor(() => expect(screen.getByText("Total")).toBeInTheDocument());
     expect(screen.queryByText("Total (COD)")).toBeNull();
