@@ -56,7 +56,7 @@ describe('CheckoutDraftsService admin reads', () => {
         orderId: 'order-1',
         createdAt: new Date('2026-11-01'),
         updatedAt: new Date('2026-11-02'),
-        expiresAt: new Date('2026-12-01'),
+        expiresAt: new Date(Date.now() + 86_400_000),
         order: { id: 'order-1', orderNumber: 'PH100020' },
       },
     ]);
@@ -86,7 +86,7 @@ describe('CheckoutDraftsService admin reads', () => {
         orderId: null,
         createdAt: new Date('2026-11-01'),
         updatedAt: new Date('2026-11-02'),
-        expiresAt: new Date('2026-12-01'),
+        expiresAt: new Date(Date.now() + 86_400_000),
         order: null,
       },
     ]);
