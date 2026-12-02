@@ -424,6 +424,25 @@ describe("CheckoutForm totals summary", () => {
     );
   });
 
+  it("keeps the subscribe offer visible while the summary is collapsed", () => {
+    siteSettingsMock.current = {
+      messengerUrl: null,
+      supportEmail: "help@example.com",
+      supportHours: "Mon-Fri",
+      newsletterOfferAvailable: true,
+      newsletterOfferTitle: "Subscribe and get ₱99 off your first order",
+    };
+    render(<CheckoutForm itemsParam="item-1" />);
+
+    expect(screen.getByTestId("checkout-summary-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(screen.getByTestId("newsletter-offer-prompt")).toHaveTextContent(
+      "Subscribe and get ₱99 off your first order",
+    );
+  });
+
   it("hides the subscribe offer when the backend has no live promo code", async () => {
     const user = userEvent.setup();
     siteSettingsMock.current = {

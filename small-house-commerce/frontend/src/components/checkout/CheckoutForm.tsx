@@ -870,9 +870,9 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
                 setPromoInput(value);
               }}
             />
-            {summaryOpen ? (
-              <NewsletterOfferPrompt appliedCode={appliedPromo?.code ?? null} />
-            ) : null}
+            {/* The subscriber offer is a way to GET a code, so it stays next
+                to the promo entry even while the receipt is folded. */}
+            <NewsletterOfferPrompt appliedCode={appliedPromo?.code ?? null} />
           </div>
 
           {/* The note stays behind one line until the shopper taps it. */}
