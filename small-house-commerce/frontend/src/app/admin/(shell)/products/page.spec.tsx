@@ -12,12 +12,26 @@ import { AdminApiError } from "@/lib/admin-auth";
 
 const navState = vi.hoisted(() => ({ searchParams: "" }));
 const permState = vi.hoisted(() => ({ canManage: true }));
+// Real useSearchParams returns a stable object until the URL changes; a fresh
+// URLSearchParams per render would retrigger the list effect forever and make
+// the async row assertions race the next fetch.
+let cachedSearchParams = new URLSearchParams(navState.searchParams);
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
-  usePathname: () => "/admin/products",
-  useSearchParams: () => new URLSearchParams(navState.searchParams),
-}));
+vi.mock("next/navigation", () => {
+  // Stable instances: the page lists these in effect deps, so a fresh object
+  // per render would refetch in a loop and race the row assertions.
+  const router = { replace: vi.fn(), push: vi.fn(), refresh: vi.fn() };
+  return {
+    useRouter: () => router,
+    usePathname: () => "/admin/products",
+    useSearchParams: () => {
+      if (cachedSearchParams.toString() !== navState.searchParams) {
+        cachedSearchParams = new URLSearchParams(navState.searchParams);
+      }
+      return cachedSearchParams;
+    },
+  };
+});
 
 const listProducts = vi.fn();
 const listCategories = vi.fn();
