@@ -26,7 +26,7 @@ import {
   type SavedProductLinkContext,
 } from "./product-form/ProductSeoLinksPanel";
 import { ProductDetailBody } from "@/components/product/ProductDetailBody";
-import { PdpBannerFields } from "./product-form/PdpBannerFields";
+import { PdpBannerFields, usePdpBannerHistory } from "./product-form/PdpBannerFields";
 import { ProductSpecs } from "@/components/product/ProductSpecs";
 import {
   HIDDEN_FEATURE_PREFIX,
@@ -1096,6 +1096,7 @@ export function ProductForm({
     if (requestedSection !== null) setActiveTab(requestedSection);
   }
   const legacySkuRefs = useRef(new Map<string, HTMLInputElement>());
+  const pdpBannerHistory = usePdpBannerHistory();
 
   // --- Task 11: typed catalog graph mode ------------------------------------
   // Typed = the server payload carried options/media, so the options/matrix
@@ -2019,6 +2020,7 @@ export function ProductForm({
                   </label>
                   <PdpBannerFields
                     id="pf-pdp-banner"
+                    history={pdpBannerHistory}
                     value={{ text: value.pdpBannerText, background: value.pdpBannerBackground, textColor: value.pdpBannerTextColor }}
                     onChange={(next) => patch({
                       ...(next.text !== undefined ? { pdpBannerText: next.text } : {}),

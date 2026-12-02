@@ -3,6 +3,7 @@ import {
   CheckoutDraftConflictError,
   CheckoutDraftGoneError,
   CheckoutDraftsService,
+  deviceTypeFromUserAgent,
 } from './checkout-drafts.service.js';
 import { buildCheckoutDraftSnapshot } from './checkout-draft-snapshot.js';
 import type { CheckoutDraftSaveInput } from './dto/checkout-draft.dto.js';
@@ -45,6 +46,33 @@ function harness(row: Record<string, unknown> | null = null) {
 }
 
 describe('CheckoutDraftsService.save', () => {
+  it('persists the marketing attribution snapshot sent by the browser', async () => {
+    const { service, prisma } = harness();
+    await service.save(TOKEN, {
+      ...EMPTY_INPUT,
+      revision: 2,
+      attribution: { adId: '120251045353870075', fbclid: 'IwARtestClick', platform: 'FACEBOOK', utmSource: 'fb' },
+    }, NOW);
+    const data = prisma.checkoutDraft.create.mock.calls[0][0].data as Record<string, unknown>;
+    expect(data.attribution).toEqual({
+      adId: '120251045353870075',
+      fbclid: 'IwARtestClick',
+      platform: 'FACEBOOK',
+      utmSource: 'fb',
+    });
+  });
+
+  it('keeps a stored attribution when a later save does not carry one', async () => {
+    const existingRow = {
+      id: 'draft-1', status: 'OPEN', hasUserInput: true, clientRevision: 1,
+      snapshot: {}, productSnapshot: [], attribution: { adId: '120251045353870075' },
+      createdAt: NOW, updatedAt: NOW, expiresAt: new Date(NOW.getTime() + 864e5), tokenIssuedAt: NOW,
+    };
+    const { service, prisma } = harness(existingRow);
+    await service.save(TOKEN, { ...EMPTY_INPUT, revision: 2 }, NOW);
+    const data = prisma.checkoutDraft.updateMany.mock.calls[0][0].data as Record<string, unknown>;
+    expect('attribution' in data).toBe(false);
+  });
   it('creates an empty draft on first visit', async () => {
     const { service, prisma } = harness();
     const result = await service.save(TOKEN, EMPTY_INPUT, NOW);
@@ -182,4 +210,24 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe('deviceTypeFromUserAgent', () => {
+  it('classifies phones, tablets and desktops', () => {
+    expect(deviceTypeFromUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7) Mobile/15E148')).toBe('MOBILE');
+    expect(deviceTypeFromUserAgent('Mozilla/5.0 (Linux; Android 15; SM-A146P)')).toBe('MOBILE');
+    expect(deviceTypeFromUserAgent('Mozilla/5.0 (iPad; CPU OS 17_0) Mobile/15E148')).toBe('TABLET');
+    expect(deviceTypeFromUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('DESKTOP');
+    expect(deviceTypeFromUserAgent(null)).toBeNull();
+    expect(deviceTypeFromUserAgent('')).toBeNull();
+  });
+});
+
+describe('CheckoutDraftsService.save device capture', () => {
+  it('stores the device class with the draft', async () => {
+    const { service, prisma } = harness();
+    await service.save(TOKEN, { ...EMPTY_INPUT, revision: 2 }, NOW, '192.0.2.1', 'MOBILE');
+    const data = prisma.checkoutDraft.create.mock.calls[0][0].data as Record<string, unknown>;
+    expect(data.deviceType).toBe('MOBILE');
+  });
 });

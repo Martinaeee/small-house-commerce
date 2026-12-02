@@ -589,6 +589,8 @@ model OrderAttribution {
    * The order's advertising number: null for organic/direct orders.
    */
   adid                     String?    @map("adid") @db.VarChar(120)
+  /** Which Meta surface the click came from (FACEBOOK/INSTAGRAM/…). */
+  placement                String?    @db.VarChar(20)
   /**
    * Where the advertising number came from: LINK (a verified CampaignLink),
    * META_DYNAMIC (the ad ID the click carried), META_DYNAMIC_FALLBACK,

@@ -38,14 +38,14 @@ describe('StorefrontCheckoutDraftsController', () => {
     };
     const controller = new StorefrontCheckoutDraftsController(service as never);
     await controller.save('tok', INPUT);
-    expect(service.save).toHaveBeenCalledWith('tok', INPUT, undefined, undefined);
+    expect(service.save).toHaveBeenCalledWith('tok', INPUT, undefined, undefined, null);
   });
 
   it('passes the trusted request IP into the creation budget', async () => {
     const save = vi.fn().mockResolvedValue({ status: 'OPEN', revision: 1 });
     const controller = new StorefrontCheckoutDraftsController({ save } as never);
     await controller.save('tok', INPUT, { ip: '192.0.2.1' } as never);
-    expect(save).toHaveBeenCalledWith('tok', INPUT, undefined, '192.0.2.1');
+    expect(save).toHaveBeenCalledWith('tok', INPUT, undefined, '192.0.2.1', null);
   });
 
   it('tells the browser when the creation budget will reopen', async () => {

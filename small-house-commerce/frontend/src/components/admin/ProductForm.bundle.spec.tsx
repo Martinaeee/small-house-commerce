@@ -5,7 +5,7 @@ import { ProductForm, emptyProductFormValue, emptySkuFormValue, serializeFormVal
 import { AdminI18nProvider, setAdminLang } from '@/lib/admin-i18n';
 import { cardGraphFromLegacyForm } from '@/lib/admin-product-graph';
 
-const api = vi.hoisted(() => ({ getBundleComponents: vi.fn(), searchBundleSkus: vi.fn(), setBundleComponents: vi.fn() }));
+const api = vi.hoisted(() => ({ getBundleComponents: vi.fn(), searchBundleSkus: vi.fn(), setBundleComponents: vi.fn(), listPdpBannerHistory: vi.fn() }));
 vi.mock('@/lib/admin-api', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/admin-api')>(), adminApi: api }));
 const component = { id: 'binding', componentSkuId: 'chair', quantity: 2, position: 0, componentSkuCode: 'CHAIR', componentProductName: 'Chair', componentVariantName: 'Black', availableInventory: 9, status: 'ACTIVE' as const, productStatus: 'ACTIVE' as const, isBundle: false };
 
@@ -14,6 +14,7 @@ beforeEach(() => {
   setAdminLang('en');
   api.getBundleComponents.mockResolvedValue({ version: 4, components: [component], availableInventory: 4 });
   api.searchBundleSkus.mockResolvedValue([{ id: 'chair', skuCode: 'CHAIR', productId: 'chair-product', productName: 'Chair', variantName: 'Black', availableInventory: 9 }]);
+  api.listPdpBannerHistory.mockResolvedValue([]);
 });
 
 function formValue(): ProductFormValue {

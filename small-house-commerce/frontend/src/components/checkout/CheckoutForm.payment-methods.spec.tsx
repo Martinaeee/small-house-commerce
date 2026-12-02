@@ -157,6 +157,27 @@ describe("CheckoutForm payment method", () => {
     );
   });
 
+  it("keeps the method chosen in the buy sheet, hiding the selector but carrying it into the draft", async () => {
+    const user = userEvent.setup();
+    render(<CheckoutForm itemsParam="item-1" preselectedPayment="CARD" />);
+
+    expect(screen.getByTestId("payment-preselected")).toHaveTextContent(
+      /Credit or Debit Card/,
+    );
+    expect(screen.queryByTestId("payment-method-card")).toBeNull();
+    expect(screen.queryByTestId("payment-method-cod")).toBeNull();
+
+    await user.click(screen.getByTestId("review-order"));
+    expect(draftMock.writeCheckoutDraft).toHaveBeenCalledWith(
+      expect.any(Object),
+      null,
+      undefined,
+      null,
+      null,
+      "CARD",
+    );
+  });
+
   it("retries the methods when the shopper asks for it", async () => {
     apiMock.getPaymentMethods.mockRejectedValueOnce(new Error("offline"));
     render(<CheckoutForm itemsParam="item-1" />);

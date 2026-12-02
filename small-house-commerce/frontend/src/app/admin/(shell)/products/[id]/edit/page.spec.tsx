@@ -67,6 +67,7 @@ vi.mock("@/lib/admin-api", () => ({
     setStockBatch: (...args: unknown[]) => setStockBatch(...args),
     listProductLandingPages: (...args: unknown[]) =>
       listProductLandingPages(...args),
+    listPdpBannerHistory: vi.fn(async () => []),
     getBundleComponents: (...args: unknown[]) => getBundleComponents(...args),
     searchBundleSkus: (...args: unknown[]) => searchBundleSkus(...args),
     setBundleComponents: (...args: unknown[]) => setBundleComponents(...args),

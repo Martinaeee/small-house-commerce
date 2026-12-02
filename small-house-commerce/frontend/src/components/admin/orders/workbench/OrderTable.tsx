@@ -12,6 +12,7 @@ import {
   type AdminOrderListRow,
 } from "@/lib/admin-api";
 import { useAdminI18n } from "@/lib/admin-i18n";
+import { deviceLabel, placementLabel } from "@/lib/placement-label";
 import {
   MIN_COLUMN_WIDTH,
   paymentMethodLabel,
@@ -371,6 +372,26 @@ export function OrderTable({
                           <span className="text-ink-muted">—</span>
                         );
                         break;
+                      case "placement": {
+                        const label = placementLabel(t, row.placement);
+                        content = label ? (
+                          <span className="truncate text-[12.5px] text-ink">
+                            {label}
+                          </span>
+                        ) : (
+                          <span className="text-ink-muted">—</span>
+                        );
+                        break;
+                      }
+                      case "device": {
+                        const label = deviceLabel(t, row.deviceType);
+                        content = label ? (
+                          <span className="truncate text-[12.5px] text-ink">{label}</span>
+                        ) : (
+                          <span className="text-ink-muted">—</span>
+                        );
+                        break;
+                      }
                       case "optimizer":
                         content = row.optimizerNameSnapshot || row.optimizerAidSnapshot ? (
                           <div className="min-w-0">

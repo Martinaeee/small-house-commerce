@@ -178,6 +178,7 @@ export function PdpStickyBuy({
             price={derived.price}
             compareAtPrice={derived.compareAtPrice}
             hideDiscountBadgeOnMobile
+            forceSaleColor
           />
           <p className="max-w-24 truncate text-[11px] text-ink-secondary md:hidden">
             {variantLabel ?? "Choose options"}

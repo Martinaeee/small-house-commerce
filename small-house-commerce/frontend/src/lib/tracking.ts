@@ -24,6 +24,7 @@ declare global {
 const PIXEL_ID = process.env.NEXT_PUBLIC_META_PIXEL_ID;
 
 export const MARKETING_TOUCH_STORAGE_KEY = "sh:marketing-touch";
+export const MARKETING_SNAPSHOT_STORAGE_KEY = "sh:marketing-snapshot";
 type StoredTouch = { credential: string; expiresAt: string; paid?: boolean };
 let memoryTouch: StoredTouch | null = null;
 
@@ -123,6 +124,101 @@ export function currentMarketingCredential(): string | null {
   return storedTouch()?.credential ?? null;
 }
 
+/** The Meta surface an ad click happened on (mirrors the backend mapping). */
+export type AdPlacement = "FACEBOOK" | "INSTAGRAM" | "MESSENGER" | "AUDIENCE_NETWORK";
+
+export function placementFor(
+  utmSource: string | null | undefined,
+  referrer: string | null | undefined,
+): AdPlacement | null {
+  const source = (utmSource ?? "").trim().toLowerCase();
+  if (source === "fb" || source === "facebook" || source === "facebook.com") return "FACEBOOK";
+  if (source === "ig" || source === "instagram" || source === "instagram.com") return "INSTAGRAM";
+  if (source === "messenger" || source === "msgr") return "MESSENGER";
+  if (source === "an" || source === "audience_network") return "AUDIENCE_NETWORK";
+  if (source !== "") return null;
+  const ref = (referrer ?? "").toLowerCase();
+  if (ref.includes("instagram.com")) return "INSTAGRAM";
+  if (ref.includes("messenger.com") || ref.includes("m.me")) return "MESSENGER";
+  if (ref.includes("facebook.com")) return "FACEBOOK";
+  return null;
+}
+
+/**
+ * The ad click this browser landed on, frozen for the checkout draft. The
+ * draft carries it so an operator conversion can replay the attribution —
+ * the signed touch credential alone cannot be read back client-side.
+ */
+export interface MarketingSnapshot {
+  adId: string | null;
+  fbclid: string | null;
+  linkCode: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  platform: AdPlacement | null;
+}
+
+const SNAPSHOT_TTL_MS = 30 * 86_400_000;
+
+function persistMarketingSnapshot(
+  parsed: NonNullable<Parameters<typeof api.marketingTouch>[0]>,
+  referrer: string,
+): void {
+  if (typeof window === "undefined") return;
+  const next: MarketingSnapshot = {
+    adId: parsed.adId ?? null,
+    fbclid: parsed.fbclid ?? null,
+    linkCode: parsed.code ?? null,
+    utmSource: parsed.utmSource ?? null,
+    utmMedium: parsed.utmMedium ?? null,
+    utmCampaign: parsed.utmCampaign ?? null,
+    platform: placementFor(parsed.utmSource ?? null, referrer),
+  };
+  if (!next.adId && !next.fbclid && !next.linkCode && !next.utmSource) return;
+  try {
+    const previous = readMarketingSnapshot();
+    // Newest click wins per field; landing twice keeps the last click's data.
+    const merged: MarketingSnapshot = previous
+      ? (Object.fromEntries(
+          Object.entries(next).map(([key, value]) => [
+            key,
+            value ?? previous[key as keyof MarketingSnapshot] ?? null,
+          ]),
+        ) as unknown as MarketingSnapshot)
+      : next;
+    window.localStorage.setItem(
+      MARKETING_SNAPSHOT_STORAGE_KEY,
+      JSON.stringify({ value: merged, savedAt: new Date().toISOString() }),
+    );
+  } catch {}
+}
+
+/** The frozen landing click for this browser, or null when it never landed on an ad. */
+export function readMarketingSnapshot(): MarketingSnapshot | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(MARKETING_SNAPSHOT_STORAGE_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as { value?: unknown; savedAt?: unknown };
+    if (typeof saved.savedAt !== "string" || Date.now() - Date.parse(saved.savedAt) > SNAPSHOT_TTL_MS) return null;
+    const value = (saved.value ?? {}) as Partial<MarketingSnapshot>;
+    const text = (input: unknown, max: number) =>
+      typeof input === "string" && input.trim() !== "" ? input.trim().slice(0, max) : null;
+    return {
+      adId: text(value.adId, 64),
+      fbclid: text(value.fbclid, 512),
+      linkCode: text(value.linkCode, 64),
+      utmSource: text(value.utmSource, 120),
+      utmMedium: text(value.utmMedium, 120),
+      utmCampaign: text(value.utmCampaign, 120),
+      platform: value.platform ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 let memoryVisitKey: string | null = null;
 let touchSequence = 0;
 let acceptedSequence = 0;
@@ -142,6 +238,9 @@ export async function recordMarketingTouch(context: { path: string; search: stri
   if (typeof window === "undefined" || context.path === "/admin" || context.path.startsWith("/admin/")) return;
   const parsed = marketingParams(context.search);
   if (!context.landingPageId && !parsed) return;
+  // Freeze the landing click for checkout drafts before the async touch call,
+  // so a failed touch still leaves the draft with its ad number and surface.
+  if (parsed) persistMarketingSnapshot(parsed, typeof document !== "undefined" ? document.referrer : "");
   const sequence = ++touchSequence;
   const input: Parameters<typeof api.marketingTouch>[0] = {
     ...(parsed ?? { path: context.path, visitKey: "" }),

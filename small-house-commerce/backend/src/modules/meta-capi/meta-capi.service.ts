@@ -128,7 +128,7 @@ export class MetaCapiService implements OnModuleInit, OnApplicationShutdown {
     return this.allowed(clientKey);
   }
 
-  /** Stores one consented browser event; false when nothing was queued. */
+  /** Stores one browser-mirrored event; false when nothing was queued. */
   async enqueue(input: StoreMetaEventInput): Promise<boolean> {
     if (!this.client.enabled) return false;
     try {
@@ -163,11 +163,11 @@ export class MetaCapiService implements OnModuleInit, OnApplicationShutdown {
   /**
    * The money event: enqueued by the order flow after a successful checkout,
    * keyed by `purchase-<orderNumber>` so the success page's Pixel event
-   * dedupes against it. Admin-entered orders and unconsented shoppers are
-   * never sent.
+   * dedupes against it. Admin-entered orders are never sent; the cookie
+   * choice does not gate the queue (the browser Pixel stays consent-gated,
+   * but the server-side copy always goes out).
    */
   async enqueuePurchase(input: PurchaseEnqueueInput): Promise<boolean> {
-    if (!input.consent) return false;
     if (!this.client.enabled) return false;
     if (isAdminSource(input.eventSourceUrl)) return false;
     // Keep this shape identical to the browser Purchase event. Meta documents

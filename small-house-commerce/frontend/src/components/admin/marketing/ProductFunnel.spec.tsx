@@ -1,9 +1,10 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { AdminI18nProvider } from "@/lib/admin-i18n";
 import { ProductFunnel } from "./ProductFunnel";
 import { ProductFunnelDrawer } from "./ProductFunnelDrawer";
 import type { FunnelRow } from "@/lib/funnel-api";
+import { marketingDay } from "@/lib/quick-date-range";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -28,6 +29,7 @@ const row: FunnelRow = {
   views: 33,
   addToCarts: 12,
   checkouts: 6,
+  timeouts: 1,
   attempts: 5,
   failures: 2,
   orders: 3,
@@ -55,6 +57,27 @@ const mount = (ui: React.ReactNode) => (
   <AdminI18nProvider>{ui}</AdminI18nProvider>
 );
 describe("product funnel", () => {
+  beforeEach(() => {
+    // Call counts below are per-test: the default-date test adds one call.
+    api.list.mockClear();
+    api.detail.mockClear();
+    api.sessions.mockClear();
+  });
+
+  it("opens on today's Manila day by default", async () => {
+    api.list.mockResolvedValue({
+      rows: [],
+      total: 0,
+      page: 1,
+      pageSize: 50,
+      asOf: "2026-11-06T01:00:00Z",
+    });
+    render(mount(<ProductFunnel />));
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+    const today = marketingDay();
+    expect(api.list.mock.calls[0][0]).toMatchObject({ from: today, to: today });
+  });
+
   it("shows a product, independent order count and explicit anomaly explanation", async () => {
     api.list.mockResolvedValue({
       rows: [row],
@@ -71,6 +94,11 @@ describe("product funnel", () => {
       "CONVERSION",
     );
     expect(screen.getByTestId("funnel-failures-p1")).toHaveTextContent("2");
+    expect(screen.getByTestId("funnel-timeouts-p1")).toHaveTextContent("1");
+    expect(screen.getByTestId("funnel-timeouts-p1")).toHaveAttribute(
+      "title",
+      expect.stringContaining("10 秒"),
+    );
     expect(screen.getByTestId("funnel-failures-p1")).toHaveAttribute(
       "title",
       expect.stringContaining("库存 / 商品不可用: 2 (100.0%)"),

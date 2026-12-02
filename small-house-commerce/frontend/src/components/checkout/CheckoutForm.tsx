@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { trackFirstParty } from "@/lib/analytics";
 import {
   defaultPreferredDeliveryDate,
   deliveryWindowFor,
@@ -33,7 +34,7 @@ import { CheckoutTrustStrip } from "./CheckoutTrustStrip";
 import { checkoutQueryString } from "./checkoutItems";
 import { PromoCodeField, type AppliedPromo } from "./PromoCodeField";
 import { CheckoutAddressDialog } from "./CheckoutAddressDialog";
-import { PaymentMethodSelector, usePaymentMethods } from "./PaymentMethodSelector";
+import { PAYMENT_METHOD_LABELS, PaymentMethodSelector, usePaymentMethods } from "./PaymentMethodSelector";
 import { NewsletterOfferPrompt } from "@/components/newsletter/NewsletterOfferPrompt";
 
 import {
@@ -65,6 +66,11 @@ interface CheckoutFormProps {
   qty?: string;
   itemsParam?: string;
   slug?: string;
+  /**
+   * The payment the shopper picked in the buy sheet before landing here.
+   * The page then shows only the address step; the selector is hidden.
+   */
+  preselectedPayment?: PaymentMethodId;
 }
 
 const FIELD_ELEMENT_ID: Partial<Record<CheckoutField, string>> = {
@@ -94,7 +100,7 @@ function CheckoutLoading({ label }: { label: string }) {
   );
 }
 
-export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps) {
+export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment }: CheckoutFormProps) {
   const router = useRouter();
   const { messengerUrl, supportEmail, supportHours } = useSiteSettings();
   const [errors, setErrors] = useState<Partial<Record<CheckoutField, string>>>({});
@@ -124,7 +130,9 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
   const [promoChecking, setPromoChecking] = useState(false);
   // The payment the shopper chooses. COD stays the default; the server owns
   // which methods exist at all.
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>("COD");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>(
+    preselectedPayment ?? "COD",
+  );
   const paymentMethods = usePaymentMethods();
 
   // The chosen method has to exist. When the server took it away, the page
@@ -158,6 +166,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
   // Address-first checkout: the address is collected in a modal (Shopee-style)
   // and the page keeps a compact card once it is saved.
   const [addressOpen, setAddressOpen] = useState(false);
+  const addressOpenTriggerRef = useRef<"auto" | "manual" | "validation">("manual");
   const addressReady = Boolean(
     form.name.trim() &&
       form.phone.trim() &&
@@ -179,6 +188,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
     orderItems,
     totals,
     total,
+    retry,
   } = useCheckoutLines({ skuId, qty, itemsParam, slug });
 
   const summaryUnits = lines.reduce((count, line) => count + line.quantity, 0);
@@ -198,8 +208,54 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
     if (!ready || !autosaveRestored || addressReady) return;
     if (addressAutoOpenedRef.current) return;
     addressAutoOpenedRef.current = true;
+    addressOpenTriggerRef.current = "auto";
     setAddressOpen(true);
   }, [ready, autosaveRestored, addressReady]);
+
+  // The fixed submit bar follows the storefront's offset convention so the
+  // cookie banner, toasts and the chat bubble stack ABOVE it instead of
+  // covering the PLACE ORDER button. A callback ref (not a one-shot effect)
+  // because the first render is a loading state without the bar.
+  const submitBarObserverRef = useRef<ResizeObserver | null>(null);
+  const attachSubmitBar = useCallback((bar: HTMLDivElement | null) => {
+    submitBarObserverRef.current?.disconnect();
+    submitBarObserverRef.current = null;
+    if (!bar) {
+      document.documentElement.style.removeProperty("--sticky-bar-offset");
+      return;
+    }
+    const publish = () =>
+      document.documentElement.style.setProperty(
+        "--sticky-bar-offset",
+        `${bar.offsetHeight}px`,
+      );
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(bar);
+    submitBarObserverRef.current = observer;
+  }, []);
+  useEffect(
+    () => () => {
+      submitBarObserverRef.current?.disconnect();
+      document.documentElement.style.removeProperty("--sticky-bar-offset");
+    },
+    [],
+  );
+
+  // Address dialog funnel: an open without a matching close (or a close
+  // followed by abandonment) is exactly the bounce the operator asked about.
+  const dialogWasOpenRef = useRef(false);
+  useEffect(() => {
+    if (addressOpen && !dialogWasOpenRef.current) {
+      dialogWasOpenRef.current = true;
+      trackFirstParty("ADDRESS_DIALOG_OPEN", {
+        metadata: { trigger: addressOpenTriggerRef.current },
+      });
+    } else if (!addressOpen && dialogWasOpenRef.current) {
+      dialogWasOpenRef.current = false;
+      trackFirstParty("ADDRESS_DIALOG_CLOSE");
+    }
+  }, [addressOpen]);
   // Synchronous twin of draftTouched: the restore promise must not overwrite
   // a field the shopper has already edited in this visit.
   const draftTouchedRef = useRef(false);
@@ -465,6 +521,9 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
     const validation = validateCheckoutForm(form);
     setErrors(validation);
     if (Object.keys(validation).length > 0) {
+      trackFirstParty("CHECKOUT_VALIDATION_BLOCKED", {
+        metadata: { step: "address", missing: Object.keys(validation) },
+      });
       const firstInvalid = CHECKOUT_FIELD_ORDER.find((field) => validation[field]);
       const focusId = firstInvalid ? FIELD_ELEMENT_ID[firstInvalid] : undefined;
       if (focusId) document.getElementById(focusId)?.focus();
@@ -485,6 +544,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
       if (!addressReady) {
         // The address fields live in the modal; open it so the shopper sees
         // the errors instead of a focus() into an unmounted input.
+        addressOpenTriggerRef.current = "validation";
         setAddressOpen(true);
       } else if (focusId) {
         document.getElementById(focusId)?.focus();
@@ -555,10 +615,19 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
           product page or continue shopping.
         </p>
         <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
+          {productError ? (
+            <button
+              type="button"
+              onClick={retry}
+              className="inline-flex h-12 items-center justify-center rounded-lg bg-cta px-6 text-base font-semibold text-cta-foreground hover:bg-cta-hover"
+            >
+              Try again
+            </button>
+          ) : null}
           {slug && (
             <Link
               href={`/products/${slug}`}
-              className="inline-flex h-12 items-center justify-center rounded-lg bg-cta px-6 text-base font-semibold text-cta-foreground hover:bg-cta-hover"
+              className="inline-flex h-12 items-center justify-center rounded-lg border border-border px-6 text-base font-semibold text-ink hover:border-cta"
             >
               Back to product
             </Link>
@@ -583,7 +652,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
   }
 
   return (
-    <div data-checkout-page className="mx-auto max-w-[760px] px-4 py-6 sm:px-6 sm:py-8">
+    <div data-checkout-page className="mx-auto max-w-[760px] px-4 py-6 pb-32 sm:px-6 sm:py-8 sm:pb-32">
       <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <h1 className="text-[2rem] font-bold tracking-[-0.02em] text-ink sm:text-[2.25rem]">Checkout</h1>
         <p
@@ -627,7 +696,10 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
             <button
               type="button"
               data-testid="checkout-open-address"
-              onClick={() => setAddressOpen(true)}
+              onClick={() => {
+                addressOpenTriggerRef.current = "manual";
+                setAddressOpen(true);
+              }}
               className="text-[13px] font-medium text-cta hover:underline"
             >
               {addressReady ? "Change" : "Add address"}
@@ -705,15 +777,25 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
                 className="border-t border-border px-4 py-4 sm:px-5"
               >
                 {/* The payment choice sits above the totals: what the shopper
-                    pays by is part of what they are buying. */}
+                    pays by is part of what they are buying. When the buy
+                    sheet already chose it, the page only confirms it. */}
                 <div className="mb-4">
+                  {preselectedPayment ? (
+                    <p data-testid="payment-preselected" className="text-sm text-ink-secondary">
+                      Payment:{" "}
+                      <span className="font-medium text-ink">
+                        {PAYMENT_METHOD_LABELS[paymentMethod]}
+                      </span>
+                    </p>
+                  ) : (
+                  <>
                   <PaymentMethodSelector
                     methods={paymentMethods.methods}
                     value={paymentMethod}
                     onChange={setPaymentMethod}
                     disabled={paymentMethods.loading || paymentMethods.error !== null}
                   />
-                  {paymentMethods.error !== null && (
+                  {!preselectedPayment && paymentMethods.error !== null && (
                     <div
                       data-testid="payment-methods-error"
                       className="mt-2 flex items-center justify-between gap-3 text-xs text-sale"
@@ -727,6 +809,8 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
                         Try again
                       </button>
                     </div>
+                  )}
+                  </>
                   )}
                 </div>
                 <dl className="flex flex-col gap-2.5 text-sm">
@@ -808,22 +892,6 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
           </div>
         </section>
 
-        {/* 3. Submit — the address and summary were just reviewed, so the
-            confirmation step places the order itself. */}
-        <div>
-          <Button
-            onClick={goToReview}
-            className="w-full"
-            data-testid="review-order"
-            disabled={promoChecking || paymentMethods.loading || paymentMethods.error !== null}
-          >
-            PLACE ORDER
-          </Button>
-          <p className="mt-2 text-center text-xs text-ink-muted">
-            {paymentMethod === "COD" ? "Cash on Delivery" : "Paid online"}
-          </p>
-        </div>
-
         <CheckoutTrustStrip
           deliveryRange={
             form.province.trim()
@@ -831,6 +899,26 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug }: CheckoutFormProps
               : "as fast as 7 days"
           }
         />
+      </div>
+
+      {/* A slim fixed bar keeps the submit button on screen without eating
+          page height; the address dialog (z-70) stays above it. */}
+      <div
+        ref={attachSubmitBar}
+        data-testid="checkout-submit-bar"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
+        <div className="mx-auto w-full max-w-[760px] px-4 py-2 sm:px-6">
+          <Button
+            onClick={goToReview}
+            className="h-11 w-full"
+            data-testid="review-order"
+            disabled={promoChecking || paymentMethods.loading || paymentMethods.error !== null}
+          >
+            PLACE ORDER
+          </Button>
+        </div>
       </div>
 
       <CheckoutAddressDialog

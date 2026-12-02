@@ -101,14 +101,23 @@ describe("ProductDetailBody", () => {
 });
 
 describe("ProductDetailMedia", () => {
-  it("stitches detail images with no frame and no gap on phones", () => {
+  it("keeps phones seamless: no gaps, frames or corner clipping on the media", () => {
     const { container } = render(
       <ProductDetailMedia blocks={blocks} fullBleed />,
     );
 
     const stack = container.firstElementChild as HTMLElement;
     expect(stack.className).toContain("flex-col");
-    expect(stack.className).not.toContain("gap-");
+    expect(stack.className).not.toMatch(/(^|\s)gap-/);
+    expect(stack.className).not.toContain("rounded-2xl");
+    expect(stack.className).not.toMatch(/(^|\s)max-w-\[880px\]/);
+
+    const cards = container.querySelectorAll('[data-testid="detail-media-card"]');
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expect(card.className).not.toMatch(/(^|\s)rounded-/);
+      expect(card.className).not.toMatch(/(^|\s)overflow-hidden/);
+    }
 
     const images = container.querySelectorAll("img");
     expect(images).toHaveLength(2);
@@ -117,17 +126,46 @@ describe("ProductDetailMedia", () => {
       expect(image.className).toContain("sm:mx-0");
       expect(image.className).not.toContain("border");
       expect(image.className).not.toContain("rounded");
+      expect(image.getAttribute("sizes")).toBe("(min-width: 1024px) 880px, 100vw");
     }
   });
 
-  it("keeps non-bleed media inside the column without a frame", () => {
+  it("centers desktop detail media in an 880px catalog column with 10px cards", () => {
     const { container } = render(<ProductDetailMedia blocks={blocks} />);
+
+    const stack = container.firstElementChild as HTMLElement;
+    expect(stack.className).toContain("mx-auto");
+    expect(stack.className).toContain("lg:max-w-[880px]");
+    expect(stack.className).toContain("lg:gap-2.5");
+
+    const cards = container.querySelectorAll('[data-testid="detail-media-card"]');
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expect(card.className).toContain("lg:rounded-2xl");
+      expect(card.className).toContain("lg:overflow-hidden");
+    }
 
     const image = container.querySelector("img")!;
     expect(image.className).toContain("w-full");
     expect(image.className).not.toContain("-mx-4");
     expect(image.className).not.toContain("border");
     expect(image.className).not.toContain("rounded");
+    expect(image.getAttribute("sizes")).toBe("(min-width: 1024px) 880px, 100vw");
+  });
+
+  it("renders detail videos as silent looping teasers", () => {
+    render(
+      <ProductDetailMedia
+        blocks={[{ type: "VIDEO", url: "/demo.mp4", altText: "Demo" }]}
+      />,
+    );
+
+    const video = screen.getByLabelText("Demo");
+    expect(video.tagName).toBe("VIDEO");
+    expect(video).toHaveAttribute("data-video-mode", "TEASER");
+    expect(video).toHaveAttribute("loop");
+    expect((video as HTMLVideoElement).muted).toBe(true);
+    expect(video).not.toHaveAttribute("controls");
   });
 });
 
@@ -148,6 +186,12 @@ describe("ProductDetailMedia carousel groups", () => {
     expect(within(carousel).getAllByRole("button", { name: /Go to detail image \d/ })).toHaveLength(2);
     expect(carousel.querySelectorAll("[data-carousel-slide]")).toHaveLength(2);
     expect(carousel.className).toContain("-mx-4");
+    const card = container.querySelector('[data-testid="detail-media-card"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.className).toContain("lg:rounded-2xl");
+    expect(carousel.querySelector("img")!.getAttribute("sizes")).toBe(
+      "(min-width: 1024px) 880px, 100vw",
+    );
   });
 
   it("keeps ungrouped neighbours as plain media beside the carousel", () => {

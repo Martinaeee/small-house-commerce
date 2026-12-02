@@ -62,6 +62,13 @@ export const checkoutSchema = z.object({
     adsetId: z.string().max(64).nullable().optional(),
     adId: z.string().max(64).nullable().optional(),
     landingPageId: z.string().uuid().nullable().optional(),
+    /** The raw click id, replayed from a checkout draft on conversion. */
+    fbclid: z.string().max(512).nullable().optional(),
+    /** Which Meta surface the click came from, when it is known up front. */
+    placement: z
+      .enum(['FACEBOOK', 'INSTAGRAM', 'MESSENGER', 'AUDIENCE_NETWORK'])
+      .nullable()
+      .optional(),
     utmSource: z.string().max(120).nullable().optional(),
     utmMedium: z.string().max(120).nullable().optional(),
     utmCampaign: z.string().max(120).nullable().optional(),

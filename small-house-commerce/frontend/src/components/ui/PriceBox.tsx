@@ -21,6 +21,12 @@ interface PriceBoxProps {
    */
   saleHighlight?: boolean;
   /**
+   * Always render the current price in the sale red, discount or not. The
+   * product page sets this so its price reads like a storefront price tag;
+   * the compare-at stays muted and struck through.
+   */
+  forceSaleColor?: boolean;
+  /**
    * Drop the sale badge below the sm breakpoint. The sticky buy bar sets this
    * so its narrow phone layout keeps the price and strikethrough while making
    * room for both purchase actions.
@@ -41,6 +47,7 @@ export function PriceBox({
   showDiscountBadge = true,
   hideDiscountBadgeOnMobile = false,
   saleHighlight = false,
+  forceSaleColor = false,
 }: PriceBoxProps) {
   if (price === null) return null;
 
@@ -52,7 +59,7 @@ export function PriceBox({
 
   return (
     <div className={`flex flex-wrap items-baseline ${showSavings ? "gap-x-2 gap-y-1" : "gap-2"}`}>
-      <span className={`${size === "lg" ? "whitespace-nowrap text-2xl" : "text-lg"} font-bold ${hasDiscount && saleHighlight ? "text-sale" : "text-ink"}`} data-testid="price">
+      <span className={`${size === "lg" ? "whitespace-nowrap text-2xl" : "text-lg"} font-bold ${forceSaleColor || (hasDiscount && saleHighlight) ? "text-sale" : "text-ink"}`} data-testid="price">
         {formatPrice(price, currency)}
       </span>
       {hasDiscount && (

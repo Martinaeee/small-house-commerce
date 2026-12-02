@@ -15,6 +15,38 @@ describe('analytics event names', () => {
     }
   });
 
+  it('accepts the checkout item timeout event', () => {
+    expect(analyticsEventNames).toContain('CHECKOUT_ITEM_TIMEOUT');
+    expect(
+      analyticsEventSchema.safeParse({
+        ...base,
+        eventName: 'CHECKOUT_ITEM_TIMEOUT',
+        entityId: 'pegboard-storage-cabinet-wheels-hooks',
+        metadata: { skuId: 'sku-1', userAgent: 'Mozilla/5.0', networkType: '4g' },
+      }).success,
+    ).toBe(true);
+  });
+
+  it('accepts the address-dialog funnel events', () => {
+    for (const eventName of [
+      'ADDRESS_DIALOG_OPEN',
+      'ADDRESS_DIALOG_CLOSE',
+      'CHECKOUT_REGION_PICKER_OPENED',
+      'CHECKOUT_REGION_SELECTED',
+      'CHECKOUT_VALIDATION_BLOCKED',
+    ] as const) {
+      expect(analyticsEventNames).toContain(eventName);
+      expect(analyticsEventSchema.safeParse({ ...base, eventName }).success).toBe(true);
+    }
+    expect(
+      analyticsEventSchema.safeParse({
+        ...base,
+        eventName: 'CHECKOUT_VALIDATION_BLOCKED',
+        metadata: { step: 'address', missing: ['province', 'city'] },
+      }).success,
+    ).toBe(true);
+  });
+
   it('keeps rejecting names outside the list', () => {
     expect(analyticsEventSchema.safeParse({ ...base, eventName: 'CHECKOUT_SUBMIT' }).success).toBe(false);
   });

@@ -22,9 +22,10 @@ import {
 import { MetaCapiService } from './meta-capi.service.js';
 
 /**
- * Public storefront sink for consented commerce events. It only queues a
- * server-side copy of an event the browser Pixel already sent with the same
- * event id; the response never reveals delivery state.
+ * Public storefront sink for commerce events. It queues a server-side copy
+ * of the event with the same id the browser Pixel uses (when the Pixel was
+ * allowed to run); the response never reveals delivery state. Mirroring is
+ * not gated on the cookie choice — see the DTO for the matching fallbacks.
  */
 @Controller('storefront/meta-events')
 export class StorefrontMetaEventsController {
@@ -36,19 +37,23 @@ export class StorefrontMetaEventsController {
     @Body(new ZodValidationPipe(metaEventSchema)) input: MetaEventInput,
     @Req() request: Request,
   ) {
-    if (!input.consent) return { accepted: false };
     const clientKey = request.ip ?? request.socket.remoteAddress ?? 'unknown';
     if (!this.metaCapi.takeRateLimitToken(clientKey)) {
       throw new HttpException('Too many events', HttpStatus.TOO_MANY_REQUESTS);
     }
     const userAgent = request.headers['user-agent'];
+    // Without an _fbc cookie (pre-consent visitor) the landing fbclid still
+    // carries the ad click, so the server rebuilds Meta's click id from it.
+    const fbc =
+      input.fbc ??
+      (input.fbclid ? `fb.1.${Date.now()}.${input.fbclid}` : null);
     const accepted = await this.metaCapi.enqueue({
       eventName: input.name,
       eventId: input.eventId,
       eventSourceUrl: input.eventSourceUrl,
       customData: input.customData,
       fbp: input.fbp ?? null,
-      fbc: input.fbc ?? null,
+      fbc,
       clientIp: request.ip ?? null,
       clientUserAgent: typeof userAgent === 'string' ? userAgent.slice(0, 512) : null,
     });

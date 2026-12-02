@@ -39,6 +39,7 @@ vi.mock("@/lib/admin-api", () => ({
     productCounts: (...args: unknown[]) => productCounts(...args),
     getProduct: vi.fn(),
     listProductLandingPages: vi.fn(),
+    listPdpBannerHistory: vi.fn(async () => []),
     deleteProduct: (...args: unknown[]) => deleteProduct(...args),
     bulkSetProductStatus: (...args: unknown[]) => bulkSetProductStatus(...args),
     bulkSetPdpBanner: (...args: unknown[]) => bulkSetPdpBanner(...args),

@@ -580,7 +580,9 @@ describe("PDP conversion hero", () => {
     renderPdp({ variantId: "red-small" });
     const plainHero = screen.getByTestId("pdp-purchase");
     expect(plainHero).not.toHaveAttribute("data-framed");
-    expect(within(plainHero).getByTestId("price")).not.toHaveClass("text-sale");
+    // The product page prices the current price in the sale red whether or
+    // not a campaign frames the card; the banner only changes the framing.
+    expect(within(plainHero).getByTestId("price")).toHaveClass("text-sale");
   });
 
   it("falls back to the campaign red when the banner has no colour", () => {
@@ -1671,21 +1673,33 @@ describe("scoped gallery integration", () => {
 
   it("retries the same scope after failure without leaking console or hydration errors", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const fetcher = vi
-      .spyOn(globalThis, "fetch")
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce(jsonResponse(blueMedia));
+    // The page now also mirrors Meta events, so fail only the product-scope
+    // fetch (first attempt) instead of whichever fetch happens to run first.
+    let scopeAttempts = 0;
+    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/v1/storefront/products/")) {
+        scopeAttempts += 1;
+        if (scopeAttempts === 1) throw new Error("offline");
+        return jsonResponse(blueMedia);
+      }
+      return jsonResponse({});
+    });
     const user = userEvent.setup();
     renderPdp();
 
+    const scopeFetches = () =>
+      fetcher.mock.calls.filter(([url]) =>
+        String(url).includes("/api/v1/storefront/products/"),
+      );
     await user.click(screen.getByRole("button", { name: "Blue" }));
     await user.click(screen.getByRole("button", { name: "Large" }));
-    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(scopeFetches()).toHaveLength(1));
     await user.click(screen.getByRole("button", { name: "Retry images" }));
     await waitFor(() =>
       expect(screen.getByRole("img", { name: "Blue chair one" })).toBeVisible(),
     );
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(scopeFetches()).toHaveLength(2);
     expect(
       consoleError.mock.calls.some((call) =>
         call.some((value) => /hydration|did not match|uncaught/i.test(String(value))),
@@ -2063,7 +2077,7 @@ describe("mobile PDP purchase layout", () => {
     expect(within(dialog).queryByText(/% OFF/)).toBeNull();
   });
 
-  it("marks the discounted price and sold count red only inside a live campaign card", async () => {
+  it("always prices the mobile current price red, while the sold count reds only inside a live campaign card", async () => {
     installDesktopViewport(false);
     installMediaFetch();
     const discounted = { ...product, variants: product.variants.map(variant => ({
@@ -2075,11 +2089,11 @@ describe("mobile PDP purchase layout", () => {
     expect(within(info).getByText("80+ sold")).toHaveAttribute("data-sale", "true");
     campaign.unmount();
 
-    // Without a campaign banner the mobile price row keeps its plain look.
+    // The product page prices in the sale red with or without a campaign;
+    // only the sold count stays tied to the campaign framing.
     renderPdp({ item: discounted, variantId: "red-small" });
     const plain = screen.getByTestId("pdp-mobile-info");
-    expect(within(plain).getByTestId("price")).toHaveClass("text-ink");
-    expect(within(plain).getByTestId("price")).not.toHaveClass("text-sale");
+    expect(within(plain).getByTestId("price")).toHaveClass("text-sale");
     expect(within(plain).getByText("80+ sold")).not.toHaveAttribute("data-sale");
   });
 

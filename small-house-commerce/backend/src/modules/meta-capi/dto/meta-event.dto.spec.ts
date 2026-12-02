@@ -76,12 +76,23 @@ describe('metaEventSchema', () => {
     ).toBe(false);
   });
 
-  it('requires the consent flag to be present and boolean', () => {
+  it('accepts a payload without the consent flag but still refuses a non-boolean one', () => {
+    // Server-side measurement no longer depends on the cookie choice, so the
+    // flag is optional; a malformed value is still a contract violation.
     const withoutConsent = valid();
     delete (withoutConsent as Record<string, unknown>).consent;
-    expect(metaEventSchema.safeParse(withoutConsent).success).toBe(false);
+    expect(metaEventSchema.safeParse(withoutConsent).success).toBe(true);
     expect(
       metaEventSchema.safeParse(valid({ consent: 'yes' })).success,
+    ).toBe(false);
+  });
+
+  it('accepts a landing fbclid and refuses malformed ones', () => {
+    expect(
+      metaEventSchema.safeParse(valid({ fbclid: 'IwARtestClick' })).success,
+    ).toBe(true);
+    expect(
+      metaEventSchema.safeParse(valid({ fbclid: 'bad id with spaces' })).success,
     ).toBe(false);
   });
 });

@@ -15,6 +15,8 @@ export type WorkbenchColumnKey =
   | "status"
   | "payment"
   | "adid"
+  | "placement"
+  | "device"
   | "optimizer"
   | "campaign"
   | "product"
@@ -51,6 +53,8 @@ export const WORKBENCH_COLUMNS: WorkbenchColumn[] = [
   { key: "status", labelKey: "orders_col_status", width: 168 },
   { key: "payment", labelKey: "orders_col_payment", width: 104 },
   { key: "adid", labelKey: "orders_col_adid", width: 190 },
+  { key: "placement", labelKey: "orders_col_placement", width: 110 },
+  { key: "device", labelKey: "orders_col_device", width: 96 },
   { key: "optimizer", labelKey: "orders_col_optimizer", width: 150 },
   { key: "campaign", labelKey: "orders_col_campaign", width: 160, defaultHidden: true },
   { key: "product", labelKey: "orders_col_product", width: 230 },

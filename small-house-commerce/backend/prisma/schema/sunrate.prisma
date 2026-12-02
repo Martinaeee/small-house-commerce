@@ -73,7 +73,7 @@ model SunrateNotificationEvent {
   id             String   @id @default(uuid(7)) @db.Uuid
   orderNum       String   @map("order_num") @db.VarChar(64)
   attemptId      String?  @map("attempt_id") @db.Uuid
-  signatureValid Boolean
+  signatureValid Boolean  @map("signature_valid")
   processed      Boolean  @default(false)
   outcome        String?  @db.VarChar(24)
   payload        Json?

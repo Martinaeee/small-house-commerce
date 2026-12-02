@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { persistConvertedDraft } from './converted-draft.js';
+import { draftAttributionToCheckout, persistConvertedDraft } from './converted-draft.js';
 
 const NOW = new Date('2026-11-03T00:00:00.000Z');
 const ARGS = {
@@ -64,5 +64,41 @@ describe('persistConvertedDraft', () => {
     });
     expect(updateMany).not.toHaveBeenCalled();
     expect(createMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('draftAttributionToCheckout', () => {
+  it('carries a recorded ad click into the converted order attribution', () => {
+    expect(draftAttributionToCheckout({
+      adId: '120251045353870075',
+      fbclid: 'IwARtestClick',
+      linkCode: 'Hs0R9-V8JFCTdVTy',
+      utmSource: 'fb',
+      utmMedium: 'paid',
+      utmCampaign: '120251044172200075',
+      platform: 'FACEBOOK',
+    })).toEqual({
+      sourceType: 'META_AD',
+      adId: '120251045353870075',
+      fbclid: 'IwARtestClick',
+      utmSource: 'fb',
+      utmMedium: 'paid',
+      utmCampaign: '120251044172200075',
+      placement: 'FACEBOOK',
+    });
+  });
+
+  it('stays OTHER when the draft recorded no marketing signals', () => {
+    expect(draftAttributionToCheckout(null)).toEqual({ sourceType: 'OTHER' });
+    expect(draftAttributionToCheckout({})).toEqual({ sourceType: 'OTHER' });
+  });
+
+  it('drops malformed values instead of storing them', () => {
+    expect(draftAttributionToCheckout({
+      adId: '{{ad.id}}',
+      fbclid: 42,
+      utmSource: 'x'.repeat(500),
+      platform: 'TIKTOK',
+    })).toEqual({ sourceType: 'OTHER' });
   });
 });

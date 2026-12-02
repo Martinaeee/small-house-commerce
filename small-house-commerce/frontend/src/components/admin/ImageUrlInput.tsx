@@ -11,6 +11,7 @@ const ACCEPTED_TYPES = {
     "image/jpeg": "jpg",
     "image/png": "png",
     "image/webp": "webp",
+    "image/gif": "gif",
   },
   video: {
     "video/mp4": "mp4",
@@ -20,7 +21,7 @@ const ACCEPTED_TYPES = {
 } as const;
 
 export const ACCEPT_ATTRS = {
-  image: "image/jpeg,image/png,image/webp",
+  image: "image/jpeg,image/png,image/webp,image/gif",
   video: "video/mp4,video/webm,video/quicktime",
 } as const;
 

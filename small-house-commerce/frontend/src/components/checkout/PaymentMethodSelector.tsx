@@ -9,9 +9,15 @@ export interface PaymentMethodSelectorProps {
   value: PaymentMethodId;
   onChange: (method: PaymentMethodId) => void;
   disabled?: boolean;
+  /**
+   * Denser single-line rows for the mobile buy sheet: smaller paddings and
+   * no explanatory hint under each option. The checkout page keeps the roomy
+   * card with the hints.
+   */
+  compact?: boolean;
 }
 
-const LABELS: Record<PaymentMethodId, string> = {
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethodId, string> = {
   COD: "Cash on Delivery",
   CARD: "Credit or Debit Card",
   GCASH: "GCash",
@@ -34,34 +40,59 @@ export function PaymentMethodSelector({
   value,
   onChange,
   disabled = false,
+  compact = false,
 }: PaymentMethodSelectorProps) {
   const offered = methods.filter((method) => method.enabled);
   return (
     <fieldset
       data-testid="payment-method-selector"
       disabled={disabled}
-      className="rounded-lg border border-border bg-card p-5"
+      className={
+        compact
+          ? "rounded-lg border border-border bg-card px-3 py-1.5"
+          : "rounded-lg border border-border bg-card p-5"
+      }
     >
-      <legend className="text-sm font-medium text-ink">Payment method</legend>
-      <div className="mt-3 flex flex-col gap-3">
+      <legend
+        className={
+          compact
+            ? "px-1 text-xs font-medium text-ink-secondary"
+            : "text-sm font-medium text-ink"
+        }
+      >
+        Payment method
+      </legend>
+      <div className={compact ? "flex flex-col" : "mt-3 flex flex-col gap-3"}>
         {offered.map((method) => (
           <label
             key={method.id}
-            className="flex cursor-pointer items-start gap-3 text-sm text-ink"
+            className={
+              compact
+                ? "flex cursor-pointer items-center gap-2.5 py-1.5 text-sm text-ink"
+                : "flex cursor-pointer items-start gap-3 text-sm text-ink"
+            }
           >
             <input
               type="radio"
               name="payment-method"
-              className="mt-0.5 h-4 w-4 accent-[var(--color-cta)]"
+              className={
+                compact
+                  ? "h-4 w-4 accent-[var(--color-cta)]"
+                  : "mt-0.5 h-4 w-4 accent-[var(--color-cta)]"
+              }
               data-testid={`payment-method-${method.id.toLowerCase()}`}
               value={method.id}
               checked={value === method.id}
               onChange={() => onChange(method.id)}
             />
-            <span className="flex flex-col gap-0.5">
-              <span className="font-medium">{LABELS[method.id]}</span>
-              <span className="text-xs text-ink-secondary">{HINTS[method.id]}</span>
-            </span>
+            {compact ? (
+              <span className="font-medium">{PAYMENT_METHOD_LABELS[method.id]}</span>
+            ) : (
+              <span className="flex flex-col gap-0.5">
+                <span className="font-medium">{PAYMENT_METHOD_LABELS[method.id]}</span>
+                <span className="text-xs text-ink-secondary">{HINTS[method.id]}</span>
+              </span>
+            )}
           </label>
         ))}
       </div>

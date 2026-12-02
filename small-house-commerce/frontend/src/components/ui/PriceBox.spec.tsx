@@ -3,6 +3,22 @@ import { render, screen } from "@testing-library/react";
 import { PriceBox } from "./PriceBox";
 
 describe("PriceBox PDP presentation", () => {
+  it("can force the current price into the sale red on the product page", () => {
+    render(<PriceBox price={4699} compareAtPrice={null} size="lg" forceSaleColor />);
+
+    const price = screen.getByTestId("price");
+    expect(price).toHaveTextContent("₱4,699.00");
+    expect(price).toHaveClass("text-sale");
+    expect(price).not.toHaveClass("text-ink");
+  });
+
+  it("keeps the struck-through compare-at price muted when the current price is red", () => {
+    render(<PriceBox price={4699} compareAtPrice={5999} showDiscountBadge={false} forceSaleColor />);
+
+    expect(screen.getByTestId("price")).toHaveClass("text-sale");
+    expect(screen.getByText("₱5,999.00")).toHaveClass("line-through", "text-ink-muted");
+  });
+
   it("can hide only the percentage badge while retaining the struck-through compare-at price", () => {
     render(<PriceBox price={1699} compareAtPrice={1999} showDiscountBadge={false} />);
     expect(screen.getByTestId("price")).toHaveTextContent("₱1,699.00");

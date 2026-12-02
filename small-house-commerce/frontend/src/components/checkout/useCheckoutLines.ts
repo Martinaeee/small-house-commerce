@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { api, type CartItem, type Product } from "@/lib/api";
+import { api, ApiTimeoutError, type CartItem, type Product } from "@/lib/api";
+import { trackFirstParty } from "@/lib/analytics";
 import { useCart } from "@/components/cart/CartContext";
 import { clampQty, parseItemsParam, totalsFor, buyNowLineOptions, buyNowThumbnail, cartLineOptions, type CheckoutLine, type CheckoutTotals } from "./checkoutItems";
 
@@ -26,6 +27,8 @@ export interface CheckoutLines {
   cartItemIds: string[];
   totals: CheckoutTotals;
   total: number | null;
+  /** Re-run the item load after a failure, from the error page's button. */
+  retry: () => void;
 }
 
 export function useCheckoutLines({
@@ -39,6 +42,7 @@ export function useCheckoutLines({
   const { cart, loading: cartLoading } = useCart();
   const [product, setProduct] = useState<Product | null>(null);
   const [productError, setProductError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const buyNowQty = clampQty(qty);
   const normalizedDirectItems = useMemo(
@@ -56,21 +60,38 @@ export function useCheckoutLines({
 
   // Direct checkout (single Buy Now or PDP inline items): resolve the
   // canonical names, variants, options and prices from the product endpoint.
+  // Bounded so a stalled request cannot leave the page on "Loading item…"
+  // forever; the error page offers an explicit retry.
   useEffect(() => {
     if (!isBuyNow || !productSlug) return;
     let cancelled = false;
     api
-      .getProductBySlug(productSlug)
+      .getProductBySlug(productSlug, { timeoutMs: 10_000 })
       .then((p) => {
         if (!cancelled) setProduct(p);
       })
-      .catch(() => {
-        if (!cancelled) setProductError(true);
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setProductError(true);
+        // Only a deadline breach is the "stuck at Loading item" case this
+        // event exists to count; fast failures show the error page instead.
+        if (error instanceof ApiTimeoutError) {
+          trackFirstParty("CHECKOUT_ITEM_TIMEOUT", {
+            entityId: productSlug,
+            metadata: {
+              skuId: skuId ?? null,
+              userAgent:
+                typeof navigator !== "undefined"
+                  ? navigator.userAgent.slice(0, 200)
+                  : null,
+            },
+          });
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [isBuyNow, productSlug]);
+  }, [isBuyNow, productSlug, reloadKey]);
 
   const selectedItems: CartItem[] = useMemo(() => {
     if (isBuyNow || !cart) return [];
@@ -199,5 +220,10 @@ export function useCheckoutLines({
     cartItemIds,
     totals,
     total,
+    retry: () => {
+      setProductError(false);
+      setProduct(null);
+      setReloadKey((key) => key + 1);
+    },
   };
 }

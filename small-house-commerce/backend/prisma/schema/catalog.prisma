@@ -511,3 +511,22 @@ model ReviewReport {
   @@index([reviewId])
   @@map("review_reports")
 }
+
+/// PDP promo banners the admin has already used, kept so the product form
+/// can offer "re-use a past banner" instead of retyping copy and colours.
+/// A row is recorded whenever a save carries banner text; clearing a banner
+/// does not remove history. Background/textColor store '' for "auto" so the
+/// unique key keeps deduplication honest (NULLs would compare as distinct).
+model PdpBannerHistory {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  text       String
+  background String   @default("")
+  textColor  String   @default("") @map("text_color")
+  useCount   Int      @default(1) @map("use_count")
+  lastUsedAt DateTime @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([text, background, textColor])
+  @@index([lastUsedAt])
+  @@map("pdp_banner_history")
+}

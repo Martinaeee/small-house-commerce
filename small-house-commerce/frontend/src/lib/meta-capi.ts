@@ -7,8 +7,11 @@
  * order number, and the browser's success-page Pixel event carries the same
  * `purchase-<orderNumber>` id.
  *
- * Nothing is sent unless the visitor accepted optional cookies; the backend
- * refuses unconsented payloads as well.
+ * Mirroring is independent of the cookie choice: the browser Pixel stays
+ * consent-gated, but this server-side copy always goes out so Meta still
+ * records the event. Without consent no advertising cookies are written —
+ * the landing `fbclid` travels in the payload and the server rebuilds the
+ * click id from it.
  */
 
 import { hasAdsConsent } from "./consent";
@@ -69,12 +72,22 @@ export interface ServerEventInput {
   data: Record<string, unknown>;
 }
 
+/** The raw click id on the landing URL, validated like Meta's own format. */
+function landingFbclid(): string | null {
+  if (typeof window === "undefined") return null;
+  const fbclid = new URLSearchParams(window.location.search).get("fbclid");
+  return fbclid && /^[A-Za-z0-9_-]{8,512}$/.test(fbclid) ? fbclid : null;
+}
+
 /** Fire-and-forget mirror to the backend; failures stay invisible. */
 export function sendMetaServerEvent(input: ServerEventInput): void {
-  if (typeof window === "undefined" || !hasAdsConsent()) return;
+  if (typeof window === "undefined") return;
   try {
+    const consentGranted = hasAdsConsent();
     const ids = readMetaBrowserIds();
-    const fbc = ids.fbc ?? ensureFbcFromLanding();
+    // With consent, persist the reconstructed _fbc cookie as before. Without
+    // it, write nothing and hand the server the landing fbclid instead.
+    const fbc = ids.fbc ?? (consentGranted ? ensureFbcFromLanding() : null);
     const body = JSON.stringify({
       name: input.name,
       eventId: input.eventId,
@@ -82,7 +95,8 @@ export function sendMetaServerEvent(input: ServerEventInput): void {
       eventSourceUrl: window.location.href.slice(0, 1024),
       fbp: ids.fbp,
       fbc,
-      consent: true,
+      fbclid: fbc ? null : landingFbclid(),
+      consent: consentGranted,
     });
     void fetch(ENDPOINT, {
       method: "POST",

@@ -84,15 +84,33 @@ describe('StorefrontMetaEventsController', () => {
     }
   });
 
-  it('stores nothing when the shopper has not consented', async () => {
+  it('queues the event even when the shopper has not consented', async () => {
     const { instance, prisma } = await app();
     try {
       const response = await request(instance.getHttpServer())
         .post('/storefront/meta-events')
         .send({ ...addToCart, consent: false });
 
-      expect(response.body).toEqual({ accepted: false });
-      expect(prisma.metaConversionEvent.create).not.toHaveBeenCalled();
+      // Server-side measurement no longer depends on the cookie choice.
+      expect(response.body).toEqual({ accepted: true });
+      expect(prisma.metaConversionEvent.create).toHaveBeenCalledTimes(1);
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('builds the click id from the landing fbclid when no _fbc cookie was sent', async () => {
+    const { instance, prisma } = await app();
+    try {
+      const response = await request(instance.getHttpServer())
+        .post('/storefront/meta-events')
+        .send({ ...addToCart, fbc: null, fbclid: 'IwARtestClick', consent: false });
+
+      expect(response.body).toEqual({ accepted: true });
+      const data = (prisma.metaConversionEvent.create.mock.calls[0][0] as {
+        data: Record<string, unknown>;
+      }).data;
+      expect(data.fbc).toMatch(/^fb\.1\.\d+\.IwARtestClick$/);
     } finally {
       await instance.close();
     }

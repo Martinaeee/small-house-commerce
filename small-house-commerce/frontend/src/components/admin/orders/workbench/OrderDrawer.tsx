@@ -11,6 +11,7 @@ import {
   type AdminVerificationState,
 } from "@/lib/admin-api";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
+import { placementLabel } from "@/lib/placement-label";
 import { paymentMethodLabel } from "./columns";
 import { OrderProcessTimes } from "./OrderProcessTimes";
 import { CustomerHistoryBlock } from "../HistoryPanels";
@@ -438,6 +439,8 @@ export function OrderDrawer({
                     <dd className="text-ink">{row.customerClassification ?? "—"}</dd>
                     <dt className="text-[12.5px] text-ink-muted">{t("orders_col_adid")}</dt>
                     <dd className="min-w-0 break-all font-mono text-[12px] text-ink">{row.adid ?? "—"}</dd>
+                    <dt className="text-[12.5px] text-ink-muted">{t("orders_col_placement")}</dt>
+                    <dd className="text-ink">{placementLabel(t, row.placement) ?? "—"}</dd>
                     <dt className="text-[12.5px] text-ink-muted">{t("orders_col_optimizer")}</dt>
                     <dd className="text-ink">{row.optimizerNameSnapshot ?? "—"} · <span className="font-mono text-[12px]">{row.optimizerAidSnapshot ?? "—"}</span></dd>
                     <dt className="text-[12.5px] text-ink-muted">{t("orders_filter_campaign_id")}</dt>

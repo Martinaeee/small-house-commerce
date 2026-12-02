@@ -36,6 +36,46 @@ describe("useCheckoutDraftAutosave", () => {
     vi.unstubAllGlobals();
   });
 
+  it("attaches the frozen landing click so the draft records the ad attribution", async () => {
+    localStorage.setItem(
+      "sh:marketing-snapshot",
+      JSON.stringify({
+        value: {
+          adId: "120251045353870075",
+          fbclid: "IwARtestClick",
+          linkCode: "Hs0R9-V8JFCTdVTy",
+          utmSource: "fb",
+          utmMedium: "paid",
+          utmCampaign: "120251044172200075",
+          platform: "FACEBOOK",
+        },
+        savedAt: new Date().toISOString(),
+      }),
+    );
+    const fetchMock = vi.fn(
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ status: "OPEN", revision: 1 }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const attempt = resolveCheckoutAttempt("cart:all");
+    renderHook(() =>
+      useCheckoutDraftAutosave({ attempt, snapshot: SNAPSHOT, active: true, hasUserInput: true }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    expect(body.attribution).toEqual({
+      adId: "120251045353870075",
+      fbclid: "IwARtestClick",
+      linkCode: "Hs0R9-V8JFCTdVTy",
+      utmSource: "fb",
+      utmMedium: "paid",
+      utmCampaign: "120251044172200075",
+      platform: "FACEBOOK",
+    });
+  });
+
   it("saves the draft after the 600ms debounce", async () => {
     const fetchMock = vi.fn(
       async () =>

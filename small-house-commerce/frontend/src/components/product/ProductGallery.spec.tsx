@@ -57,6 +57,8 @@ function giveTrackSize(track: HTMLElement, width = 300) {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("ProductGallery video", () => {
@@ -132,44 +134,33 @@ describe("ProductGallery phone presentation", () => {
     expect(firstSlide.classList.contains("rounded-lg")).toBe(false);
   });
 
-  it("renders every mobile thumbnail and lets the final media be selected without a lightbox", async () => {
+  it("keeps the thumbnail strip off the phone screen (desktop keeps it)", () => {
     installDesktopViewport(false);
-    const user = userEvent.setup();
-    const onSelect = vi.fn();
-    const open = vi.fn();
-    const many = Array.from({ length: 8 }, (_, index) => ({ ...media[0], id: `photo-${index}`, sortOrder: index }));
-    render(<ProductGallery images={many} active={0} onSelect={onSelect} onOpenLightbox={open} />);
-    await user.click(screen.getByRole("button", { name: "View media 8" }));
-    expect(onSelect).toHaveBeenCalledWith(7);
-    expect(open).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "View all 8 photos and videos" })).not.toBeInTheDocument();
+    const many = Array.from({ length: 3 }, (_, index) => ({ ...media[0], id: `photo-${index}`, sortOrder: index }));
+    render(<ProductGallery images={many} active={0} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+
+    const strip = screen.getByTestId("gallery-thumbs");
+    expect(strip).toHaveClass("hidden");
+    expect(strip).toHaveClass("lg:flex");
   });
 
-  it("uses the next image behind the desktop overflow tile instead of a flat colour", () => {
-    installDesktopViewport(true);
-    const many: ProductImage[] = Array.from({ length: 8 }, (_, index) => ({
-      id: `image-${index}`,
-      url: `/image-${index}.jpg`,
-      type: "IMAGE" as const,
-      altText: `Image ${index}`,
-      sortOrder: index,
-    }));
-    render(
-      <ProductGallery
-        images={many}
-        active={0}
-        onSelect={vi.fn()}
-        onOpenLightbox={vi.fn()}
-      />,
-    );
+  it("shows a JD-style position counter over the phone gallery", () => {
+    installDesktopViewport(false);
+    const three = Array.from({ length: 3 }, (_, index) => ({ ...media[0], id: `photo-${index}`, sortOrder: index }));
+    const { rerender } = render(<ProductGallery images={three} active={0} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+    const counter = screen.getByTestId("gallery-counter");
+    expect(counter).toHaveTextContent("1/3");
+    // Phones only: the desktop gallery already shows position via its thumbs.
+    expect(counter).toHaveClass("lg:hidden");
 
-    const tile = screen.getByRole("button", {
-      name: "View all 8 photos and videos",
-    });
-    // Four direct thumbnails, so the tile previews the fifth image.
-    expect(tile.querySelector("img")).toHaveAttribute("src", "/image-4.jpg");
-    expect(tile).toHaveTextContent("+4");
-    expect(tile.classList.contains("bg-primary-light/40")).toBe(false);
+    rerender(<ProductGallery images={three} active={2} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+    expect(screen.getByTestId("gallery-counter")).toHaveTextContent("3/3");
+  });
+
+  it("omits the counter when there is only one image", () => {
+    installDesktopViewport(false);
+    render(<ProductGallery images={[media[0]]} active={0} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+    expect(screen.queryByTestId("gallery-counter")).toBeNull();
   });
 
   it("keeps the thumbnails compact on phones and full size from sm up", () => {
@@ -179,6 +170,173 @@ describe("ProductGallery phone presentation", () => {
     for (const cls of ["h-14", "w-14", "sm:h-20", "sm:w-20"]) {
       expect(thumb.classList.contains(cls)).toBe(true);
     }
+  });
+});
+
+describe("ProductGallery desktop thumbnails", () => {
+  const many: ProductImage[] = Array.from({ length: 8 }, (_, index) => ({
+    ...media[0],
+    id: `photo-${index}`,
+    url: `/image-${index}.jpg`,
+    sortOrder: index,
+  }));
+
+  it("lets every thumbnail select its media without an overflow lightbox tile", async () => {
+    installDesktopViewport(true);
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const open = vi.fn();
+    render(<ProductGallery images={many} active={0} onSelect={onSelect} onOpenLightbox={open} />);
+
+    expect(screen.getAllByRole("button", { name: /^View media / })).toHaveLength(8);
+    expect(screen.queryByRole("button", { name: /View all/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "View media 8" }));
+    expect(onSelect).toHaveBeenCalledWith(7);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("scrolls the thumbnail strip in both directions without changing the selected media", async () => {
+    installDesktopViewport(true);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(320);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(696);
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const open = vi.fn();
+    render(<ProductGallery images={many} active={0} onSelect={onSelect} onOpenLightbox={open} />);
+    const track = screen.getByTestId("gallery-thumbs-track");
+    Object.defineProperty(track, "scrollBy", {
+      value: ({ left }: ScrollToOptions) => {
+        track.scrollLeft = Math.max(0, Math.min(376, track.scrollLeft + (left ?? 0)));
+        fireEvent.scroll(track);
+      },
+    });
+
+    expect(screen.queryByRole("button", { name: "Scroll thumbnails left" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Scroll thumbnails right" }));
+    expect(track.scrollLeft).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "Scroll thumbnails right" }));
+    expect(track.scrollLeft).toBe(376);
+    expect(screen.queryByRole("button", { name: "Scroll thumbnails right" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View media 8" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Scroll thumbnails left" }));
+    await user.click(screen.getByRole("button", { name: "Scroll thumbnails left" }));
+    expect(track.scrollLeft).toBe(0);
+    expect(screen.queryByRole("button", { name: "Scroll thumbnails left" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View media 1" })).toHaveFocus();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("reveals and highlights a selected thumbnail beyond the initial viewport", () => {
+    installDesktopViewport(true);
+    const props = { images: many, onSelect: vi.fn(), onOpenLightbox: vi.fn() };
+    const { rerender } = render(<ProductGallery {...props} active={0} />);
+    const track = screen.getByTestId("gallery-thumbs-track");
+    giveTrackSize(track, 320);
+    Object.defineProperty(track, "offsetLeft", { configurable: true, value: 20 });
+    const last = screen.getByRole("button", { name: "View media 8" });
+    Object.defineProperty(last, "offsetLeft", { configurable: true, value: 636 });
+    Object.defineProperty(last, "offsetWidth", { configurable: true, value: 80 });
+
+    rerender(<ProductGallery {...props} active={7} />);
+    expect(track.scrollLeft).toBe(376);
+    expect(last).toHaveClass("border-cta");
+    expect(last).toHaveAttribute("aria-current", "true");
+  });
+
+  it("keeps the selected thumbnail visible when the desktop column narrows", () => {
+    installDesktopViewport(true);
+    let width = 800;
+    let resize = () => {};
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(696);
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = () => callback([], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    render(<ProductGallery images={many} active={7} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+    const track = screen.getByTestId("gallery-thumbs-track");
+    Object.defineProperty(track, "offsetLeft", { configurable: true, value: 0 });
+    const last = screen.getByRole("button", { name: "View media 8" });
+    Object.defineProperty(last, "offsetLeft", { configurable: true, value: 616 });
+    Object.defineProperty(last, "offsetWidth", { configurable: true, value: 80 });
+
+    act(() => { width = 320; resize(); });
+    expect(track.scrollLeft).toBe(376);
+  });
+
+  it("only offers scroll arrows when the strip overflows, including after a resize", () => {
+    installDesktopViewport(true);
+    let width = 800;
+    let resize = () => {};
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(696);
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = () => callback([], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    const props = { onSelect: vi.fn(), onOpenLightbox: vi.fn() };
+    const { rerender } = render(<ProductGallery {...props} images={many} active={0} />);
+    expect(screen.queryByRole("button", { name: /Scroll thumbnails/ })).not.toBeInTheDocument();
+
+    act(() => { width = 320; resize(); });
+    expect(screen.getByRole("button", { name: "Scroll thumbnails right" })).toBeInTheDocument();
+    act(() => { width = 800; resize(); });
+    expect(screen.queryByRole("button", { name: /Scroll thumbnails/ })).not.toBeInTheDocument();
+
+    rerender(<ProductGallery {...props} images={[media[0]]} active={0} />);
+    expect(screen.queryByTestId("gallery-thumbs")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Scroll thumbnails/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("ProductGallery desktop stage navigation", () => {
+  const many: ProductImage[] = Array.from({ length: 8 }, (_, index) => ({
+    ...media[0],
+    id: `photo-${index}`,
+    url: `/image-${index}.jpg`,
+    sortOrder: index,
+  }));
+
+  it("moves one media at a time from the controls drawn over the main photo", async () => {
+    installDesktopViewport(true);
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const open = vi.fn();
+    const props = { images: many, onSelect, onOpenLightbox: open };
+    const { rerender } = render(<ProductGallery {...props} active={0} />);
+
+    expect(screen.getByRole("button", { name: "Show previous media" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Show next media" }));
+    expect(onSelect).toHaveBeenLastCalledWith(1);
+
+    rerender(<ProductGallery {...props} active={4} />);
+    await user.click(screen.getByRole("button", { name: "Show previous media" }));
+    expect(onSelect).toHaveBeenLastCalledWith(3);
+
+    rerender(<ProductGallery {...props} active={7} />);
+    expect(screen.getByRole("button", { name: "Show next media" })).toBeDisabled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("leaves the phone carousel without stage controls", () => {
+    installDesktopViewport(false);
+    render(<ProductGallery images={many} active={0} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Show previous media" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show next media" })).not.toBeInTheDocument();
+  });
+
+  it("omits the stage controls for a single media item", () => {
+    installDesktopViewport(true);
+    render(<ProductGallery images={[media[0]]} active={0} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Show previous media" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show next media" })).not.toBeInTheDocument();
   });
 });
 

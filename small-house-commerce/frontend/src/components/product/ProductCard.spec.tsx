@@ -414,8 +414,12 @@ describe("ProductCard inline purchase", () => {
     await screen.findByTestId("storefront-toast");
 
     // Both alerts went through, and the second one did not add a second copy
-    // of the same SKU.
-    expect(submit).toHaveBeenCalledTimes(2);
+    // of the same SKU. (The page also mirrors Meta events now, so count only
+    // the restock endpoint instead of every fetch.)
+    const restockCalls = submit.mock.calls.filter(([url]) =>
+      String(url).includes("/api/v1/storefront/back-in-stock"),
+    );
+    expect(restockCalls).toHaveLength(2);
     expect(api.addToCart).toHaveBeenCalledTimes(1);
   });
 
