@@ -1399,6 +1399,9 @@ export class OrdersService {
           },
           mergeRecordsPrimary: { select: { id: true, mergedOrderId: true, createdAt: true } },
           mergeRecordsMerged: { select: { id: true, primaryOrderId: true, createdAt: true } },
+          // Cost rows reference both order and shipment with RESTRICT; keep
+          // their identifiers in the audit snapshot when they are removed.
+          shippingCostEstimates: { select: { id: true, phase: true, status: true } },
         },
       });
       if (!order) throw new NotFoundException('Order not found');
@@ -1420,6 +1423,9 @@ export class OrdersService {
         where: { OR: [{ primaryOrderId: orderId }, { mergedOrderId: orderId }] },
       });
       await tx.returnAcceptance.deleteMany({ where: { orderId } });
+      // Cost snapshots reference order_id and shipment_id with RESTRICT, so
+      // they must go before either parent row can be deleted.
+      await tx.shippingCostEstimate.deleteMany({ where: { orderId } });
       await tx.shipment.deleteMany({ where: { orderId } });
       await tx.inventoryReservation.deleteMany({ where: { orderId } });
 

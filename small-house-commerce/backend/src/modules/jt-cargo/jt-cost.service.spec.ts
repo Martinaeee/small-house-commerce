@@ -415,8 +415,8 @@ describe('JtCostService.recheck', () => {
     const service = new JtCostService(
       f.prisma as never, f.client as never, f.mapper as never, config(), input as never,
     );
-    const row = await service.recheck('order-1');
-    expect(input.enqueueManualRecheck).toHaveBeenCalledWith('order-1');
+    const row = await service.recheck('order-1', 'operator-7');
+    expect(input.enqueueManualRecheck).toHaveBeenCalledWith('order-1', 'operator-7');
     expect(row).toMatchObject({ phase: 'MANUAL_RECHECK', status: 'PENDING' });
   });
 });
@@ -455,6 +455,7 @@ describe('JtCostInputService.enqueueManualRecheck', () => {
         findFirst: vi.fn(async () => null),
         upsert: vi.fn(async ({ create }: any) => create),
       },
+      orderNote: { create: vi.fn(async () => ({})) },
     };
   }
 
@@ -496,8 +497,65 @@ describe('JtCostInputService.enqueueManualRecheck', () => {
     const recent = { id: 'estimate-2', phase: 'MANUAL_RECHECK', status: 'PENDING', createdAt: new Date() };
     prisma.shippingCostEstimate.findFirst = vi.fn(async () => recent);
     const service = new JtCostInputService(prisma as never, inventory, configService);
-    const row = await service.enqueueManualRecheck('order-1', new Date());
+    const row = await service.enqueueManualRecheck('order-1', undefined, new Date());
     expect(row).toBe(recent);
     expect(prisma.shippingCostEstimate.upsert).not.toHaveBeenCalled();
+    expect(prisma.orderNote.create).not.toHaveBeenCalled();
+  });
+
+  it('does not queue or audit a recheck while cost is disabled', async () => {
+    const prisma = rootPrisma();
+    const service = new JtCostInputService(prisma as never, inventory, {
+      get: (key: string) => ({
+        'jtCargo.costEnabled': 'false',
+        'jtCargo.customerCode': 'CUSTOMER-SYNTHETIC',
+        'jtCargo.passwordCipher': 'A'.repeat(32),
+      })[key],
+    } as never);
+    await expect(
+      service.enqueueManualRecheck('order-1', 'operator-7'),
+    ).resolves.toBeNull();
+    expect(prisma.shippingCostEstimate.findFirst).not.toHaveBeenCalled();
+    expect(prisma.shippingCostEstimate.upsert).not.toHaveBeenCalled();
+    expect(prisma.orderNote.create).not.toHaveBeenCalled();
+  });
+
+  it('writes one SYSTEM audit note naming the operator after a new recheck row', async () => {
+    const prisma = rootPrisma();
+    const service = new JtCostInputService(prisma as never, inventory, configService);
+    const row = await service.enqueueManualRecheck('order-1', 'operator-7');
+    expect(row).toMatchObject({ phase: 'MANUAL_RECHECK' });
+    expect(prisma.orderNote.create).toHaveBeenCalledWith({
+      data: {
+        orderId: 'order-1',
+        userId: 'operator-7',
+        noteType: 'SYSTEM',
+        content: expect.stringMatching(/recheck/i),
+      },
+    });
+  });
+
+  it('does not audit when no recheck row is created', async () => {
+    const prisma = rootPrisma();
+    prisma.order.findUnique.mockResolvedValueOnce(null as never);
+    const service = new JtCostInputService(prisma as never, inventory, configService);
+    await expect(
+      service.enqueueManualRecheck('order-1', 'operator-7'),
+    ).resolves.toBeNull();
+    expect(prisma.orderNote.create).not.toHaveBeenCalled();
+  });
+
+  it('does not queue or audit a recheck for a DISABLED warehouse profile', async () => {
+    const prisma = rootPrisma();
+    prisma.jtWarehouseProfile.findUnique = vi.fn(async () => ({
+      ...activeProfile,
+      status: 'DISABLED',
+    }));
+    const service = new JtCostInputService(prisma as never, inventory, configService);
+    await expect(
+      service.enqueueManualRecheck('order-1', 'operator-7'),
+    ).resolves.toBeNull();
+    expect(prisma.shippingCostEstimate.upsert).not.toHaveBeenCalled();
+    expect(prisma.orderNote.create).not.toHaveBeenCalled();
   });
 });

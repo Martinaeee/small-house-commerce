@@ -171,8 +171,13 @@ export class JtCostInputService {
    */
   async enqueueManualRecheck(
     orderId: string,
+    operatorId?: string,
     now: Date = new Date(),
   ): Promise<Prisma.ShippingCostEstimateModel | null> {
+    // The manual path obeys the same switch as automatic enqueue; otherwise it
+    // would leave PENDING rows a disabled scheduler never drains.
+    if (!this.costReady()) return null;
+
     const recent = await this.prisma.shippingCostEstimate.findFirst({
       where: { orderId, phase: 'MANUAL_RECHECK' },
       orderBy: { createdAt: 'desc' },
@@ -200,7 +205,7 @@ export class JtCostInputService {
       where: { warehouseId: warehouse.id },
     });
 
-    return this.freeze(this.prisma as unknown as Prisma.TransactionClient, {
+    const row = await this.freeze(this.prisma as unknown as Prisma.TransactionClient, {
       orderId: order.id,
       shipmentId: null,
       phase: 'MANUAL_RECHECK',
@@ -212,6 +217,25 @@ export class JtCostInputService {
       })),
       dedupeSalt: randomUUID(),
     }, profile as unknown as CostProfile);
+
+    // Best-effort audit: the row is already queued, so an audit failure must
+    // not turn a successful enqueue into an error. No note is written on the
+    // cooldown early-return, a missing order, or a DISABLED profile.
+    if (row && operatorId) {
+      try {
+        await this.prisma.orderNote.create({
+          data: {
+            orderId,
+            userId: operatorId,
+            noteType: 'SYSTEM',
+            content: 'J&T Cargo shipping cost recheck requested manually',
+          },
+        });
+      } catch {
+        // Audit is best-effort; the queued recheck remains valid.
+      }
+    }
+    return row;
   }
 
   private costReady(): boolean {
@@ -228,6 +252,10 @@ export class JtCostInputService {
     request: FreezeRequest,
     profile: CostProfile,
   ): Promise<Prisma.ShippingCostEstimateModel | null> {
+    // A DISABLED profile is intentionally off: do not create any task row.
+    // A missing or UNCONFIGURED profile still records an explicit failed state.
+    if (profile?.status === 'DISABLED') return null;
+
     const packages = buildPackageInput(request.lines);
     const paymentMethod = request.order.payments?.[0]?.method ?? null;
     const codCollectible = paymentMethod === 'COD' ? String(request.order.grandTotal) : '0';

@@ -164,8 +164,8 @@ describe('AdminOrdersController permission rules', () => {
       { has: vi.fn(async () => true) } as never,
       cost as never,
     );
-    const recheck = await controller.recheckShippingCost('order-1');
-    expect(cost.recheck).toHaveBeenCalledWith('order-1');
+    const recheck = await controller.recheckShippingCost('order-1', USER);
+    expect(cost.recheck).toHaveBeenCalledWith('order-1', USER.userId);
     // A cooldown hit may return a completed snapshot. ORDER_CONFIRM permits
     // queueing it, not reading its costs or internal request/response evidence.
     const serialized = JSON.stringify(recheck);
@@ -180,7 +180,7 @@ describe('AdminOrdersController permission rules', () => {
     }
   });
 
-  it('returns a null-field receipt when recheck produces no snapshot', async () => {
+  it('returns 503 when the cost switch is off and no recheck row is queued', async () => {
     const controller = new AdminOrdersController(
       {} as never,
       {} as never,
@@ -189,18 +189,15 @@ describe('AdminOrdersController permission rules', () => {
       {} as never,
       { recheck: vi.fn(async () => null) } as never,
     );
-    await expect(controller.recheckShippingCost('order-1')).resolves.toEqual({
-      estimateId: null,
-      phase: null,
-      status: null,
-      queuedAt: null,
-    });
+    await expect(
+      controller.recheckShippingCost('order-1', USER),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it('returns 503 for a shipping-cost recheck when the cost service is absent', async () => {
     const { controller } = harness(() => Promise.resolve(true));
     await expect(
-      controller.recheckShippingCost('order-1'),
+      controller.recheckShippingCost('order-1', USER),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });

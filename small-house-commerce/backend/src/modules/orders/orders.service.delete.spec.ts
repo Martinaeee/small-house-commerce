@@ -34,6 +34,7 @@ function harness(qianyiAction: () => Promise<string> = async () => 'none') {
     // No online payment attempt: the order is deleted as before.
     sunratePaymentAttempt: { findFirst: vi.fn(async () => null) },
     returnAcceptance: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    shippingCostEstimate: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     shipment: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     inventoryReservation: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     orderDeletionLog: { create: vi.fn(async () => ({})) },
@@ -136,5 +137,53 @@ describe('bulk order deletion', () => {
     ]);
     expect(tx.order.delete).toHaveBeenCalledTimes(1);
     expect(tx.order.delete).toHaveBeenCalledWith({ where: { id: ID2 } });
+  });
+
+  it('removes frozen cost estimates before the restrict-linked shipment and order delete', async () => {
+    const { service, tx } = harness();
+    let costRowsDeleted = false;
+    const fkViolation = () => Object.assign(new Error('FK violation'), { code: 'P2003' });
+    // The mocks enforce the real ON DELETE RESTRICT contract: shipment and
+    // order deletion raise P2003 unless the cost rows are gone first.
+    tx.shippingCostEstimate.deleteMany = vi.fn(async () => {
+      costRowsDeleted = true;
+      return { count: 2 };
+    });
+    tx.shipment.deleteMany = vi.fn(async () => {
+      if (!costRowsDeleted) throw fkViolation();
+      return { count: 1 };
+    });
+    tx.order.delete = vi.fn(async () => {
+      if (!costRowsDeleted) throw fkViolation();
+      return {};
+    });
+
+    const result = await service.bulkOrders({ action: 'delete', ids: [ID] }, 'operator');
+
+    expect(result.results).toEqual([{ id: ID, ok: true }]);
+    expect(tx.shippingCostEstimate.deleteMany).toHaveBeenCalledWith({
+      where: { orderId: ID },
+    });
+    expect(tx.shipment.deleteMany).toHaveBeenCalledWith({ where: { orderId: ID } });
+    expect(tx.order.delete).toHaveBeenCalledWith({ where: { id: ID } });
+  });
+
+  it('records removed cost estimate identifiers in the deletion snapshot', async () => {
+    const { service, tx } = harness();
+    const costs = [
+      { id: 'estimate-initial', phase: 'INITIAL', status: 'SUCCESS' },
+      { id: 'estimate-fulfillment', phase: 'FULFILLMENT', status: 'PENDING' },
+    ];
+    // Mirror Prisma: the relation is only returned when the include asks for it.
+    tx.order.findUnique.mockImplementationOnce(async (args: any) => ({
+      ...order(),
+      ...(args.include?.shippingCostEstimates ? { shippingCostEstimates: costs } : {}),
+    }));
+
+    await service.bulkOrders({ action: 'delete', ids: [ID] }, 'operator');
+
+    expect(tx.orderDeletionLog.create.mock.calls[0][0].data.snapshot).toMatchObject({
+      shippingCostEstimates: costs,
+    });
   });
 });

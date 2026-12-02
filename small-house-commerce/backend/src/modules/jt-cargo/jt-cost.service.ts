@@ -177,12 +177,12 @@ export class JtCostService {
    * Re-fences the order's current inputs as a MANUAL_RECHECK snapshot. The
    * row is queued for the normal worker; history is never overwritten.
    */
-  async recheck(orderId: string, now?: Date) {
+  async recheck(orderId: string, operatorId?: string) {
     if (!this.input) {
       throw new Error('J&T cost input service is unavailable');
     }
-    return now
-      ? this.input.enqueueManualRecheck(orderId, now)
+    return operatorId
+      ? this.input.enqueueManualRecheck(orderId, operatorId)
       : this.input.enqueueManualRecheck(orderId);
   }
 

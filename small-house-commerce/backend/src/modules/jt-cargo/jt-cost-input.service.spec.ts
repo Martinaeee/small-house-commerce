@@ -64,6 +64,21 @@ describe('JtCostInputService.enqueueInitial', () => {
     await expect(service.enqueueInitial({} as never, 'order-1')).resolves.toBeNull();
   });
 
+  it('does not queue an initial snapshot for a DISABLED warehouse profile', async () => {
+    const tx = txWith(validOrder, { ...activeProfile, status: 'DISABLED' });
+    const service = new JtCostInputService({} as never, inventory, configService());
+    const row = await service.enqueueInitial(tx as never, 'order-1');
+    expect(row).toBeNull();
+    expect(tx.shippingCostEstimate.upsert).not.toHaveBeenCalled();
+  });
+
+  it('still records PROFILE_UNCONFIGURED for an UNCONFIGURED profile', async () => {
+    const tx = txWith(validOrder, { ...activeProfile, status: 'UNCONFIGURED' });
+    const service = new JtCostInputService({} as never, inventory, configService());
+    const row = await service.enqueueInitial(tx as never, 'order-1');
+    expect(row).toMatchObject({ status: 'PROFILE_UNCONFIGURED', nextAttemptAt: null });
+  });
+
   it('marks an unconfigured warehouse without calling any quote', async () => {
     const tx = txWith(validOrder, null);
     const service = new JtCostInputService({} as never, inventory, configService());
@@ -265,6 +280,14 @@ describe('JtCostInputService.enqueueFulfillment', () => {
   it('does nothing when cost is disabled', async () => {
     const service = new JtCostInputService({} as never, inventory, configService({}));
     await expect(service.enqueueFulfillment({} as never, 'ship-1')).resolves.toBeNull();
+  });
+
+  it('does not queue a fulfillment snapshot for a DISABLED warehouse profile', async () => {
+    const tx = shipmentTx(validShipment, { ...activeProfile, status: 'DISABLED' });
+    const service = new JtCostInputService({} as never, inventory, configService());
+    const row = await service.enqueueFulfillment(tx as never, 'ship-1');
+    expect(row).toBeNull();
+    expect(tx.shippingCostEstimate.upsert).not.toHaveBeenCalled();
   });
 
   it('freezes shipment quantities with the fulfillment phase and shipment key', async () => {

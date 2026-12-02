@@ -222,11 +222,18 @@ export class AdminOrdersController {
    */
   @Post(':id/shipping-cost/recheck')
   @Permissions('ORDER_CONFIRM')
-  async recheckShippingCost(@Param('id') id: string) {
+  async recheckShippingCost(
+    @Param('id') id: string,
+    @CurrentUser() user: { userId: string },
+  ) {
     if (!this.jtCost) {
       throw new ServiceUnavailableException('J&T cost is not configured');
     }
-    const row = await this.jtCost.recheck(id);
+    const row = await this.jtCost.recheck(id, user.userId);
+    // The cost switch is off (or the profile is DISABLED): no row was queued.
+    if (!row) {
+      throw new ServiceUnavailableException('J&T cost is not configured');
+    }
     // ORDER_CONFIRM allows triggering a quote, not reading profit data. A
     // cooldown hit may return a completed row, so always project a receipt.
     return {
