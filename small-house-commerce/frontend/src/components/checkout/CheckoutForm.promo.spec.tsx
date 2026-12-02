@@ -407,8 +407,7 @@ describe("CheckoutForm totals summary", () => {
     ).toHaveTextContent("₱100.00");
   });
 
-  it("shows the configured subscribe offer beneath the promo field", async () => {
-    const user = userEvent.setup();
+  it("puts the subscribe code link beside the promo entry on one row", () => {
     siteSettingsMock.current = {
       messengerUrl: null,
       supportEmail: "help@example.com",
@@ -417,14 +416,20 @@ describe("CheckoutForm totals summary", () => {
       newsletterOfferTitle: "Subscribe and get ₱99 off your first order",
     };
     render(<CheckoutForm itemsParam="item-1" />);
-    await user.click(screen.getByTestId("checkout-summary-toggle"));
 
-    expect(screen.getByTestId("newsletter-offer-prompt")).toHaveTextContent(
+    const promoEntry = screen.getByRole("button", {
+      name: "Have a promo code?",
+    });
+    const offer = screen.getByTestId("newsletter-offer-prompt");
+    expect(offer).toHaveTextContent("Get a promo code");
+    expect(offer).toHaveAttribute(
+      "aria-label",
       "Subscribe and get ₱99 off your first order",
     );
+    expect(offer.parentElement).toBe(promoEntry.parentElement);
   });
 
-  it("keeps the subscribe offer visible while the summary is collapsed", () => {
+  it("keeps both promo entries visible while the summary is collapsed", () => {
     siteSettingsMock.current = {
       messengerUrl: null,
       supportEmail: "help@example.com",
@@ -438,13 +443,15 @@ describe("CheckoutForm totals summary", () => {
       "aria-expanded",
       "false",
     );
+    expect(
+      screen.getByRole("button", { name: "Have a promo code?" }),
+    ).toBeVisible();
     expect(screen.getByTestId("newsletter-offer-prompt")).toHaveTextContent(
-      "Subscribe and get ₱99 off your first order",
+      "Get a promo code",
     );
   });
 
-  it("hides the subscribe offer when the backend has no live promo code", async () => {
-    const user = userEvent.setup();
+  it("hides the subscribe link when the backend has no live promo code", () => {
     siteSettingsMock.current = {
       messengerUrl: null,
       supportEmail: "help@example.com",
@@ -453,7 +460,6 @@ describe("CheckoutForm totals summary", () => {
       newsletterOfferTitle: "Subscribe and get ₱99 off your first order",
     };
     render(<CheckoutForm itemsParam="item-1" />);
-    await user.click(screen.getByTestId("checkout-summary-toggle"));
 
     expect(screen.queryByTestId("newsletter-offer-prompt")).toBeNull();
   });

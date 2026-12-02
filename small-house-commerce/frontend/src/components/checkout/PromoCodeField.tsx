@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { formatPrice } from "@/components/ui/PriceBox";
 import {
@@ -32,6 +32,8 @@ export interface PromoCodeFieldProps {
   onCheckingChange?: (checking: boolean) => void;
   /** Raw text in the code box, before it is validated. Autosave only. */
   onInputChange?: (value: string, edited?: boolean) => void;
+  /** Secondary entry (the subscriber code link) rendered on the toggle row. */
+  trailing?: ReactNode;
 }
 
 /**
@@ -51,6 +53,7 @@ export function PromoCodeField({
   onApplied,
   onCheckingChange,
   onInputChange,
+  trailing,
 }: PromoCodeFieldProps) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState(initialCode);
@@ -243,17 +246,20 @@ export function PromoCodeField({
 
   return (
     <div className="mt-3 border-t border-border pt-3">
-      <button
-        type="button"
-        onClick={() => {
-          setOpen((value) => !value);
-          setMessage(null);
-        }}
-        className="text-sm text-cta hover:underline"
-        aria-expanded={open}
-      >
-        {open ? "Hide promo code" : "Have a promo code?"}
-      </button>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <button
+          type="button"
+          onClick={() => {
+            setOpen((value) => !value);
+            setMessage(null);
+          }}
+          className="text-sm text-cta hover:underline"
+          aria-expanded={open}
+        >
+          {open ? "Hide promo code" : "Have a promo code?"}
+        </button>
+        {trailing}
+      </div>
       {open && (
         <div className="mt-2 flex gap-2">
           <input

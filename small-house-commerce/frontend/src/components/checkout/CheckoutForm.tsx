@@ -869,10 +869,13 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
                 if (edited) markDraftTouched();
                 setPromoInput(value);
               }}
+              trailing={
+                <NewsletterOfferPrompt
+                  inline
+                  appliedCode={appliedPromo?.code ?? null}
+                />
+              }
             />
-            {/* The subscriber offer is a way to GET a code, so it stays next
-                to the promo entry even while the receipt is folded. */}
-            <NewsletterOfferPrompt appliedCode={appliedPromo?.code ?? null} />
           </div>
 
           {/* The note stays behind one line until the shopper taps it. */}

@@ -11,10 +11,11 @@ import {
 function renderPrompt(
   patch: Partial<SiteSettings> = {},
   appliedCode: string | null = null,
+  inline = false,
 ) {
   return render(
     <SiteSettingsProvider settings={{ ...DEFAULT_SITE_SETTINGS, ...patch }}>
-      <NewsletterOfferPrompt appliedCode={appliedCode} />
+      <NewsletterOfferPrompt appliedCode={appliedCode} inline={inline} />
     </SiteSettingsProvider>,
   );
 }
@@ -49,6 +50,42 @@ describe("NewsletterOfferPrompt", () => {
 
     expect(listener).toHaveBeenCalledTimes(1);
     stop();
+  });
+
+  it("renders a one-line Get a promo code link when inline", () => {
+    renderPrompt(
+      {
+        newsletterOfferAvailable: true,
+        newsletterOfferTitle: "Subscribe and get ₱99 off your first order",
+      },
+      null,
+      true,
+    );
+
+    const prompt = screen.getByTestId("newsletter-offer-prompt");
+    expect(prompt.tagName).toBe("BUTTON");
+    expect(prompt).toHaveTextContent("Get a promo code");
+    expect(prompt).toHaveAttribute(
+      "aria-label",
+      "Subscribe and get ₱99 off your first order",
+    );
+  });
+
+  it("keeps the inline entry visible as applied once the subscriber code is on the order", async () => {
+    grantNewsletterCode("WELCOME99");
+    renderPrompt(
+      {
+        newsletterOfferAvailable: true,
+        newsletterOfferTitle: "Subscribe and get ₱99 off your first order",
+      },
+      "welcome99",
+      true,
+    );
+
+    expect(
+      await screen.findByTestId("newsletter-offer-applied"),
+    ).toHaveTextContent("Code applied");
+    expect(screen.queryByText("Get a promo code")).toBeNull();
   });
 
   it("stays hidden when the backend has no live promo code", () => {

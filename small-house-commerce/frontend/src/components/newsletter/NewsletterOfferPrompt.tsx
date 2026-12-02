@@ -23,8 +23,11 @@ function sameCode(a: string | null, b: string | null): boolean {
  */
 export function NewsletterOfferPrompt({
   appliedCode = null,
+  inline = false,
 }: {
   appliedCode?: string | null;
+  /** One-line text link for tight rows (checkout promo line). */
+  inline?: boolean;
 }) {
   const settings = useSiteSettings();
   const [grantedCode, setGrantedCode] = useState<string | null>(null);
@@ -49,6 +52,43 @@ export function NewsletterOfferPrompt({
       ? settings.newsletterOfferTitle.trim()
       : "";
   if (!settings.newsletterOfferAvailable || title === "") return null;
+
+  if (inline) {
+    if (sameCode(appliedCode, grantedCode)) {
+      return (
+        <span
+          data-testid="newsletter-offer-prompt"
+          className="inline-flex items-center gap-1 text-sm text-ink-secondary"
+        >
+          <svg
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+            className="h-3.5 w-3.5 text-cta"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m3.5 8.5 3 3 6-6" />
+          </svg>
+          <span data-testid="newsletter-offer-applied">Code applied</span>
+        </span>
+      );
+    }
+    return (
+      <button
+        type="button"
+        data-testid="newsletter-offer-prompt"
+        onClick={() => requestNewsletterOffer()}
+        aria-label={title}
+        title={title}
+        className="text-sm text-cta hover:underline"
+      >
+        Get a promo code
+      </button>
+    );
+  }
 
   if (sameCode(appliedCode, grantedCode)) {
     return (
