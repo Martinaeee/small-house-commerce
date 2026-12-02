@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readAutosave, resolveCheckoutAttempt, writeAutosave, type CheckoutAutosaveSnapshot } from "@/lib/checkoutAutosave";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CheckoutForm } from "./CheckoutForm";
 
@@ -131,6 +131,44 @@ const SAVED: CheckoutAutosaveSnapshot = {
   customerNote: "saved note",
 };
 
+const SUMMARY_LINE = {
+  key: "line-1",
+  slug: "flip-top-sofa-bed-table",
+  name: "Height-Adjustable Flip-Top Sofa & Bed Table",
+  variant: "",
+  options: [{ label: "Color", value: "Walnut" }],
+  thumbnail: {
+    url: "/uploads/demo-thumb.png",
+    type: "IMAGE" as const,
+    altText: "Walnut table",
+  },
+  quantity: 1,
+  unitPrice: 3699,
+  compareAtPrice: 4599,
+};
+
+function mockSummaryLines() {
+  checkoutLinesMock.mockReturnValue({
+    isBuyNow: false,
+    cartLoading: false,
+    product: null,
+    productError: null,
+    cartBlocked: false,
+    buyNowMatchedSku: true,
+    ready: true,
+    lines: [SUMMARY_LINE],
+    orderItems: [{ skuId: "sku-1", quantity: 1 }],
+    totals: {
+      compareAtTotal: 4599,
+      subtotal: 3699,
+      savings: 900,
+      discount: 0,
+      total: 3699,
+    },
+    total: 3699,
+  });
+}
+
 describe("CheckoutForm autosave restore races", () => {
   it("does not replace a saved draft with the initial blank form while restore is pending", async () => {
     const attempt = resolveCheckoutAttempt("cart:item-1");
@@ -234,6 +272,7 @@ describe("CheckoutForm order notes", () => {
     const user = userEvent.setup();
     render(<CheckoutForm itemsParam="item-1" />);
 
+    await user.click(screen.getByTestId("checkout-notes-toggle"));
     await user.type(
       screen.getByTestId("checkout-notes"),
       "  Please call before delivery  ",
@@ -266,8 +305,10 @@ describe("CheckoutForm order notes", () => {
     );
   });
 
-  it("limits the note to the 200 characters the order API accepts", () => {
+  it("limits the note to the 200 characters the order API accepts", async () => {
+    const user = userEvent.setup();
     render(<CheckoutForm itemsParam="item-1" />);
+    await user.click(screen.getByTestId("checkout-notes-toggle"));
     expect(screen.getByTestId("checkout-notes")).toHaveAttribute(
       "maxlength",
       "200",
@@ -276,15 +317,18 @@ describe("CheckoutForm order notes", () => {
 });
 
 describe("CheckoutForm totals summary", () => {
-  it("prices shipping as free", () => {
+  it("prices shipping as free", async () => {
+    const user = userEvent.setup();
     render(<CheckoutForm itemsParam="item-1" />);
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
 
     expect(screen.getByText("Shipping").nextElementSibling).toHaveTextContent(
       "Free",
     );
   });
 
-  it("shows the pre-discount total as the subtotal and the saving below it", () => {
+  it("shows the pre-discount total as the subtotal and the saving below it", async () => {
+    const user = userEvent.setup();
     checkoutLinesMock.mockReturnValue({
       isBuyNow: false,
       cartLoading: false,
@@ -310,6 +354,7 @@ describe("CheckoutForm totals summary", () => {
     const subtotal = screen.getByTestId("checkout-subtotal-compare");
     expect(subtotal).toHaveTextContent("₱130.00");
     expect(subtotal).not.toHaveClass("line-through");
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
     expect(screen.getByText("You save").nextElementSibling).toHaveTextContent(
       "−₱30.00",
     );
@@ -329,6 +374,7 @@ describe("CheckoutForm totals summary", () => {
     await user.type(screen.getByLabelText("Promo code"), "save10");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
     expect(await screen.findByTestId("checkout-promo-discount")).toHaveTextContent(
       "−₱10.00",
     );
@@ -349,6 +395,7 @@ describe("CheckoutForm totals summary", () => {
     await user.click(screen.getByRole("button", { name: "Have a promo code?" }));
     await user.type(screen.getByLabelText("Promo code"), "save10");
     await user.click(screen.getByRole("button", { name: "Apply" }));
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
     expect(await screen.findByTestId("checkout-promo-discount")).toBeTruthy();
 
     await user.clear(screen.getByLabelText("Promo code"));
@@ -360,7 +407,8 @@ describe("CheckoutForm totals summary", () => {
     ).toHaveTextContent("₱100.00");
   });
 
-  it("shows the configured subscribe offer beneath the promo field", () => {
+  it("shows the configured subscribe offer beneath the promo field", async () => {
+    const user = userEvent.setup();
     siteSettingsMock.current = {
       messengerUrl: null,
       supportEmail: "help@example.com",
@@ -369,13 +417,15 @@ describe("CheckoutForm totals summary", () => {
       newsletterOfferTitle: "Subscribe and get ₱99 off your first order",
     };
     render(<CheckoutForm itemsParam="item-1" />);
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
 
     expect(screen.getByTestId("newsletter-offer-prompt")).toHaveTextContent(
       "Subscribe and get ₱99 off your first order",
     );
   });
 
-  it("hides the subscribe offer when the backend has no live promo code", () => {
+  it("hides the subscribe offer when the backend has no live promo code", async () => {
+    const user = userEvent.setup();
     siteSettingsMock.current = {
       messengerUrl: null,
       supportEmail: "help@example.com",
@@ -384,6 +434,7 @@ describe("CheckoutForm totals summary", () => {
       newsletterOfferTitle: "Subscribe and get ₱99 off your first order",
     };
     render(<CheckoutForm itemsParam="item-1" />);
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
 
     expect(screen.queryByTestId("newsletter-offer-prompt")).toBeNull();
   });
@@ -400,26 +451,32 @@ describe("CheckoutForm mobile summary order", () => {
     }));
     expect(routerMock.push).not.toHaveBeenCalled();
   });
-  it("lays the page out address → summary (with notes) → submit", () => {
+  it("lays the page out address → summary (with notes) → payment → submit", async () => {
+    const user = userEvent.setup();
     render(<CheckoutForm itemsParam="item-1" />);
 
     const totals = screen.getByTestId("checkout-totals");
     const summarySection = totals.closest("section")!;
     const address = screen.getByLabelText("Delivery address");
-    const notes = screen.getByTestId("checkout-notes");
+    const payment = screen.getByTestId("checkout-payment-section");
     const submit = screen.getByTestId("review-order");
 
     // One card carries the items, the totals and the order note together.
     expect(summarySection).toHaveAttribute("aria-label", "Order summary");
     expect(summarySection.contains(totals)).toBe(true);
-    expect(summarySection.contains(notes)).toBe(true);
-    // Shopee/JD checkout order: title, address, items, (hidden date), submit.
+    await user.click(screen.getByTestId("checkout-notes-toggle"));
+    expect(summarySection.contains(screen.getByTestId("checkout-notes"))).toBe(true);
+    // Shopee/JD checkout order: title, address, items, then payment, submit.
     expect(
       address.compareDocumentPosition(summarySection) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      summarySection.compareDocumentPosition(submit) &
+      summarySection.compareDocumentPosition(payment) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      payment.compareDocumentPosition(submit) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     // The preferred-date picker and the small print are hidden for now.
@@ -428,6 +485,62 @@ describe("CheckoutForm mobile summary order", () => {
     expect(screen.queryByTestId("checkout-privacy-note")).toBeNull();
     // With no saved address the card invites adding one instead of shouting.
     expect(address).toHaveTextContent(/No delivery address yet/);
+  });
+
+  it("keeps the collapsed summary scannable: item, prices, promo and note lines", () => {
+    mockSummaryLines();
+    render(<CheckoutForm itemsParam="item-1" />);
+
+    const toggle = screen.getByTestId("checkout-summary-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveTextContent("Show");
+
+    const compact = screen.getByTestId("order-preview-compact");
+    expect(within(compact).getByAltText("Walnut table")).toBeInTheDocument();
+    expect(
+      within(compact).getByText("Height-Adjustable Flip-Top Sofa & Bed Table"),
+    ).toBeInTheDocument();
+    expect(within(compact).getByText("₱4,599.00")).toHaveClass("line-through");
+    expect(within(compact).getByText("₱3,699.00")).toBeInTheDocument();
+
+    expect(screen.getByText("Item Subtotal")).toBeInTheDocument();
+    expect(screen.getByText("Total (COD)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Have a promo code?" })).toBeInTheDocument();
+    expect(screen.getByTestId("checkout-notes-toggle")).toBeInTheDocument();
+    expect(screen.queryByTestId("checkout-notes")).toBeNull();
+  });
+
+  it("reveals the detailed money rows only when the summary is expanded", async () => {
+    const user = userEvent.setup();
+    mockSummaryLines();
+    render(<CheckoutForm itemsParam="item-1" />);
+
+    expect(screen.queryByText("Shipping")).toBeNull();
+    expect(screen.queryByText("You save")).toBeNull();
+
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
+    expect(screen.getByTestId("checkout-summary-toggle")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Shipping").nextElementSibling).toHaveTextContent("Free");
+    expect(screen.getByText("You save").nextElementSibling).toHaveTextContent("−₱900.00");
+
+    await user.click(screen.getByTestId("checkout-summary-toggle"));
+    expect(screen.queryByText("Shipping")).toBeNull();
+  });
+
+  it("renders the payment method below the summary without a framing card", async () => {
+    render(<CheckoutForm itemsParam="item-1" />);
+
+    const payment = screen.getByTestId("checkout-payment-section");
+    const selector = within(payment).getByTestId("payment-method-selector");
+    expect(selector).toBeInTheDocument();
+    expect(selector.className).not.toMatch(/rounded-lg|bg-card|p-5/);
+    expect(
+      await within(payment).findByText("Cash on Delivery"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Order summary").compareDocumentPosition(payment) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("orders street → postal code → landmark and keeps street copy compact", async () => {

@@ -161,8 +161,11 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
     paymentMethods.methods,
     paymentMethod,
   ]);
-  // The summary block can be collapsed so the shopper reaches the form first.
-  const [summaryOpen, setSummaryOpen] = useState(true);
+  // The summary starts folded: the collapsed card still shows the item, its
+  // prices, the promo line and the note line, so the page opens scannable.
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  // The order note is its own line; the editor only mounts after a tap.
+  const [notesOpen, setNotesOpen] = useState(false);
   // Address-first checkout: the address is collected in a modal (Shopee-style)
   // and the page keeps a compact card once it is saved.
   const [addressOpen, setAddressOpen] = useState(false);
@@ -729,8 +732,8 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
           </div>
         </section>
 
-        {/* 2. Order summary — items, the money rows and the promo field in one
-            collapsible receipt block. */}
+        {/* 2. Order summary — a compact receipt by default; expanding reveals
+            the full line detail, the remaining money rows and the offer. */}
         <section className="overflow-hidden rounded-lg border border-border bg-card" aria-label="Order summary">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
             <h2 className="text-lg font-semibold text-ink">
@@ -760,136 +763,166 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
             </button>
           </div>
 
-          {summaryOpen ? (
-            <>
-              <div className="px-4 py-1 sm:px-5">
-                {isBuyNow && product === null && !productError ? (
-                  <p className="py-2 text-sm text-ink-muted">Loading item…</p>
-                ) : lines.length === 0 ? (
-                  <p className="py-2 text-sm text-ink-muted">Item details unavailable.</p>
-                ) : (
-                  <OrderPreview lines={lines} />
-                )}
-              </div>
-
-              <div
-                data-testid="checkout-totals"
-                className="border-t border-border px-4 py-4 sm:px-5"
-              >
-                {/* The payment choice sits above the totals: what the shopper
-                    pays by is part of what they are buying. When the buy
-                    sheet already chose it, the page only confirms it. */}
-                <div className="mb-4">
-                  {preselectedPayment ? (
-                    <p data-testid="payment-preselected" className="text-sm text-ink-secondary">
-                      Payment:{" "}
-                      <span className="font-medium text-ink">
-                        {PAYMENT_METHOD_LABELS[paymentMethod]}
-                      </span>
-                    </p>
-                  ) : (
-                  <>
-                  <PaymentMethodSelector
-                    methods={paymentMethods.methods}
-                    value={paymentMethod}
-                    onChange={setPaymentMethod}
-                    disabled={paymentMethods.loading || paymentMethods.error !== null}
-                  />
-                  {!preselectedPayment && paymentMethods.error !== null && (
-                    <div
-                      data-testid="payment-methods-error"
-                      className="mt-2 flex items-center justify-between gap-3 text-xs text-sale"
-                    >
-                      <span>{paymentMethods.error}</span>
-                      <button
-                        type="button"
-                        onClick={paymentMethods.reload}
-                        className="font-medium underline"
-                      >
-                        Try again
-                      </button>
-                    </div>
-                  )}
-                  </>
-                  )}
-                </div>
-                <dl className="flex flex-col gap-2.5 text-sm">
-                  <div className="flex justify-between">
-                    <dt className="text-ink-secondary">Item Subtotal</dt>
-                    <dd data-testid="checkout-subtotal-compare" className="font-medium text-ink">
-                      {isBuyNow && total === null
-                        ? "Calculated at checkout"
-                        : totals.savings > 0
-                          ? formatPrice(totals.compareAtTotal)
-                          : formatPrice(totals.subtotal)}
-                    </dd>
-                  </div>
-                  {totals.savings > 0 && !(isBuyNow && total === null) && (
-                    <div className="flex justify-between">
-                      <dt className="text-ink-secondary">You save</dt>
-                      <dd className="font-medium text-sale">−{formatPrice(totals.savings)}</dd>
-                    </div>
-                  )}
-                  {totals.discount > 0 && (
-                    <div className="flex justify-between">
-                      <dt className="text-ink-secondary">Discount</dt>
-                      <dd className="font-medium text-sale">−{formatPrice(totals.discount)}</dd>
-                    </div>
-                  )}
-                  {appliedPromo && appliedPromo.discountAmount > 0 && (
-                    <div className="flex justify-between" data-testid="checkout-promo-discount">
-                      <dt className="text-ink-secondary">Promo discount</dt>
-                      <dd className="font-medium text-sale">−{formatPrice(appliedPromo.discountAmount)}</dd>
-                    </div>
-                  )}
-                  <div className="flex justify-between">
-                    <dt className="text-ink-secondary">Shipping</dt>
-                    <dd className="font-semibold text-ink">Free</dd>
-                  </div>
-                  <div className="flex justify-between border-t border-border pt-3 text-base">
-                    <dt className="font-semibold text-ink">
-                      {paymentMethod === "COD" ? "Total (COD)" : "Total"}
-                    </dt>
-                    <dd className="font-bold text-ink">
-                      {discountedTotal !== null ? formatPrice(discountedTotal) : "Calculated at checkout"}
-                    </dd>
-                  </div>
-                </dl>
-
-                <PromoCodeField
-                  subtotal={totals.subtotal}
-                  initialCode={initialPromoCode}
-                  onApplied={setAppliedPromo}
-                  onCheckingChange={setPromoChecking}
-                  onInputChange={(value, edited) => {
-                    if (edited) markDraftTouched();
-                    setPromoInput(value);
-                  }}
-                />
-                <NewsletterOfferPrompt appliedCode={appliedPromo?.code ?? null} />
-              </div>
-            </>
-          ) : null}
-
-          {/* The note stays visible even when the items/totals block is collapsed. */}
-          <div className="border-t border-border px-4 py-3 sm:px-5">
-            <label className="flex flex-col gap-1 text-[13px] font-medium text-ink">
-              Order Notes (Optional)
-              <textarea
-                id="checkout-notes"
-                data-testid="checkout-notes"
-                className="h-10 w-full resize-none rounded-lg border border-border bg-card px-3 py-1 text-sm text-ink placeholder:text-ink-muted focus:border-cta focus:outline-none"
-                rows={2}
-                maxLength={200}
-                value={form.notes}
-                onChange={(e) => {
-                  markDraftTouched();
-                  setForm((f) => ({ ...f, notes: e.target.value }));
-                }}
-                placeholder="Any special delivery instructions?"
-              />
-            </label>
+          <div className="px-4 py-1 sm:px-5">
+            {isBuyNow && product === null && !productError ? (
+              <p className="py-2 text-sm text-ink-muted">Loading item…</p>
+            ) : lines.length === 0 ? (
+              <p className="py-2 text-sm text-ink-muted">Item details unavailable.</p>
+            ) : (
+              <OrderPreview lines={lines} compact={!summaryOpen} />
+            )}
           </div>
+
+          <div
+            data-testid="checkout-totals"
+            className="border-t border-border px-4 py-4 sm:px-5"
+          >
+            <dl className="flex flex-col gap-2.5 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-ink-secondary">Item Subtotal</dt>
+                <dd data-testid="checkout-subtotal-compare" className="font-medium text-ink">
+                  {isBuyNow && total === null
+                    ? "Calculated at checkout"
+                    : totals.savings > 0
+                      ? formatPrice(totals.compareAtTotal)
+                      : formatPrice(totals.subtotal)}
+                </dd>
+              </div>
+              {summaryOpen && totals.savings > 0 && !(isBuyNow && total === null) && (
+                <div className="flex justify-between">
+                  <dt className="text-ink-secondary">You save</dt>
+                  <dd className="font-medium text-sale">−{formatPrice(totals.savings)}</dd>
+                </div>
+              )}
+              {summaryOpen && totals.discount > 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-ink-secondary">Discount</dt>
+                  <dd className="font-medium text-sale">−{formatPrice(totals.discount)}</dd>
+                </div>
+              )}
+              {summaryOpen && appliedPromo && appliedPromo.discountAmount > 0 && (
+                <div className="flex justify-between" data-testid="checkout-promo-discount">
+                  <dt className="text-ink-secondary">Promo discount</dt>
+                  <dd className="font-medium text-sale">−{formatPrice(appliedPromo.discountAmount)}</dd>
+                </div>
+              )}
+              {summaryOpen && (
+                <div className="flex justify-between">
+                  <dt className="text-ink-secondary">Shipping</dt>
+                  <dd className="font-semibold text-ink">Free</dd>
+                </div>
+              )}
+              <div className="flex justify-between border-t border-border pt-3 text-base">
+                <dt className="font-semibold text-ink">
+                  {paymentMethod === "COD" ? "Total (COD)" : "Total"}
+                </dt>
+                <dd className="font-bold text-ink">
+                  {discountedTotal !== null ? formatPrice(discountedTotal) : "Calculated at checkout"}
+                </dd>
+              </div>
+            </dl>
+
+            <PromoCodeField
+              subtotal={totals.subtotal}
+              initialCode={initialPromoCode}
+              onApplied={setAppliedPromo}
+              onCheckingChange={setPromoChecking}
+              onInputChange={(value, edited) => {
+                if (edited) markDraftTouched();
+                setPromoInput(value);
+              }}
+            />
+            {summaryOpen ? (
+              <NewsletterOfferPrompt appliedCode={appliedPromo?.code ?? null} />
+            ) : null}
+          </div>
+
+          {/* The note stays behind one line until the shopper taps it. */}
+          <div className="border-t border-border px-4 py-3 sm:px-5">
+            <button
+              type="button"
+              data-testid="checkout-notes-toggle"
+              aria-expanded={notesOpen}
+              onClick={() => setNotesOpen((open) => !open)}
+              className="flex w-full items-center justify-between gap-3 text-[13px] font-medium text-ink"
+            >
+              <span className="shrink-0">Order Notes (Optional)</span>
+              <span className="flex min-w-0 items-center gap-2 text-ink-muted">
+                {!notesOpen && form.notes.trim() ? (
+                  <span className="truncate">{form.notes.trim()}</span>
+                ) : !notesOpen ? (
+                  <span className="text-xs font-normal">Add a note</span>
+                ) : null}
+                <svg
+                  viewBox="0 0 24 24"
+                  className={`h-4 w-4 shrink-0 transition-transform ${notesOpen ? "rotate-180" : ""}`}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </span>
+            </button>
+            {notesOpen ? (
+              <label className="mt-2 flex flex-col gap-1 text-[13px] font-medium text-ink">
+                <span className="sr-only">Order Notes (Optional)</span>
+                <textarea
+                  id="checkout-notes"
+                  data-testid="checkout-notes"
+                  className="h-10 w-full resize-none rounded-lg border border-border bg-card px-3 py-1 text-sm text-ink placeholder:text-ink-muted focus:border-cta focus:outline-none"
+                  rows={2}
+                  maxLength={200}
+                  autoFocus
+                  value={form.notes}
+                  onChange={(e) => {
+                    markDraftTouched();
+                    setForm((f) => ({ ...f, notes: e.target.value }));
+                  }}
+                  placeholder="Any special delivery instructions?"
+                />
+              </label>
+            ) : null}
+          </div>
+        </section>
+
+        {/* 3. Payment method — plain rows below the order summary; no card
+            frame around the choice. */}
+        <section data-testid="checkout-payment-section" aria-label="Payment method">
+          {preselectedPayment ? (
+            <p data-testid="payment-preselected" className="text-sm text-ink-secondary">
+              Payment:{" "}
+              <span className="font-medium text-ink">
+                {PAYMENT_METHOD_LABELS[paymentMethod]}
+              </span>
+            </p>
+          ) : (
+            <>
+              <PaymentMethodSelector
+                methods={paymentMethods.methods}
+                value={paymentMethod}
+                onChange={setPaymentMethod}
+                disabled={paymentMethods.loading || paymentMethods.error !== null}
+                plain
+              />
+              {paymentMethods.error !== null && (
+                <div
+                  data-testid="payment-methods-error"
+                  className="mt-2 flex items-center justify-between gap-3 text-xs text-sale"
+                >
+                  <span>{paymentMethods.error}</span>
+                  <button
+                    type="button"
+                    onClick={paymentMethods.reload}
+                    className="font-medium underline"
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </section>
 
         <CheckoutTrustStrip

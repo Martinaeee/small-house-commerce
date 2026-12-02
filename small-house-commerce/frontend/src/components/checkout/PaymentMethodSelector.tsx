@@ -15,6 +15,13 @@ export interface PaymentMethodSelectorProps {
    * card with the hints.
    */
   compact?: boolean;
+  /**
+   * Frameless rows for the checkout page: the method list reads as part of the
+   * page rather than as a bordered card.
+   */
+  plain?: boolean;
+  /** Radio group name; override only when two selectors share one page. */
+  name?: string;
 }
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethodId, string> = {
@@ -41,42 +48,49 @@ export function PaymentMethodSelector({
   onChange,
   disabled = false,
   compact = false,
+  plain = false,
+  name = "payment-method",
 }: PaymentMethodSelectorProps) {
   const offered = methods.filter((method) => method.enabled);
+  const dense = compact || plain;
   return (
     <fieldset
       data-testid="payment-method-selector"
       disabled={disabled}
       className={
-        compact
-          ? "rounded-lg border border-border bg-card px-3 py-1.5"
-          : "rounded-lg border border-border bg-card p-5"
+        plain
+          ? "m-0 flex flex-col border-0 p-0"
+          : compact
+            ? "rounded-lg border border-border bg-card px-3 py-1.5"
+            : "rounded-lg border border-border bg-card p-5"
       }
     >
       <legend
         className={
-          compact
-            ? "px-1 text-xs font-medium text-ink-secondary"
-            : "text-sm font-medium text-ink"
+          plain
+            ? "px-0 text-sm font-medium text-ink"
+            : compact
+              ? "px-1 text-xs font-medium text-ink-secondary"
+              : "text-sm font-medium text-ink"
         }
       >
         Payment method
       </legend>
-      <div className={compact ? "flex flex-col" : "mt-3 flex flex-col gap-3"}>
+      <div className={dense ? "flex flex-col" : "mt-3 flex flex-col gap-3"}>
         {offered.map((method) => (
           <label
             key={method.id}
             className={
-              compact
+              dense
                 ? "flex cursor-pointer items-center gap-2.5 py-1.5 text-sm text-ink"
                 : "flex cursor-pointer items-start gap-3 text-sm text-ink"
             }
           >
             <input
               type="radio"
-              name="payment-method"
+              name={name}
               className={
-                compact
+                dense
                   ? "h-4 w-4 accent-[var(--color-cta)]"
                   : "mt-0.5 h-4 w-4 accent-[var(--color-cta)]"
               }
@@ -85,7 +99,7 @@ export function PaymentMethodSelector({
               checked={value === method.id}
               onChange={() => onChange(method.id)}
             />
-            {compact ? (
+            {dense ? (
               <span className="font-medium">{PAYMENT_METHOD_LABELS[method.id]}</span>
             ) : (
               <span className="flex flex-col gap-0.5">

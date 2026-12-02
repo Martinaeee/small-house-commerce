@@ -7,14 +7,18 @@ import type { CheckoutLine } from "./checkoutItems";
 import { optimizedUploadImage } from "@/lib/image-url";
 import { videoPlaybackUrl } from "@/lib/video-url";
 
-function PreviewRow({ line }: { line: CheckoutLine }) {
+function PreviewRow({ line, compact = false }: { line: CheckoutLine; compact?: boolean }) {
   // Structured option pairs are authoritative on the checkout line; the
   // legacy variant text is the fallback (legacy cart rows, optionless SKUs).
   const optionsText =
     line.options.length > 0 ? formatOrderOptionsText(line.options) : line.variant;
   return (
-    <li className="flex gap-3 py-2">
-      <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-border">
+    <li className={`flex gap-3 py-2 ${compact ? "items-center" : ""}`}>
+      <div
+        className={`${
+          compact ? "h-12 w-12 rounded-md" : "h-14 w-14 rounded-lg"
+        } shrink-0 overflow-hidden border border-border`}
+      >
         {line.thumbnail ? (
           line.thumbnail.type === "VIDEO" ? (
             <video
@@ -40,12 +44,16 @@ function PreviewRow({ line }: { line: CheckoutLine }) {
       <div className="min-w-0 flex-1">
         <Link
           href={`/products/${line.slug}`}
-          className="line-clamp-2 text-sm font-medium text-ink hover:text-cta"
+          className={`${
+            compact ? "line-clamp-1" : "line-clamp-2"
+          } text-sm font-medium text-ink hover:text-cta`}
         >
           {line.name}
         </Link>
         <p className="mt-0.5 text-xs text-ink-muted">
-          {optionsText ? `${optionsText} · ` : ""}Qty {line.quantity}
+          {compact
+            ? `Qty ${line.quantity}`
+            : `${optionsText ? `${optionsText} · ` : ""}Qty ${line.quantity}`}
         </p>
       </div>
       <div className="shrink-0 text-right">
@@ -71,11 +79,20 @@ function PreviewRow({ line }: { line: CheckoutLine }) {
   );
 }
 
-export function OrderPreview({ lines }: { lines: CheckoutLine[] }) {
+export function OrderPreview({
+  lines,
+  compact = false,
+}: {
+  lines: CheckoutLine[];
+  compact?: boolean;
+}) {
   return (
-    <ul className="divide-y divide-border">
+    <ul
+      data-testid={compact ? "order-preview-compact" : undefined}
+      className="divide-y divide-border"
+    >
       {lines.map((line) => (
-        <PreviewRow key={line.key} line={line} />
+        <PreviewRow key={line.key} line={line} compact={compact} />
       ))}
     </ul>
   );

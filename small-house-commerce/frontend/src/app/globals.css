@@ -317,6 +317,12 @@
   --color-primary: #1f2a24;
   --color-background: #f2ede4;
 }
+/* The uploaded logo is a dark asset, so the variable swap above (which only
+   feeds the generated fallback) leaves it invisible on the same dark bar.
+   Paint the uploaded image light, still inside the checkout header only. */
+[data-checkout-header] .header-wordmark img {
+  filter: brightness(0) invert(1);
+}
 [data-checkout-header] a:hover,
 [data-checkout-header] button:hover {
   color: #bcd6c4;
