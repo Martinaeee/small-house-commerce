@@ -176,6 +176,81 @@ describe("AdminProductsPage localization", () => {
     expect(await screen.findByText("SH-1 · SH-2 +1")).toBeInTheDocument();
   });
 
+  it("uses the default variant's cover when the product has no shared image", async () => {
+    const variant = ROW.variants[0]!;
+    listProducts.mockResolvedValueOnce({
+      items: [
+        {
+          ...ROW,
+          defaultDisplayVariantId: "v1",
+          images: [],
+          variants: [
+            {
+              ...variant,
+              id: "v1",
+              cardMedia: {
+                cover: {
+                  type: "IMAGE",
+                  url: "/uploads/default-cover.webp",
+                  altText: null,
+                },
+                hover: null,
+              },
+            },
+          ],
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    } as never);
+    renderListPage();
+
+    await screen.findByText(/SH-1/);
+    expect(
+      document.querySelector('img[src="/uploads/default-cover.webp"]'),
+    ).not.toBeNull();
+  });
+
+  it("falls back to the first variant cover when no default variant is chosen", async () => {
+    const variant = ROW.variants[0]!;
+    const sku = variant.sku!;
+    listProducts.mockResolvedValueOnce({
+      items: [
+        {
+          ...ROW,
+          defaultDisplayVariantId: null,
+          images: [],
+          variants: [
+            { ...variant, id: "v1", sku: { ...sku, id: "s1", skuCode: "SH-1" }, cardMedia: null },
+            {
+              ...variant,
+              id: "v2",
+              sku: { ...sku, id: "s2", skuCode: "SH-2" },
+              cardMedia: {
+                cover: {
+                  type: "IMAGE",
+                  url: "/uploads/fallback-cover.webp",
+                  altText: null,
+                },
+                hover: null,
+              },
+            },
+          ],
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    } as never);
+    renderListPage();
+
+    await screen.findByText(/SH-1/);
+    expect(
+      document.querySelector('img[src="/uploads/fallback-cover.webp"]'),
+    ).not.toBeNull();
+  });
+
   it("renders translated status badges and filter options while the values stay wire enums", async () => {
     renderListPage();
 

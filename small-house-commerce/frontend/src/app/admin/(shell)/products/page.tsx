@@ -84,6 +84,25 @@ function activePrices(row: AdminProduct): number[] {
   return [...prices].sort((left, right) => left - right);
 }
 
+/**
+ * The row thumbnail follows the storefront card: the default variant's cover,
+ * then the first variant that has one, then the shared gallery. Products whose
+ * media lives only on variants would otherwise show a placeholder.
+ */
+function rowThumbnail(
+  row: AdminProduct,
+): { url: string; altText: string | null } | null {
+  const preferred =
+    row.variants.find((variant) => variant.id === row.defaultDisplayVariantId) ??
+    row.variants[0];
+  const cover =
+    preferred?.cardMedia?.cover ??
+    row.variants.find((variant) => variant.cardMedia?.cover)?.cardMedia?.cover;
+  if (cover) return { url: cover.url, altText: cover.altText };
+  const shared = row.images.find((image) => image.type === "IMAGE");
+  return shared ? { url: shared.url, altText: shared.altText } : null;
+}
+
 /** Removable tag for one active list filter. */
 function FilterTag({
   label,
@@ -1136,6 +1155,7 @@ function ProductsPageContent() {
                 {data?.items.map((row) => {
                   const rowBusy =
                     deletePending && deleteTarget?.id === row.id;
+                  const thumbnail = rowThumbnail(row);
                   return (
                     <tr
                       key={row.id}
@@ -1160,11 +1180,11 @@ function ProductsPageContent() {
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-3">
-                          {row.images[0] ? (
-                            // eslint-disable-next-line @next/next/no-img-element -- admin-only thumbnail of an already-uploaded shared asset.
+                          {thumbnail ? (
+                            // eslint-disable-next-line @next/next/no-img-element -- admin-only thumbnail of an already-uploaded asset.
                             <img
-                              src={row.images[0].url}
-                              alt=""
+                              src={thumbnail.url}
+                              alt={thumbnail.altText ?? ""}
                               className="h-14 w-14 shrink-0 rounded-lg border border-border object-cover"
                               referrerPolicy="no-referrer"
                             />
