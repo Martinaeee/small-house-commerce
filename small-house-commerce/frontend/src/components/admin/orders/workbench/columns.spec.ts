@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_COLUMN_ORDER,
+  DEFAULT_HIDDEN_COLUMNS,
   WORKBENCH_COLUMNS,
   moveColumnKey,
+  normalizeColumnOrder,
   stickyLeftOffsets,
   visibleColumns,
   type WorkbenchColumnKey,
@@ -42,15 +44,31 @@ describe("visibleColumns", () => {
     expect(keys[1]).toBe("total");
   });
 
-  it("appends keys that a stale saved order does not know yet", () => {
-    const keys = visibleColumns([], ["total", "no"]).map(
-      (column) => column.key,
-    );
-    expect(keys[0]).toBe("total");
-    expect(keys[1]).toBe("no");
-    expect(keys.slice(2)).toEqual(
-      DEFAULT_COLUMN_ORDER.filter((key) => key !== "total" && key !== "no"),
-    );
+  it("inserts keys a stale saved order does not know without splitting frozen columns", () => {
+    const keys = normalizeColumnOrder(["total", "no"]);
+    expect(keys.slice(0, 2)).toEqual(["total", "no"]);
+    expect(keys).toContain("cost");
+    expect(keys).toContain("ship");
+    expect(keys).toHaveLength(WORKBENCH_COLUMNS.length);
+    expect(normalizeColumnOrder(["customer", "no"]).slice(0, 2)).toEqual([
+      "customer",
+      "no",
+    ]);
+  });
+
+  it("keeps cost after total and actions last and right-sticky for a complete legacy order", () => {
+    const legacy = DEFAULT_COLUMN_ORDER.filter((key) => key !== "cost");
+    expect(legacy.at(-2)).toBe("actions");
+    expect(legacy.at(-1)).toBe("owner");
+
+    const normalized = normalizeColumnOrder(legacy);
+    expect(normalized.indexOf("cost")).toBe(normalized.indexOf("total") + 1);
+
+    const columns = visibleColumns(DEFAULT_HIDDEN_COLUMNS, legacy);
+    const keys = columns.map((column) => column.key);
+    expect(keys[keys.indexOf("cost") - 1]).toBe("total");
+    expect(keys.at(-1)).toBe("actions");
+    expect(columns.at(-1)?.sticky).toBe("right");
   });
 
   it("keeps frozen offsets correct when customer and order number swap places", () => {

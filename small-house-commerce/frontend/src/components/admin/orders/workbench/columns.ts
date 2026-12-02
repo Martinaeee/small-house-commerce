@@ -107,8 +107,9 @@ const COLUMN_BY_KEY = new Map(WORKBENCH_COLUMNS.map((column) => [column.key, col
 
 /**
  * Turns a saved (untrusted) order into a complete one: unknown and duplicate
- * keys are dropped, and columns the payload never heard of keep the default
- * reading order at the end instead of disappearing.
+ * keys are dropped, and columns the payload never heard of are inserted at
+ * their default relative position instead of disappearing. Inserting at the
+ * end would push a new money column past the sticky actions column.
  */
 export function normalizeColumnOrder(value: unknown): WorkbenchColumnKey[] {
   const seen = new Set<WorkbenchColumnKey>();
@@ -123,7 +124,31 @@ export function normalizeColumnOrder(value: unknown): WorkbenchColumnKey[] {
     }
   }
   for (const key of DEFAULT_COLUMN_ORDER) {
-    if (!seen.has(key)) order.push(key);
+    if (seen.has(key)) continue;
+    const defaultIndex = DEFAULT_COLUMN_ORDER.indexOf(key);
+    let insertAt: number | null = null;
+    // Prefer the nearest surviving predecessor in the default reading order.
+    for (let index = defaultIndex - 1; index >= 0; index -= 1) {
+      const predecessor = DEFAULT_COLUMN_ORDER[index];
+      if (seen.has(predecessor)) {
+        insertAt = order.indexOf(predecessor) + 1;
+        break;
+      }
+    }
+    // With no predecessor present, append: a corrupt save that keeps only a
+    // late column must not have earlier columns inserted in front of it.
+    if (insertAt !== null) {
+      const inserted = COLUMN_BY_KEY.get(key)!;
+      const insertedLeft = inserted.sticky === "left" || inserted.sticky === "left2";
+      // Never split the frozen-left prefix with a non-frozen insertion.
+      while (!insertedLeft && insertAt < order.length) {
+        const occupant = COLUMN_BY_KEY.get(order[insertAt]!);
+        if (occupant?.sticky !== "left" && occupant?.sticky !== "left2") break;
+        insertAt += 1;
+      }
+    }
+    order.splice(insertAt ?? order.length, 0, key);
+    seen.add(key);
   }
   return order;
 }

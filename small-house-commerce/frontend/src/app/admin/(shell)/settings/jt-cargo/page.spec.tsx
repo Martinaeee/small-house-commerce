@@ -157,6 +157,20 @@ describe("JtCargoSettingsPage", () => {
     }));
   });
 
+  it("closes the editor after a successful save and treats a failed list refresh as non-blocking", async () => {
+    apiMock.getJtWarehouseProfiles
+      .mockResolvedValueOnce([PROFILE])
+      .mockRejectedValueOnce(new Error("refresh failed"));
+    render(<JtCargoSettingsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "jt_cost_edit Davao" }));
+    const dialog = screen.getByRole("dialog", { name: "jt_cost_profile_edit" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "jt_cost_save" }));
+    await waitFor(() => expect(apiMock.updateJtWarehouseProfile).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "jt_cost_profile_edit" })).not.toBeInTheDocument());
+    expect(await screen.findByText("jt_cost_saved_refresh_failed")).toBeInTheDocument();
+    expect(screen.queryByText("jt_cost_save_failed")).not.toBeInTheDocument();
+  });
+
   it("rejects a mapping with a PSGC barangay but no J&T area before calling the API", async () => {
     render(<JtCargoSettingsPage />);
     await userEvent.click(await screen.findByRole("button", { name: "jt_cost_mapping_add" }));

@@ -77,6 +77,7 @@ export default function JtCargoSettingsPage() {
   const [mappingDraft, setMappingDraft] = useState<AdminJtAddressMappingInput | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
   const loadHealth = useCallback(() => {
     const id = ++healthRequest.current;
@@ -143,6 +144,7 @@ export default function JtCargoSettingsPage() {
     setEditingProfile(profile);
     setProfileDraft(profileInput(profile));
     setSaveError(null);
+    setSaveNotice(null);
   };
 
   const closeProfile = () => {
@@ -152,11 +154,20 @@ export default function JtCargoSettingsPage() {
     setSaveError(null);
   };
 
+  async function refreshProfilesAfterSave(): Promise<void> {
+    try {
+      setProfiles(await adminApi.getJtWarehouseProfiles());
+    } catch {
+      setSaveNotice(t("jt_cost_saved_refresh_failed"));
+    }
+  }
+
   async function saveProfile(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (!editingProfile || !profileDraft) return;
     setSaving(true);
     setSaveError(null);
+    setSaveNotice(null);
     try {
       await adminApi.updateJtWarehouseProfile(editingProfile.warehouseId, {
         status: profileDraft.status,
@@ -169,9 +180,10 @@ export default function JtCargoSettingsPage() {
         sendCity: profileDraft.sendCity,
         sendArea: profileDraft.sendArea,
       });
-      setProfiles(await adminApi.getJtWarehouseProfiles());
       setEditingProfile(null);
       setProfileDraft(null);
+      setSaveNotice(t("jt_cost_saved"));
+      await refreshProfilesAfterSave();
     } catch {
       setSaveError(t("jt_cost_save_failed"));
     } finally {
@@ -183,6 +195,7 @@ export default function JtCargoSettingsPage() {
     setEditingMapping(mapping ?? null);
     setMappingDraft(mappingInput(mapping));
     setSaveError(null);
+    setSaveNotice(null);
   };
 
   const closeMapping = () => {
@@ -191,6 +204,14 @@ export default function JtCargoSettingsPage() {
     setMappingDraft(null);
     setSaveError(null);
   };
+
+  async function refreshMappingsAfterSave(): Promise<void> {
+    try {
+      setMappings(await adminApi.getJtAddressMappings());
+    } catch {
+      setSaveNotice(t("jt_cost_saved_refresh_failed"));
+    }
+  }
 
   async function saveMapping(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -210,11 +231,13 @@ export default function JtCargoSettingsPage() {
     };
     setSaving(true);
     setSaveError(null);
+    setSaveNotice(null);
     try {
       await adminApi.saveJtAddressMapping(body, editingMapping?.id);
-      setMappings(await adminApi.getJtAddressMappings());
       setEditingMapping(undefined);
       setMappingDraft(null);
+      setSaveNotice(t("jt_cost_saved"));
+      await refreshMappingsAfterSave();
     } catch {
       setSaveError(t("jt_cost_save_failed"));
     } finally {
@@ -291,6 +314,12 @@ export default function JtCargoSettingsPage() {
             </div>
           </dl>
         </section>
+      ) : null}
+
+      {saveNotice ? (
+        <p role="status" className="text-xs font-medium text-ink-secondary">
+          {saveNotice}
+        </p>
       ) : null}
 
       <section className="rounded-lg border border-border bg-card p-4 text-sm">

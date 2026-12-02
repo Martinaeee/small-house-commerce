@@ -66,6 +66,12 @@ describe("adminApi J&T cost", () => {
     expect(authMock.fetch).toHaveBeenCalledWith("/api/v1/admin/orders/order%2F1/shipping-cost/recheck", { method: "POST" });
   });
 
+  it("accepts a completed or cooldown recheck receipt without assuming a pending phase", async () => {
+    const receipt = { estimateId: null, phase: null, status: null, queuedAt: null };
+    authMock.fetch.mockResolvedValueOnce(receipt);
+    expect(await adminApi.recheckShippingCost("order/1")).toEqual(receipt);
+  });
+
   it("preserves trace health alongside the nested cost health", async () => {
     const health = {
       enabled: true, pausedUntil: null, lastSuccessAt: null, lastError: null,

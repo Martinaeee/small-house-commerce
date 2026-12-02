@@ -3,11 +3,29 @@
 import { useState } from "react";
 import type {
   AdminCostEstimate,
+  AdminCostPhase,
   AdminCostStatus,
   AdminCostSummary,
 } from "@/lib/admin-api";
 import type { TKey } from "@/lib/admin-i18n";
 import { pesoExact } from "./format";
+
+const COST_STATUS_LABEL_KEYS: Record<AdminCostStatus, TKey> = {
+  PENDING: "orders_cost_pending",
+  SUCCESS: "orders_cost_status_success",
+  PROFILE_UNCONFIGURED: "orders_cost_profile_unconfigured",
+  ADDRESS_UNMAPPED: "orders_cost_address_unmapped",
+  MISSING_PACKAGE_DATA: "orders_cost_package_incomplete",
+  RATE_UNAVAILABLE: "orders_cost_rate_unavailable",
+  AMOUNT_MISMATCH: "orders_cost_status_amount_mismatch",
+  API_ERROR: "orders_cost_quote_failed",
+};
+
+const COST_PHASE_LABEL_KEYS: Record<AdminCostPhase, TKey> = {
+  INITIAL: "orders_cost_phase_initial",
+  FULFILLMENT: "orders_cost_phase_fulfillment",
+  MANUAL_RECHECK: "orders_cost_phase_manual_recheck",
+};
 
 interface LogisticsCostPanelProps {
   estimates: AdminCostEstimate[];
@@ -103,7 +121,9 @@ function EstimateEvidence({
     <li className="rounded-lg border border-border bg-card p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <div className="text-xs font-semibold text-ink">{estimate.phase}</div>
+          <div className="text-xs font-semibold text-ink">
+            {t(COST_PHASE_LABEL_KEYS[estimate.phase])}
+          </div>
           <time dateTime={estimate.createdAt} className="text-[11px] text-ink-muted">
             {estimate.createdAt}
           </time>
@@ -113,7 +133,9 @@ function EstimateEvidence({
             {pesoExact(estimate.estimatedTotal)}
           </span>
         ) : (
-          <span className="text-[11px] font-semibold text-promo">{status}</span>
+          <span className="text-[11px] font-semibold text-promo">
+            {t(COST_STATUS_LABEL_KEYS[status])}
+          </span>
         )}
       </div>
 
@@ -124,7 +146,16 @@ function EstimateEvidence({
           <MoneyRow label={t("orders_cost_cod_collectible")} value={estimate.codCollectible} />
           <MoneyRow label={t("orders_cost_cod_fee")} value={estimate.codFeePreVat} />
           <MoneyRow label={t("orders_cost_cod_vat")} value={estimate.codFeeVat} />
-          <MoneyRow label={t("orders_cost_insurance")} value={estimate.insuranceFee} />
+          {estimate.insuranceKnowledge === "NOT_INSURED" ? (
+            <div className="flex items-baseline justify-between gap-3">
+              <dt className="text-ink-muted">{t("orders_cost_insurance")}</dt>
+              <dd className="whitespace-nowrap font-medium text-ink">
+                {t("orders_cost_insurance_not_insured")}
+              </dd>
+            </div>
+          ) : (
+            <MoneyRow label={t("orders_cost_insurance")} value={estimate.insuranceFee} />
+          )}
           <MoneyRow label={t("orders_cost_total")} value={estimate.estimatedTotal} />
         </dl>
       ) : null}
@@ -236,7 +267,11 @@ export function LogisticsCostPanel({
             </span>
           ) : (
             <span className="text-xs font-semibold text-promo">
-              {summary!.status === "SUCCESS" ? "RATE_UNAVAILABLE" : summary!.status}
+              {t(
+                COST_STATUS_LABEL_KEYS[
+                  summary!.status === "SUCCESS" ? "RATE_UNAVAILABLE" : summary!.status
+                ],
+              )}
             </span>
           )}
           {summary!.insuranceKnowledge === "UNKNOWN" && summarySuccess ? (

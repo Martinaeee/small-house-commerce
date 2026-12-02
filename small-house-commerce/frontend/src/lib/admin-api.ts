@@ -535,10 +535,10 @@ export interface AdminJtAddressMapping {
 }
 
 export interface AdminShippingCostRecheckReceipt {
-  estimateId: string;
-  phase: "MANUAL_RECHECK";
-  status: "PENDING";
-  queuedAt: string;
+  estimateId: string | null;
+  phase: AdminCostPhase | null;
+  status: AdminCostStatus | null;
+  queuedAt: string | null;
 }
 
 export interface AdminOrderListRow extends AdminOrderRow {

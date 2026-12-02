@@ -33,19 +33,34 @@ it("shows known components, route and package evidence with the insurance unknow
   expect(screen.getByText(/BULACAN.*Guiguinto.*Tabang/)).toBeInTheDocument();
   expect(screen.getByText(/METRO-MANILA.*Quezon City.*Kamuning/)).toBeInTheDocument();
   expect(screen.getByText(/5\.000 kg/)).toBeInTheDocument();
-  expect(screen.getByText("INITIAL")).toBeInTheDocument();
+  expect(screen.getByText("orders_cost_phase_initial")).toBeInTheDocument();
+  expect(screen.queryByText("INITIAL")).not.toBeInTheDocument();
   expect(document.querySelector('time[datetime="2026-05-01T00:00:00Z"]')).not.toBeNull();
   expect(screen.queryByText(/\{"/)).not.toBeInTheDocument();
 });
 
-it.each(["PROFILE_UNCONFIGURED", "ADDRESS_UNMAPPED", "RATE_UNAVAILABLE", "API_ERROR"] as const)(
-  "shows %s and the carrier failure, never a fabricated zero", (status) => {
+it("shows an explicit not-insured row instead of hiding the insurance evidence", () => {
+  render(<LogisticsCostPanel estimates={[{
+    ...estimate, insuranceKnowledge: "NOT_INSURED", insuranceFee: null,
+  }]} summary={null} onRecheck={vi.fn()} t={t} />);
+  expect(screen.getByText("orders_cost_insurance_not_insured")).toBeInTheDocument();
+  expect(screen.queryByText("orders_cost_insurance_unknown")).not.toBeInTheDocument();
+});
+
+it.each([
+  ["PROFILE_UNCONFIGURED", "orders_cost_profile_unconfigured"],
+  ["ADDRESS_UNMAPPED", "orders_cost_address_unmapped"],
+  ["RATE_UNAVAILABLE", "orders_cost_rate_unavailable"],
+  ["API_ERROR", "orders_cost_quote_failed"],
+] as const)(
+  "localizes %s and shows the carrier failure, never a fabricated zero", (status, labelKey) => {
     render(<LogisticsCostPanel estimates={[{
       ...estimate, status, estimatedTotal: null, baseFreightPreVat: null, freightVat: null,
       codCollectible: null, codFeePreVat: null, codFeeVat: null, insuranceFee: null,
       jtCode: "ERR-7", jtMessage: "No carrier quote",
     }]} summary={null} onRecheck={vi.fn()} t={t} />);
-    expect(screen.getByText(status)).toBeInTheDocument();
+    expect(screen.getByText(labelKey)).toBeInTheDocument();
+    expect(screen.queryByText(status)).not.toBeInTheDocument();
     expect(screen.getByText(/ERR-7.*No carrier quote/)).toBeInTheDocument();
     expect(screen.queryByText(/₱0\.00/)).not.toBeInTheDocument();
     expect(screen.queryByText("₱100.00")).not.toBeInTheDocument();
@@ -58,8 +73,9 @@ it("shows all phases and the initial versus fulfillment delta only when both tot
     { ...estimate, id: "e2", phase: "FULFILLMENT", estimatedTotal: "120.00" },
     { ...estimate, id: "e3", phase: "MANUAL_RECHECK", status: "PENDING", estimatedTotal: null },
   ]} summary={summary} onRecheck={vi.fn()} t={t} />);
-  expect(screen.getByText("FULFILLMENT")).toBeInTheDocument();
-  expect(screen.getByText("MANUAL_RECHECK")).toBeInTheDocument();
+  expect(screen.getByText("orders_cost_phase_fulfillment")).toBeInTheDocument();
+  expect(screen.getByText("orders_cost_phase_manual_recheck")).toBeInTheDocument();
+  expect(screen.queryByText("FULFILLMENT")).not.toBeInTheDocument();
   expect(screen.getByText(/orders_cost_delta/)).toHaveTextContent("₱20.00");
   view.rerender(<LogisticsCostPanel estimates={[]} summary={{ ...summary, fulfillment: { status: "API_ERROR", estimatedTotal: null } }} onRecheck={vi.fn()} t={t} />);
   expect(screen.queryByText(/orders_cost_delta/)).not.toBeInTheDocument();
@@ -67,7 +83,7 @@ it("shows all phases and the initial versus fulfillment delta only when both tot
 
 it("does not treat a zero carrier total as success", () => {
   render(<LogisticsCostPanel estimates={[{ ...estimate, estimatedTotal: "0.00" }]} summary={null} onRecheck={vi.fn()} t={t} />);
-  expect(screen.getByText("RATE_UNAVAILABLE")).toBeInTheDocument();
+  expect(screen.getByText("orders_cost_rate_unavailable")).toBeInTheDocument();
   expect(screen.queryByText("₱0.00")).not.toBeInTheDocument();
 });
 
