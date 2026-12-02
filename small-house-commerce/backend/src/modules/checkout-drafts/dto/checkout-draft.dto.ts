@@ -69,6 +69,8 @@ export const CHECKOUT_DRAFT_FOLLOW_UP_STATUSES = [
 
 export const checkoutDraftQuerySchema = z.object({
   search: z.string().max(255).optional(),
+  /** Matches the frozen product lines: product name, variant name or SKU code. */
+  productSearch: z.string().max(255).optional(),
   status: z.enum(['OPEN', 'CONVERTED']).optional(),
   /** UNFOLLOWED = 还没分配或还没人记录过结果。 */
   followUpStatus: z.enum(['UNFOLLOWED', ...CHECKOUT_DRAFT_FOLLOW_UP_STATUSES]).optional(),

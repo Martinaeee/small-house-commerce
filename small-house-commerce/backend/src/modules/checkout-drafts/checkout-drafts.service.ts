@@ -334,6 +334,21 @@ export class CheckoutDraftsService {
 
   async list(query: CheckoutDraftQuery, now: Date = new Date()) {
     const dueOnly = query.dueOnly === true;
+    const productSearch = query.productSearch?.trim();
+    // Product lines live in a JSON snapshot; Prisma cannot express a
+    // case-insensitive substring over an array of objects, so resolve the
+    // matching draft ids in one SQL pass and keep the rest of the filters in
+    // Prisma. An empty result still narrows to zero drafts, never widens.
+    const productMatchedIds = productSearch
+      ? (
+          await this.prisma.$queryRaw<Array<{ id: string }>>`
+            SELECT id
+            FROM checkout_drafts
+            WHERE position(lower(${productSearch}) in lower(product_snapshot::text)) > 0
+            LIMIT 5000
+          `
+        ).map((row) => row.id)
+      : null;
     const where: Prisma.CheckoutDraftWhereInput = {
       status: query.status ?? { in: ['OPEN', 'CONVERTED'] },
       ...(query.followUpStatus
@@ -351,6 +366,7 @@ export class CheckoutDraftsService {
             ],
           }
         : {}),
+      ...(productMatchedIds ? { id: { in: productMatchedIds } } : {}),
     };
     const [rows, total] = await Promise.all([
       this.prisma.checkoutDraft.findMany({

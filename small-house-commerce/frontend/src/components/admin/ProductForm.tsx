@@ -1045,6 +1045,8 @@ export interface ProductFormProps {
   requestedSection?: ProductFormTabKey | null;
   /** Persisted SKU code requested by an internal search result. */
   requestedSkuCode?: string | null;
+  /** Fires after every value change; /new uses it to autosave a local draft. */
+  onChange?: (value: ProductFormValue) => void;
 }
 
 export function ProductForm({
@@ -1059,6 +1061,7 @@ export function ProductForm({
   productId = null,
   requestedSection = null,
   requestedSkuCode = null,
+  onChange,
 }: ProductFormProps): ReactNode {
   const { t, lang } = useAdminI18n();
   const [savingBundles, setSavingBundles] = useState<Set<string>>(() => new Set());
@@ -1072,6 +1075,9 @@ export function ProductForm({
     setSyncedInitial(initial);
     setValue(initial);
   }
+  useEffect(() => {
+    onChange?.(value);
+  }, [onChange, value]);
 
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   // Blocking problems in rail form: graph/serializer issues raised by the last

@@ -27,6 +27,13 @@ import {
 } from "@/lib/admin-api";
 import { AdminApiError } from "@/lib/admin-auth";
 import { useAdminI18n } from "@/lib/admin-i18n";
+import {
+  NEW_PRODUCT_DRAFT_AUTOSAVE_MS,
+  clearNewProductDraft,
+  readNewProductDraft,
+  writeNewProductDraft,
+  type NewProductDraftRecord,
+} from "@/lib/admin-new-product-draft";
 import { bundleComponentWrites, saveBundleComponentWrites, type BundleComponentWrite, type BundleSaveFailure } from "@/lib/admin-bundle";
 import {
   buildCatalogGraphPatch,
@@ -90,9 +97,20 @@ export default function NewProductPage(): ReactNode {
   const router = useRouter();
   const { t } = useAdminI18n();
 
-  const [initial] = useState<ProductFormValue>(() =>
+  const [initial, setInitial] = useState<ProductFormValue>(() =>
     emptyProductFormValue(),
   );
+  const [blankSnapshot] = useState(() =>
+    JSON.stringify(emptyProductFormValue()),
+  );
+  const latestValue = useRef<ProductFormValue | null>(null);
+  // Set once the product row exists and we navigate away: a pagehide after
+  // that must not re-create the draft we just cleared.
+  const autosaveBlocked = useRef(false);
+  const [restoredDraft, setRestoredDraft] =
+    useState<NewProductDraftRecord | null>(null);
+  const [autosavedAt, setAutosavedAt] = useState<string | null>(null);
+  const [autosaveError, setAutosaveError] = useState(false);
   const [categories, setCategories] = useState<AdminCategoryNode[] | null>(
     null,
   );
@@ -118,6 +136,84 @@ export default function NewProductPage(): ReactNode {
       mounted.current = false;
     };
   }, []);
+
+  // Restore only after mount, so the server-rendered empty form and the
+  // browser-stored draft can never disagree during hydration.
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      // The await keeps these setStates out of the effect's synchronous body
+      // (react-hooks/set-state-in-effect; the codebase's convention).
+      await Promise.resolve();
+      if (!active) return;
+      const draft = readNewProductDraft();
+      if (!draft) return;
+      setRestoredDraft(draft);
+      setAutosavedAt(draft.savedAt);
+      latestValue.current = draft.value;
+      setInitial(draft.value);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleFormChange = useCallback((value: ProductFormValue): void => {
+    latestValue.current = value;
+  }, []);
+
+  useEffect(() => {
+    const saveNow = (): void => {
+      if (autosaveBlocked.current) return;
+      const latest = latestValue.current;
+      if (!latest) return;
+      if (JSON.stringify(latest) === blankSnapshot) {
+        clearNewProductDraft();
+        setAutosavedAt(null);
+        return;
+      }
+      try {
+        const record = writeNewProductDraft(latest);
+        setAutosavedAt(record.savedAt);
+        setAutosaveError(false);
+      } catch {
+        setAutosaveError(true);
+      }
+    };
+    // The interval is the requested cadence; pagehide/visibility-hidden flush
+    // the latest edit so a refresh or closed tab loses at most one session.
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === "hidden") saveNow();
+    };
+    const timer = window.setInterval(saveNow, NEW_PRODUCT_DRAFT_AUTOSAVE_MS);
+    window.addEventListener("pagehide", saveNow);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("pagehide", saveNow);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [blankSnapshot]);
+
+  const finishCreate = useCallback(
+    (id: string): void => {
+      autosaveBlocked.current = true;
+      clearNewProductDraft();
+      rememberProductCreated(id);
+      router.push(`/admin/products/${id}/edit`);
+    },
+    [router],
+  );
+
+  const discardRestoredDraft = (): void => {
+    if (!window.confirm(t("product_new_autosave_discard_confirm"))) return;
+    clearNewProductDraft();
+    latestValue.current = null;
+    setRestoredDraft(null);
+    setAutosavedAt(null);
+    setAutosaveError(false);
+    setInitial(emptyProductFormValue());
+  };
 
   useEffect(() => {
     let active = true;
@@ -207,10 +303,7 @@ export default function NewProductPage(): ReactNode {
       setStockFailures(remaining);
       if (remaining.length === 0) {
         if (bundleFailures.length > 0) setError(t("bundle_partial", { count: bundleFailures.length }));
-        else if (createdId) {
-          rememberProductCreated(createdId);
-          router.push(`/admin/products/${createdId}/edit`);
-        }
+        else if (createdId) finishCreate(createdId);
       } else {
         setError(t("product_save_stock_still_failed", { count: remaining.length }));
       }
@@ -222,7 +315,7 @@ export default function NewProductPage(): ReactNode {
     } finally {
       if (mounted.current) setPending(false);
     }
-  }, [stockFailures, bundleFailures, createdId, router, t]);
+  }, [stockFailures, bundleFailures, createdId, finishCreate, t]);
 
   const retryBundleFailures = async (): Promise<void> => {
     if (!bundleProduct || pending || bundleFailures.length === 0) return;
@@ -234,10 +327,7 @@ export default function NewProductPage(): ReactNode {
       setBundleFailures(failures);
       if (failures.length > 0) setError(t("bundle_partial", { count: failures.length }));
       else if (stockFailures.length > 0) setError(t("product_save_stock_still_failed", { count: stockFailures.length }));
-      else {
-        rememberProductCreated(bundleProduct.id);
-        router.push(`/admin/products/${bundleProduct.id}/edit`);
-      }
+      else finishCreate(bundleProduct.id);
     } finally {
       if (mounted.current) setPending(false);
     }
@@ -395,8 +485,7 @@ export default function NewProductPage(): ReactNode {
           return;
         }
 
-        rememberProductCreated(created.id);
-        router.push(`/admin/products/${created.id}/edit`);
+        finishCreate(created.id);
       } catch (err: unknown) {
         if (!mounted.current) return;
         const message =
@@ -484,6 +573,10 @@ export default function NewProductPage(): ReactNode {
               {t("product_new_partial_success")}{" "}
               <Link
                 href={`/admin/products/${createdId}/edit`}
+                onClick={() => {
+                  autosaveBlocked.current = true;
+                  clearNewProductDraft();
+                }}
                 className="font-semibold underline"
               >
                 {t("product_new_continue_edit")}
@@ -513,10 +606,41 @@ export default function NewProductPage(): ReactNode {
               <Button type="button" disabled={pending} onClick={() => void retryBundleFailures()}>{t("bundle_retry")}</Button>
             </section>
           ) : null}
+          <div
+            role="status"
+            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs text-ink-muted"
+          >
+            <span>
+              {restoredDraft
+                ? t("product_new_autosave_restored", {
+                    time: new Date(restoredDraft.savedAt).toLocaleString(),
+                  })
+                : autosavedAt
+                  ? t("product_new_autosave_saved", {
+                      time: new Date(autosavedAt).toLocaleString(),
+                    })
+                  : t("product_new_autosave_hint")}
+            </span>
+            <span className="flex items-center gap-3">
+              {autosaveError ? (
+                <span className="text-sale">{t("product_new_autosave_failed")}</span>
+              ) : null}
+              {restoredDraft ? (
+                <button
+                  type="button"
+                  onClick={discardRestoredDraft}
+                  className="font-medium text-sale hover:underline"
+                >
+                  {t("product_new_autosave_discard")}
+                </button>
+              ) : null}
+            </span>
+          </div>
           <ProductForm
             initial={initial}
             categories={categories}
             onSubmit={handleSubmit}
+            onChange={handleFormChange}
             submitLabel="Create product"
             pending={pending}
             error={error}

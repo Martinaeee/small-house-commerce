@@ -2533,6 +2533,15 @@ export const en: Record<ZhKey, string> = {
     "Product created, but {count} stock update(s) failed — retry below (only failed rows are sent again).",
   product_new_later_step_failed: "Product created, but a later save step failed: {message}",
   product_new_create_failed: "Failed to create product.",
+  product_new_autosave_hint:
+    "Autosaves to this browser every 2 minutes; an accidental exit or refresh restores your draft.",
+  product_new_autosave_saved: "Autosaved at {time}",
+  product_new_autosave_restored: "Restored your autosaved draft ({time}).",
+  product_new_autosave_discard: "Discard draft",
+  product_new_autosave_discard_confirm:
+    "Discard this autosaved draft? This cannot be undone.",
+  product_new_autosave_failed:
+    "Autosave failed — check the browser's storage space and save manually if needed.",
 
   product_edit_title: "Edit product",
   product_edit_landing_link: "Landing pages ({count})",
@@ -4110,6 +4119,7 @@ export const en: Record<ZhKey, string> = {
   checkout_drafts_subtitle:
     "Shoppers who started checkout but did not submit. Drafts hold no stock and are not orders.",
   checkout_drafts_search: "Search name or phone",
+  checkout_drafts_product_search: "Search product name or SKU",
   checkout_drafts_status_all: "All statuses",
   checkout_drafts_status_open: "Unfinished",
   checkout_drafts_status_converted: "Converted",

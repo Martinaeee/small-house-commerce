@@ -2199,6 +2199,7 @@ function addressMappingInput(
 export const adminApi = {
   listCheckoutDrafts: (p: {
     search?: string;
+    productSearch?: string;
     status?: "OPEN" | "CONVERTED";
     followUpStatus?: CheckoutDraftFollowUpStatus | "UNFOLLOWED";
     assigneeId?: string;
@@ -2209,6 +2210,7 @@ export const adminApi = {
     adminAuthedFetch<Paged<AdminCheckoutDraftSummary>>(
       `/api/v1/admin/checkout-drafts${buildQuery({
         search: p.search,
+        productSearch: p.productSearch,
         status: p.status,
         followUpStatus: p.followUpStatus,
         assigneeId: p.assigneeId,

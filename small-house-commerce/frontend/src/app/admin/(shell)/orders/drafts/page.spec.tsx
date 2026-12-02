@@ -63,6 +63,22 @@ describe("CheckoutDraftsPage", () => {
     expect(within(screen.getByRole("table")).getByText("未完成")).toBeInTheDocument();
   });
 
+  it("filters drafts by product name or SKU", async () => {
+    render(
+      <AdminI18nProvider>
+        <CheckoutDraftsPage />
+      </AdminI18nProvider>,
+    );
+    const input = await screen.findByLabelText("搜索商品名称或 SKU");
+    fireEvent.change(input, { target: { value: "SH-1" } });
+
+    await waitFor(() =>
+      expect(api.listCheckoutDrafts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ productSearch: "SH-1", page: 1 }),
+      ),
+    );
+  });
+
   it("does not label a failed request as an empty inbox", async () => {
     api.listCheckoutDrafts.mockRejectedValue(new Error("Offline"));
     render(<AdminI18nProvider><CheckoutDraftsPage /></AdminI18nProvider>);

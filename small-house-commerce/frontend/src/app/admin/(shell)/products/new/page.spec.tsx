@@ -1,7 +1,12 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, waitFor, within } from "@testing-library/react";
+import { act, render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AdminI18nProvider, setAdminLang } from "@/lib/admin-i18n";
+import { emptyProductFormValue } from "@/components/admin/ProductForm";
+import {
+  NEW_PRODUCT_DRAFT_STORAGE_KEY,
+  writeNewProductDraft,
+} from "@/lib/admin-new-product-draft";
 
 /**
  * Review-fix cover for the two-phase save on the new-product page: the
@@ -193,6 +198,7 @@ async function fillTwoCandidateSubmit(
 describe("NewProductPage two-phase save", () => {
   beforeEach(() => {
     setAdminLang("zh");
+    localStorage.removeItem(NEW_PRODUCT_DRAFT_STORAGE_KEY);
     pushMock.mockReset();
     listCategories.mockReset().mockResolvedValue([CATEGORY]);
     createProduct.mockReset();
@@ -213,6 +219,9 @@ describe("NewProductPage two-phase save", () => {
 
   it("hands a completed create receipt to the edit page only after all save phases finish", async () => {
     sessionStorage.removeItem("admin:product-created:created-1");
+    const restored = emptyProductFormValue();
+    restored.materials = "Oak";
+    writeNewProductDraft(restored);
     const user = userEvent.setup();
     createProduct.mockResolvedValue(CREATED);
     setStockBatch.mockResolvedValue([{ skuId: "sku-1", ok: true, onHand: 0, reserved: 0, available: 0 }]);
@@ -227,6 +236,7 @@ describe("NewProductPage two-phase save", () => {
     finishGraph(SAVED_WITH_SKU);
 
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/admin/products/created-1/edit"));
+    expect(localStorage.getItem(NEW_PRODUCT_DRAFT_STORAGE_KEY)).toBeNull();
     expect(Number(sessionStorage.getItem("admin:product-created:created-1"))).toBeGreaterThan(0);
     sessionStorage.removeItem("admin:product-created:created-1");
   });
@@ -723,5 +733,72 @@ describe("NewProductPage two-phase save", () => {
 
     expect(await screen.findByText('SKU code "TAKEN" is already used')).toBeInTheDocument();
     expect(screen.queryByText(/已上架商品/)).not.toBeInTheDocument();
+  });
+
+  it("restores an autosaved draft after a reload", async () => {
+    const draft = emptyProductFormValue();
+    draft.name = "Restored Chair";
+    writeNewProductDraft(draft, new Date("2026-12-02T01:02:03.000Z"));
+
+    renderNewProductPage();
+
+    expect(await screen.findByDisplayValue("Restored Chair")).toBeInTheDocument();
+    expect(screen.getByText(/已恢复自动保存的草稿/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "丢弃草稿" })).toBeInTheDocument();
+  });
+
+  it("autosaves edits to this browser every two minutes", async () => {
+    vi.useFakeTimers();
+    try {
+      renderNewProductPage();
+      await act(async () => {});
+      fireEvent.change(screen.getByLabelText(/商品名 \*/), {
+        target: { value: "Chair" },
+      });
+      expect(localStorage.getItem(NEW_PRODUCT_DRAFT_STORAGE_KEY)).toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(2 * 60 * 1000);
+      });
+
+      const stored = JSON.parse(
+        localStorage.getItem(NEW_PRODUCT_DRAFT_STORAGE_KEY) ?? "{}",
+      ) as { value?: { name?: string } };
+      expect(stored.value?.name).toBe("Chair");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not store an untouched empty form", async () => {
+    vi.useFakeTimers();
+    try {
+      renderNewProductPage();
+      await act(async () => {});
+      act(() => {
+        vi.advanceTimersByTime(2 * 60 * 1000);
+      });
+      expect(localStorage.getItem(NEW_PRODUCT_DRAFT_STORAGE_KEY)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("discards a restored draft and returns to the empty form", async () => {
+    const draft = emptyProductFormValue();
+    draft.name = "Old Chair";
+    writeNewProductDraft(draft);
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      renderNewProductPage();
+      fireEvent.click(await screen.findByRole("button", { name: "丢弃草稿" }));
+
+      await waitFor(() =>
+        expect(screen.getByLabelText(/商品名 \*/)).toHaveValue(""),
+      );
+      expect(localStorage.getItem(NEW_PRODUCT_DRAFT_STORAGE_KEY)).toBeNull();
+    } finally {
+      confirmSpy.mockRestore();
+    }
   });
 });

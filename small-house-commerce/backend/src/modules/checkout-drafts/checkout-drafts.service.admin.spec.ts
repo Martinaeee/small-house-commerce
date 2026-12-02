@@ -1,14 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CheckoutDraftsService } from './checkout-drafts.service.js';
 
-function serviceWith(rows: unknown[], total = rows.length) {
+function serviceWith(rows: unknown[], total = rows.length, productMatches: string[] = []) {
   const findMany = vi.fn(async () => rows);
   const count = vi.fn(async () => total);
   const findUnique = vi.fn(async () => rows[0] ?? null);
+  const queryRaw = vi.fn(async () => productMatches.map((id) => ({ id })));
   const service = new CheckoutDraftsService({
     checkoutDraft: { findMany, count, findUnique },
+    $queryRaw: queryRaw,
   } as never);
-  return { service, findMany, count, findUnique };
+  return { service, findMany, count, findUnique, queryRaw };
 }
 
 describe('CheckoutDraftsService admin reads', () => {
@@ -39,6 +41,34 @@ describe('CheckoutDraftsService admin reads', () => {
     await service.list({ status: 'CONVERTED', page: 1, pageSize: 20 });
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { status: 'CONVERTED' } }),
+    );
+  });
+
+  it('narrows to drafts whose frozen product lines match the product search', async () => {
+    const { service, findMany, queryRaw } = serviceWith([], 0, ['draft-9']);
+    await service.list({ productSearch: ' SH-1 ', page: 1, pageSize: 20 });
+
+    expect(queryRaw.mock.calls[0]?.[1]).toBe('SH-1');
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          status: { in: ['OPEN', 'CONVERTED'] },
+          id: { in: ['draft-9'] },
+        },
+      }),
+    );
+  });
+
+  it('returns no drafts when the product search matches nothing', async () => {
+    const { service, findMany } = serviceWith([], 0, []);
+    await service.list({ productSearch: 'missing-sku', page: 1, pageSize: 20 });
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          status: { in: ['OPEN', 'CONVERTED'] },
+          id: { in: [] },
+        },
+      }),
     );
   });
 

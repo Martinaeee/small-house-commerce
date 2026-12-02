@@ -2484,6 +2484,15 @@ export const zh = {
     "商品已创建，但 {count} 项库存更新失败——请在下方重试（只重发失败的行）。",
   product_new_later_step_failed: "商品已创建，但后续保存步骤失败：{message}",
   product_new_create_failed: "商品创建失败。",
+  product_new_autosave_hint:
+    "每 2 分钟自动保存到本浏览器；意外退出或刷新后会自动恢复。",
+  product_new_autosave_saved: "已自动保存：{time}",
+  product_new_autosave_restored: "已恢复自动保存的草稿（{time}）。",
+  product_new_autosave_discard: "丢弃草稿",
+  product_new_autosave_discard_confirm:
+    "确定丢弃这份自动保存的草稿？此操作无法撤销。",
+  product_new_autosave_failed:
+    "自动保存失败——请检查浏览器存储空间，必要时先手动保存。",
 
   // --- Edit product page ---
   product_edit_title: "编辑商品",
@@ -3940,6 +3949,7 @@ export const zh = {
   checkout_drafts_title: "草稿订单",
   checkout_drafts_subtitle: "顾客已进入结账但尚未提交的订单。草稿不占库存，也不进入正式订单。",
   checkout_drafts_search: "搜索姓名或手机号",
+  checkout_drafts_product_search: "搜索商品名称或 SKU",
   checkout_drafts_status_all: "全部状态",
   checkout_drafts_status_open: "未完成",
   checkout_drafts_status_converted: "已转订单",

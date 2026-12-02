@@ -27,6 +27,7 @@ export default function CheckoutDraftsPage() {
   const canView = hasPermission("ORDER_VIEW_ALL");
   const canFollowUp = hasPermission("ORDER_VERIFY");
   const [search, setSearch] = useState("");
+  const [productSearch, setProductSearch] = useState("");
   const [status, setStatus] = useState<"" | "OPEN" | "CONVERTED">("");
   const [followUp, setFollowUp] = useState<"" | "UNFOLLOWED" | CheckoutDraftFollowUpStatus>("");
   const [dueOnly, setDueOnly] = useState(false);
@@ -55,6 +56,7 @@ export default function CheckoutDraftsPage() {
     adminApi
       .listCheckoutDrafts({
         search: search.trim() || undefined,
+        productSearch: productSearch.trim() || undefined,
         status: status || undefined,
         followUpStatus: followUp || undefined,
         dueOnly: dueOnly || undefined,
@@ -73,7 +75,7 @@ export default function CheckoutDraftsPage() {
     return () => {
       alive = false;
     };
-  }, [canView, search, status, followUp, dueOnly, page, reloadToken]);
+  }, [canView, search, productSearch, status, followUp, dueOnly, page, reloadToken]);
 
   if (!canView) {
     return (
@@ -107,6 +109,16 @@ export default function CheckoutDraftsPage() {
           }}
           placeholder={t("checkout_drafts_search")}
           aria-label={t("checkout_drafts_search")}
+          className="h-9 w-full max-w-xs rounded-lg border border-border bg-card px-3 text-sm"
+        />
+        <input
+          value={productSearch}
+          onChange={(event) => {
+            setProductSearch(event.target.value);
+            setPage(1);
+          }}
+          placeholder={t("checkout_drafts_product_search")}
+          aria-label={t("checkout_drafts_product_search")}
           className="h-9 w-full max-w-xs rounded-lg border border-border bg-card px-3 text-sm"
         />
         <select
