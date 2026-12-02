@@ -109,11 +109,34 @@ describe("CheckoutForm payment method", () => {
     expect(await screen.findByTestId("payment-method-cod")).toBeChecked();
     expect(screen.getByTestId("payment-method-card")).toBeInTheDocument();
     expect(screen.queryByTestId("payment-method-gcash")).toBeNull();
+    expect(screen.getByTestId("checkout-payment-section")).toHaveClass(
+      "border-t",
+    );
     await user.click(screen.getByTestId("checkout-summary-toggle"));
     expect(screen.getByTestId("checkout-total-label")).toHaveTextContent(
       "Total",
     );
     expect(screen.getByTestId("checkout-total-label")).not.toHaveTextContent(
+      "Total (COD)",
+    );
+  });
+
+  it("hides the payment block while COD is the only live method", async () => {
+    apiMock.getPaymentMethods.mockResolvedValue({
+      codEnabled: true,
+      revision: 1,
+      methods: [
+        { id: "COD", enabled: true },
+        { id: "CARD", enabled: false },
+      ],
+    });
+    render(<CheckoutForm itemsParam="item-1" />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("review-order")).toBeEnabled(),
+    );
+    expect(screen.queryByTestId("checkout-payment-section")).toBeNull();
+    expect(screen.getByTestId("checkout-total-label")).toHaveTextContent(
       "Total (COD)",
     );
   });

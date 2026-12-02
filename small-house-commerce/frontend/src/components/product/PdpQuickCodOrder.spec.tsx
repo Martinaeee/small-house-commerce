@@ -747,7 +747,7 @@ describe("PdpQuickCodOrder promo code", () => {
     });
     renderQuickOrder();
 
-    await user.click(screen.getByRole("button", { name: "Have a promo code?" }));
+    await user.click(screen.getByRole("button", { name: "Enter promo code" }));
     await user.type(screen.getByLabelText("Promo code"), "save10");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 

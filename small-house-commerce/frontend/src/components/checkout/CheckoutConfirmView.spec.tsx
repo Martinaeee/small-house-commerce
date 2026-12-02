@@ -723,7 +723,7 @@ describe("CheckoutConfirmView", () => {
     );
     expect(within(totals!).getByText("You save")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Have a promo code?" }));
+    await user.click(screen.getByRole("button", { name: "Enter promo code" }));
     await user.type(screen.getByLabelText("Promo code"), "welcome59");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 

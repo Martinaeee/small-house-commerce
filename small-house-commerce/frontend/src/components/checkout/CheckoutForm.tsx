@@ -195,6 +195,13 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
   } = useCheckoutLines({ skuId, qty, itemsParam, slug });
 
   const summaryUnits = lines.reduce((count, line) => count + line.quantity, 0);
+  const backToProductHref = slug
+    ? `/products/${slug}`
+    : product?.slug
+      ? `/products/${product.slug}`
+      : lines[0]?.slug
+        ? `/products/${lines[0].slug}`
+        : null;
 
   const attemptKey = useMemo(
     () => checkoutAttemptKey({ skuId, qty, itemsParam, slug }),
@@ -280,6 +287,12 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
     enabledPaymentMethodCount <= 1 && paymentMethod === "COD"
       ? "Total (COD)"
       : "Total";
+  // No choice to make while COD is the only live method: the total says
+  // "Total (COD)" instead. Keep the block when the methods request failed so
+  // its retry stays reachable.
+  const showPaymentSection =
+    paymentMethods.error !== null ||
+    !(enabledPaymentMethodCount <= 1 && paymentMethod === "COD");
   // Checkout lines carry their own enriched thumbnails (cart summary data /
   // Buy Now product cover), so no product-by-slug image recovery is needed.
 
@@ -666,6 +679,27 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
 
   return (
     <div data-checkout-page className="mx-auto max-w-[760px] px-4 py-6 pb-32 sm:px-6 sm:py-8 sm:pb-32">
+      {backToProductHref ? (
+        <Link
+          href={backToProductHref}
+          data-testid="checkout-back-to-product"
+          className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-cta hover:underline lg:hidden"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            className="h-4 w-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+          Back to product
+        </Link>
+      ) : null}
       <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <h1 className="text-[2rem] font-bold tracking-[-0.02em] text-ink sm:text-[2.25rem]">Checkout</h1>
         <p
@@ -849,41 +883,43 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
 
             {/* The payment choice belongs inside the receipt: right under the
                 total it explains, and above the promo code. */}
-            <div
-              data-testid="checkout-payment-section"
-              className={summaryOpen ? "mt-3 border-t border-border pt-3" : ""}
-            >
-              {preselectedPayment ? (
-                <p data-testid="payment-preselected" className="text-sm font-medium text-ink">
-                  {PAYMENT_METHOD_LABELS[paymentMethod]}
-                </p>
-              ) : (
-                <>
-                  <PaymentMethodSelector
-                    methods={paymentMethods.methods}
-                    value={paymentMethod}
-                    onChange={setPaymentMethod}
-                    disabled={paymentMethods.loading || paymentMethods.error !== null}
-                    plain
-                  />
-                  {paymentMethods.error !== null && (
-                    <div
-                      data-testid="payment-methods-error"
-                      className="mt-2 flex items-center justify-between gap-3 text-xs text-sale"
-                    >
-                      <span>{paymentMethods.error}</span>
-                      <button
-                        type="button"
-                        onClick={paymentMethods.reload}
-                        className="font-medium underline"
+            {showPaymentSection ? (
+              <div
+                data-testid="checkout-payment-section"
+                className="mt-3 border-t border-border pt-3"
+              >
+                {preselectedPayment ? (
+                  <p data-testid="payment-preselected" className="text-sm font-medium text-ink">
+                    {PAYMENT_METHOD_LABELS[paymentMethod]}
+                  </p>
+                ) : (
+                  <>
+                    <PaymentMethodSelector
+                      methods={paymentMethods.methods}
+                      value={paymentMethod}
+                      onChange={setPaymentMethod}
+                      disabled={paymentMethods.loading || paymentMethods.error !== null}
+                      plain
+                    />
+                    {paymentMethods.error !== null && (
+                      <div
+                        data-testid="payment-methods-error"
+                        className="mt-2 flex items-center justify-between gap-3 text-xs text-sale"
                       >
-                        Try again
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
+                        <span>{paymentMethods.error}</span>
+                        <button
+                          type="button"
+                          onClick={paymentMethods.reload}
+                          className="font-medium underline"
+                        >
+                          Try again
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            ) : null}
 
             <PromoCodeField
               subtotal={totals.subtotal}

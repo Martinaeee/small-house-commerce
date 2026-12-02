@@ -192,7 +192,7 @@ describe("CheckoutForm autosave restore races", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
     const user = userEvent.setup();
     const view = render(<CheckoutForm itemsParam="item-1" />);
-    await user.click(screen.getByRole("button", { name: "Have a promo code?" }));
+    await user.click(screen.getByRole("button", { name: "Enter promo code" }));
     await user.type(screen.getByLabelText("Promo code"), "MY10");
     await act(async () => {
       finish(new Response(JSON.stringify({ revision: 7, snapshot: SAVED }), { status: 200 }));
@@ -212,7 +212,7 @@ describe("CheckoutForm promo code", () => {
     });
     render(<CheckoutForm itemsParam="item-1" />);
 
-    await user.click(screen.getByRole("button", { name: "Have a promo code?" }));
+    await user.click(screen.getByRole("button", { name: "Enter promo code" }));
     await user.type(screen.getByLabelText("Promo code"), " save10 ");
     await user.click(screen.getByRole("button", { name: "Apply" }));
     await waitFor(() =>
@@ -250,7 +250,7 @@ describe("CheckoutForm promo code", () => {
     const user = userEvent.setup();
     render(<CheckoutForm itemsParam="item-1" />);
 
-    await user.click(screen.getByRole("button", { name: "Have a promo code?" }));
+    await user.click(screen.getByRole("button", { name: "Enter promo code" }));
     await user.type(screen.getByLabelText("Promo code"), "SAVE10");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
@@ -370,7 +370,7 @@ describe("CheckoutForm totals summary", () => {
     });
     render(<CheckoutForm itemsParam="item-1" />);
 
-    await user.click(screen.getByRole("button", { name: "Have a promo code?" }));
+    await user.click(screen.getByRole("button", { name: "Enter promo code" }));
     await user.type(screen.getByLabelText("Promo code"), "save10");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
@@ -392,7 +392,7 @@ describe("CheckoutForm totals summary", () => {
     });
     render(<CheckoutForm itemsParam="item-1" />);
 
-    await user.click(screen.getByRole("button", { name: "Have a promo code?" }));
+    await user.click(screen.getByRole("button", { name: "Enter promo code" }));
     await user.type(screen.getByLabelText("Promo code"), "save10");
     await user.click(screen.getByRole("button", { name: "Apply" }));
     await user.click(screen.getByTestId("checkout-summary-toggle"));
@@ -418,10 +418,10 @@ describe("CheckoutForm totals summary", () => {
     render(<CheckoutForm itemsParam="item-1" />);
 
     const promoEntry = screen.getByRole("button", {
-      name: "Have a promo code?",
+      name: "Enter promo code",
     });
     const offer = screen.getByTestId("newsletter-offer-prompt");
-    expect(offer).toHaveTextContent("Get a promo code");
+    expect(offer).toHaveTextContent("Subscribe for a code");
     expect(offer).toHaveAttribute(
       "aria-label",
       "Subscribe and get ₱99 off your first order",
@@ -444,10 +444,10 @@ describe("CheckoutForm totals summary", () => {
       "false",
     );
     expect(
-      screen.getByRole("button", { name: "Have a promo code?" }),
+      screen.getByRole("button", { name: "Enter promo code" }),
     ).toBeVisible();
     expect(screen.getByTestId("newsletter-offer-prompt")).toHaveTextContent(
-      "Get a promo code",
+      "Subscribe for a code",
     );
   });
 
@@ -478,12 +478,22 @@ describe("CheckoutForm mobile summary order", () => {
   });
   it("lays the page out address → summary (with notes and payment) → submit", async () => {
     const user = userEvent.setup();
+    apiMock.getPaymentMethods.mockResolvedValue({
+      codEnabled: true,
+      revision: 0,
+      methods: [
+        { id: "COD", enabled: true },
+        { id: "CARD", enabled: true },
+        { id: "GCASH", enabled: false },
+        { id: "BPI", enabled: false },
+      ],
+    });
     render(<CheckoutForm itemsParam="item-1" />);
 
     const totals = screen.getByTestId("checkout-totals");
     const summarySection = totals.closest("section")!;
     const address = screen.getByLabelText("Delivery address");
-    const payment = screen.getByTestId("checkout-payment-section");
+    const payment = await screen.findByTestId("checkout-payment-section");
     const submit = screen.getByTestId("review-order");
 
     // One card carries the items, the totals, the payment choice and the note.
@@ -499,11 +509,11 @@ describe("CheckoutForm mobile summary order", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      screen.getByText("Total (COD)").compareDocumentPosition(payment) &
+      screen.getByText("Total").compareDocumentPosition(payment) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      payment.compareDocumentPosition(screen.getByRole("button", { name: "Have a promo code?" })) &
+      payment.compareDocumentPosition(screen.getByRole("button", { name: "Enter promo code" })) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
@@ -545,10 +555,24 @@ describe("CheckoutForm mobile summary order", () => {
     expect(
       screen.getByTestId("checkout-total-label").nextElementSibling,
     ).toHaveTextContent("₱3,699.00");
-    expect(screen.getByTestId("checkout-payment-section")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Have a promo code?" })).toBeInTheDocument();
+    // COD is the only live method: there is no choice to show.
+    expect(screen.queryByTestId("checkout-payment-section")).toBeNull();
+    expect(screen.getByRole("button", { name: "Enter promo code" })).toBeInTheDocument();
     expect(screen.getByTestId("checkout-notes-toggle")).toBeInTheDocument();
     expect(screen.queryByTestId("checkout-notes")).toBeNull();
+  });
+
+  it("offers a mobile back link to the product landing page", () => {
+    mockSummaryLines();
+    render(<CheckoutForm itemsParam="item-1" />);
+
+    const back = screen.getByTestId("checkout-back-to-product");
+    expect(back).toHaveAttribute(
+      "href",
+      "/products/flip-top-sofa-bed-table",
+    );
+    expect(back).toHaveTextContent("Back to product");
+    expect(back).toHaveClass("lg:hidden");
   });
 
   it("reveals the detailed money rows only when the summary is expanded", async () => {
@@ -607,9 +631,20 @@ describe("CheckoutForm mobile summary order", () => {
 
   it("places the payment choice inside the summary, under the total and above the promo code", async () => {
     const user = userEvent.setup();
+    apiMock.getPaymentMethods.mockResolvedValue({
+      codEnabled: true,
+      revision: 0,
+      methods: [
+        { id: "COD", enabled: true },
+        { id: "CARD", enabled: true },
+        { id: "GCASH", enabled: false },
+        { id: "BPI", enabled: false },
+      ],
+    });
     render(<CheckoutForm itemsParam="item-1" />);
 
-    const payment = screen.getByTestId("checkout-payment-section");
+    const payment = await screen.findByTestId("checkout-payment-section");
+    expect(payment).toHaveClass("border-t");
     const selector = within(payment).getByTestId("payment-method-selector");
     expect(selector).toBeInTheDocument();
     expect(selector.className).not.toMatch(/rounded-lg|bg-card|p-5/);
@@ -621,11 +656,11 @@ describe("CheckoutForm mobile summary order", () => {
     expect(within(payment).getByText("Payment method")).toHaveClass("sr-only");
     await user.click(screen.getByTestId("checkout-summary-toggle"));
     expect(
-      screen.getByText("Total (COD)").compareDocumentPosition(payment) &
+      screen.getByText("Total").compareDocumentPosition(payment) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      payment.compareDocumentPosition(screen.getByRole("button", { name: "Have a promo code?" })) &
+      payment.compareDocumentPosition(screen.getByRole("button", { name: "Enter promo code" })) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });

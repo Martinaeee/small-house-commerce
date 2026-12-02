@@ -28,7 +28,7 @@ export function StorefrontHeaderChrome({ children }: { children: ReactNode }) {
     <div
       ref={ref}
       data-checkout-header={onCheckout ? "true" : undefined}
-      className={`${styles.chrome} sticky top-0 z-40`}
+      className={`${styles.chrome} sticky top-0 z-40 ${onCheckout ? "hidden lg:block" : ""}`}
     >
       {children}
     </div>

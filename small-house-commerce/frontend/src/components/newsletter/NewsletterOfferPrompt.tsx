@@ -85,7 +85,7 @@ export function NewsletterOfferPrompt({
         title={title}
         className="text-sm text-cta hover:underline"
       >
-        Get a promo code
+        Subscribe for a code
       </button>
     );
   }

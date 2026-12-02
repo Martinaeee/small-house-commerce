@@ -256,7 +256,7 @@ export function PromoCodeField({
           className="text-sm text-cta hover:underline"
           aria-expanded={open}
         >
-          {open ? "Hide promo code" : "Have a promo code?"}
+          {open ? "Hide promo code" : "Enter promo code"}
         </button>
         {trailing}
       </div>

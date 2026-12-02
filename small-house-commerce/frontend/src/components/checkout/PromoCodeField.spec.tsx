@@ -19,7 +19,7 @@ describe("PromoCodeField", () => {
   });
 
   function open() {
-    fireEvent.click(screen.getByRole("button", { name: "Have a promo code?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enter promo code" }));
   }
 
   it("reports the discount for a valid code", async () => {
