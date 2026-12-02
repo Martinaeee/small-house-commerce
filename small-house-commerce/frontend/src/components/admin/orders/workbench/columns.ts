@@ -22,6 +22,7 @@ export type WorkbenchColumnKey =
   | "qty"
   | "unit"
   | "total"
+  | "cost"
   | "ship"
   | "at"
   | "note"
@@ -57,6 +58,7 @@ export const WORKBENCH_COLUMNS: WorkbenchColumn[] = [
   { key: "qty", labelKey: "orders_col_qty", width: 96, align: "right" },
   { key: "unit", labelKey: "orders_col_unit", width: 104, align: "right" },
   { key: "total", labelKey: "orders_col_total", width: 116, align: "right" },
+  { key: "cost", labelKey: "orders_col_est_cost", width: 132, align: "right" },
   { key: "ship", labelKey: "orders_col_ship_cost", width: 112, align: "right", defaultHidden: true },
   { key: "at", labelKey: "orders_col_at", width: 140 },
   { key: "note", labelKey: "orders_col_note", width: 160 },

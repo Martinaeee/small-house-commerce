@@ -393,6 +393,154 @@ export interface AdminOrderAttributionSummary {
   attributionTouchId: string | null;
 }
 
+export type AdminCostStatus =
+  | "PENDING"
+  | "SUCCESS"
+  | "PROFILE_UNCONFIGURED"
+  | "ADDRESS_UNMAPPED"
+  | "MISSING_PACKAGE_DATA"
+  | "RATE_UNAVAILABLE"
+  | "AMOUNT_MISMATCH"
+  | "API_ERROR";
+
+export type AdminCostPhase = "INITIAL" | "FULFILLMENT" | "MANUAL_RECHECK";
+export type AdminInsuranceKnowledge = "UNKNOWN" | "NOT_INSURED" | "INSURED";
+
+export interface AdminCostPhaseSummary {
+  status: AdminCostStatus;
+  estimatedTotal: string | null;
+}
+
+export interface AdminCostSummary {
+  status: AdminCostStatus;
+  phase: AdminCostPhase | null;
+  currency: string;
+  estimatedTotal: string | null;
+  insuranceKnowledge: AdminInsuranceKnowledge;
+  baseFreightPreVat: string | null;
+  freightVat: string | null;
+  codFeePreVat: string | null;
+  codFeeVat: string | null;
+  insuranceFee: string | null;
+  warehouse: string | null;
+  failureMessage: string | null;
+  initial: AdminCostPhaseSummary | null;
+  fulfillment: AdminCostPhaseSummary | null;
+}
+
+export interface AdminCostEstimate {
+  id: string;
+  phase: AdminCostPhase;
+  status: AdminCostStatus;
+  currency: string;
+  estimatedTotal: string | null;
+  baseFreightPreVat: string | null;
+  freightVat: string | null;
+  codCollectible: string | null;
+  codFeePreVat: string | null;
+  codFeeVat: string | null;
+  insuranceKnowledge: AdminInsuranceKnowledge;
+  insuranceFee: string | null;
+  originSnapshot: Record<string, unknown>;
+  destinationSnapshot: Record<string, unknown>;
+  packageSnapshot: Record<string, unknown>;
+  jtCode: string | null;
+  jtMessage: string | null;
+  attempts: number;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminJtCostHealth {
+  enabled: boolean;
+  pausedUntil: string | null;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  counts: {
+    pending: number;
+    unconfigured: number;
+    unmapped: number;
+    unavailable: number;
+  };
+}
+
+export interface AdminJtCargoHealth {
+  enabled: boolean;
+  pausedUntil: string | null;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  counts?: { due: number; unknownScans: number };
+  cost: AdminJtCostHealth;
+}
+
+export type AdminJtWarehouseProfileStatus = "ACTIVE" | "UNCONFIGURED" | "DISABLED";
+
+export interface AdminJtWarehouseProfileInput {
+  status: AdminJtWarehouseProfileStatus;
+  currency?: string;
+  paymentType?: number;
+  expressType?: string;
+  deliveryType?: string;
+  goodsType?: string;
+  sendProvince?: string;
+  sendCity?: string;
+  sendArea?: string;
+}
+
+export interface AdminJtWarehouseProfile {
+  id: string;
+  warehouseId: string;
+  warehouseName: string;
+  status: AdminJtWarehouseProfileStatus;
+  currency: string;
+  paymentType: number | null;
+  expressType: string | null;
+  deliveryType: string | null;
+  goodsType: string | null;
+  sendProvince: string | null;
+  sendCity: string | null;
+  sendArea: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AdminJtAddressMappingStatus =
+  | "AUTO_VERIFIED"
+  | "MANUAL_VERIFIED"
+  | "DISABLED";
+
+export interface AdminJtAddressMappingInput {
+  psgcProvince: string;
+  psgcCity: string;
+  psgcBarangay: string;
+  jtProvince: string;
+  jtCity: string;
+  jtArea: string;
+  status: AdminJtAddressMappingStatus;
+}
+
+export interface AdminJtAddressMapping {
+  id: string;
+  psgcKey: string;
+  psgcProvince: string;
+  psgcCity: string;
+  psgcBarangay: string | null;
+  jtProvince: string;
+  jtCity: string;
+  jtArea: string;
+  status: AdminJtAddressMappingStatus;
+  verifiedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminShippingCostRecheckReceipt {
+  estimateId: string;
+  phase: "MANUAL_RECHECK";
+  status: "PENDING";
+  queuedAt: string;
+}
+
 export interface AdminOrderListRow extends AdminOrderRow {
   customer: AdminOrderCustomer;
   /** The order's advertising number; null on organic/direct orders. */
@@ -439,6 +587,8 @@ export interface AdminOrderListRow extends AdminOrderRow {
   paymentChannel: string | null;
   /** The newest gateway attempt's state. */
   paymentAttemptStatus: string | null;
+  /** Absent when the current admin cannot view profit data. */
+  costSummary?: AdminCostSummary | null;
   verification: AdminVerificationSummary;
 }
 
@@ -833,6 +983,8 @@ export interface AdminOrderDetail extends Omit<AdminOrderListRow, "items"> {
     reason: string | null;
     createdAt: string;
   }[];
+  /** Absent when the current admin cannot view profit data. */
+  costEstimates?: AdminCostEstimate[];
   shipments: AdminShipment[];
   returnAcceptances?: AdminReturnAcceptance[];
 }
@@ -1990,6 +2142,36 @@ export interface AdminTeamMember {
   roles: { role: { code: AdminRoleCode; name: string } }[];
 }
 
+function warehouseProfileInput(
+  input: AdminJtWarehouseProfileInput,
+): AdminJtWarehouseProfileInput {
+  return {
+    status: input.status,
+    currency: input.currency,
+    paymentType: input.paymentType,
+    expressType: input.expressType,
+    deliveryType: input.deliveryType,
+    goodsType: input.goodsType,
+    sendProvince: input.sendProvince,
+    sendCity: input.sendCity,
+    sendArea: input.sendArea,
+  };
+}
+
+function addressMappingInput(
+  input: AdminJtAddressMappingInput,
+): AdminJtAddressMappingInput {
+  return {
+    psgcProvince: input.psgcProvince,
+    psgcCity: input.psgcCity,
+    psgcBarangay: input.psgcBarangay,
+    jtProvince: input.jtProvince,
+    jtCity: input.jtCity,
+    jtArea: input.jtArea,
+    status: input.status,
+  };
+}
+
 export const adminApi = {
   listCheckoutDrafts: (p: {
     search?: string;
@@ -2224,15 +2406,10 @@ export const adminApi = {
       { method: "POST", body: JSON.stringify(input) },
     ),
 
-  // --- J&T Cargo tracking ---
+  // --- J&T Cargo tracking and cost ---
 
-  getJtCargoHealth: (): Promise<{
-    enabled: boolean;
-    pausedUntil: string | null;
-    lastSuccessAt: string | null;
-    lastError: string | null;
-    counts?: { due: number; unknownScans: number };
-  }> => adminAuthedFetch("/api/v1/admin/jt-cargo/health"),
+  getJtCargoHealth: (): Promise<AdminJtCargoHealth> =>
+    adminAuthedFetch("/api/v1/admin/jt-cargo/health"),
 
   refreshJtTrace: (
     shipmentId: string,
@@ -2240,6 +2417,41 @@ export const adminApi = {
     adminAuthedFetch(
       `/api/v1/admin/jt-cargo/shipments/${encodeURIComponent(shipmentId)}/refresh`,
       { method: "POST" },
+    ),
+
+  recheckShippingCost: (orderId: string): Promise<AdminShippingCostRecheckReceipt> =>
+    adminAuthedFetch(
+      `/api/v1/admin/orders/${encodeURIComponent(orderId)}/shipping-cost/recheck`,
+      { method: "POST" },
+    ),
+
+  getJtWarehouseProfiles: (): Promise<AdminJtWarehouseProfile[]> =>
+    adminAuthedFetch("/api/v1/admin/jt-cargo/warehouse-profiles"),
+
+  updateJtWarehouseProfile: (
+    warehouseId: string,
+    input: AdminJtWarehouseProfileInput,
+  ): Promise<AdminJtWarehouseProfile> =>
+    adminAuthedFetch(
+      `/api/v1/admin/jt-cargo/warehouse-profiles/${encodeURIComponent(warehouseId)}`,
+      { method: "PUT", body: JSON.stringify(warehouseProfileInput(input)) },
+    ),
+
+  getJtAddressMappings: (): Promise<AdminJtAddressMapping[]> =>
+    adminAuthedFetch("/api/v1/admin/jt-cargo/address-mappings"),
+
+  saveJtAddressMapping: (
+    input: AdminJtAddressMappingInput,
+    id?: string,
+  ): Promise<AdminJtAddressMapping> =>
+    adminAuthedFetch(
+      id
+        ? `/api/v1/admin/jt-cargo/address-mappings/${encodeURIComponent(id)}`
+        : "/api/v1/admin/jt-cargo/address-mappings",
+      {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(addressMappingInput(input)),
+      },
     ),
 
   // --- RTO / return acceptance (stage 3B) ---

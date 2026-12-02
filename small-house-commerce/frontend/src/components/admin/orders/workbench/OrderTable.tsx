@@ -479,6 +479,54 @@ export function OrderTable({
                           </div>
                         );
                         break;
+                      case "cost": {
+                        const cost = row.costSummary;
+                        const amount = Number(cost?.estimatedTotal);
+                        if (
+                          !cost ||
+                          cost.status !== "SUCCESS" ||
+                          cost.estimatedTotal === null ||
+                          !Number.isFinite(amount) ||
+                          amount <= 0
+                        ) {
+                          const status =
+                            cost?.status === "SUCCESS" ? "RATE_UNAVAILABLE" : cost?.status;
+                          const label =
+                            status === "PROFILE_UNCONFIGURED"
+                              ? t("orders_cost_profile_unconfigured")
+                              : status === "ADDRESS_UNMAPPED"
+                                ? t("orders_cost_address_unmapped")
+                                : status === "MISSING_PACKAGE_DATA"
+                                  ? t("orders_cost_package_incomplete")
+                                  : status === "RATE_UNAVAILABLE"
+                                    ? t("orders_cost_rate_unavailable")
+                                    : status === "PENDING"
+                                      ? t("orders_cost_pending")
+                                      : status
+                                        ? t("orders_cost_quote_failed")
+                                        : "—";
+                          content = (
+                            <span className="text-[11px] font-semibold text-promo">
+                              {label}
+                            </span>
+                          );
+                        } else {
+                          content = (
+                            <span className="whitespace-nowrap tabular-nums text-ink">
+                              {pesoExact(cost.estimatedTotal)}
+                              {cost.insuranceKnowledge === "UNKNOWN" ? (
+                                <span
+                                  className="ml-1 text-[10px] text-ink-muted"
+                                  title={t("orders_cost_insurance_unknown_hint")}
+                                >
+                                  *
+                                </span>
+                              ) : null}
+                            </span>
+                          );
+                        }
+                        break;
+                      }
                       case "ship":
                         content = (
                           <span

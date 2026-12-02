@@ -15,6 +15,7 @@ import {
 } from "react";
 import { OrderProcessTimes } from "@/components/admin/orders/workbench/OrderProcessTimes";
 import { JtTracePanel } from "@/components/admin/orders/workbench/JtTracePanel";
+import { LogisticsCostPanel } from "@/components/admin/orders/workbench/LogisticsCostPanel";
 import { Badge } from "@/components/admin/Badge";
 import { Dialog } from "@/components/admin/Dialog";
 import { EmptyState } from "@/components/admin/EmptyState";
@@ -1291,6 +1292,19 @@ function OrderDetailPage(): ReactNode {
             ) : null}
             </Card>
           </div>
+        ) : null}
+
+        {canViewProfit ? (
+          <LogisticsCostPanel
+            estimates={order.costEstimates ?? []}
+            summary={order.costSummary ?? null}
+            canRecheck={canConfirmPerm}
+            onRecheck={async () => {
+              await adminApi.recheckShippingCost(order.id);
+              refetch();
+            }}
+            t={t}
+          />
         ) : null}
 
         {/* Attribution — M3: order-level snapshots vs attribution relation. */}

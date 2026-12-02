@@ -25,6 +25,7 @@ const api = vi.hoisted(() => ({
   customerOrderHistory: vi.fn(),
   getOrder: vi.fn(),
   handoverSummary: vi.fn(),
+  recheckShippingCost: vi.fn(),
 }));
 
 const navigation = vi.hoisted(() => ({ query: "" }));
@@ -184,7 +185,112 @@ beforeEach(() => {
     items: [],
     payments: [],
     sunrateAttempts: [],
+    shipments: [],
+    returnAcceptances: [],
+    costEstimates: [],
+    costSummary: costSummary(),
   }));
+  api.recheckShippingCost.mockResolvedValue({ estimateId: "e2", phase: "MANUAL_RECHECK", status: "PENDING", queuedAt: "2026-12-01T00:00:00Z" });
+});
+
+function costSummary() {
+  return {
+    status: "SUCCESS" as const, phase: "FULFILLMENT" as const, currency: "PHP", estimatedTotal: "100.00",
+    insuranceKnowledge: "UNKNOWN" as const, baseFreightPreVat: "85.00", freightVat: "10.20",
+    codFeePreVat: "4.00", codFeeVat: "0.80", insuranceFee: null, warehouse: "Bulacan", failureMessage: null,
+    initial: { status: "SUCCESS" as const, estimatedTotal: "90.00" },
+    fulfillment: { status: "SUCCESS" as const, estimatedTotal: "100.00" },
+  };
+}
+
+const COST_HEADERS = [
+  "initial_cost_status", "initial_estimated_total", "fulfillment_cost_status", "fulfillment_estimated_total",
+  "base_freight_pre_vat", "freight_vat", "cod_fee_pre_vat", "cod_fee_vat", "insurance_knowledge", "insurance_fee", "cost_warehouse", "cost_currency",
+];
+
+async function exportCurrentPage(): Promise<string> {
+  let blob: Blob | undefined;
+  URL.createObjectURL = vi.fn((value: Blob) => { blob = value; return "blob:orders"; });
+  URL.revokeObjectURL = vi.fn();
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  await userEvent.click(screen.getByRole("button", { name: "Export" }));
+  click.mockRestore();
+  expect(blob).toBeDefined();
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^﻿/, ""));
+    reader.readAsText(blob!);
+  });
+}
+
+describe("logistics cost evidence", () => {
+  it("appends a default-visible cost column to old preferences without unhiding ship", async () => {
+    window.localStorage.setItem("luwag_orders_columns_v1", JSON.stringify({ hidden: ["ship"], widths: {}, order: ["no", "customer", "total"] }));
+    api.listOrders.mockResolvedValue({ items: [row({ costSummary: costSummary() })], total: 100, page: 1, pageSize: 20 });
+    renderPage();
+    expect(await screen.findByText("₱100.00")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /^Est\. logistics cost/ })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /^Shipping \(cost\)/ })).not.toBeInTheDocument();
+    expect(screen.getByText("*")).toHaveAttribute("title", "Insurance not confirmed; known costs only.");
+    const listCalls = api.listOrders.mock.calls.length;
+    const csv = await exportCurrentPage();
+    const [header, values] = csv.split("\n");
+    expect(header.split(",").slice(-12)).toEqual(COST_HEADERS);
+    expect(header.split(",").filter(h => COST_HEADERS.includes(h))).toHaveLength(12);
+    expect(values).toContain('"SUCCESS","90.00","SUCCESS","100.00","85.00","10.20","4.00","0.80","UNKNOWN","","Bulacan","PHP"');
+    expect(csv.split("\n")).toHaveLength(2);
+    expect(api.getOrder).not.toHaveBeenCalled();
+    expect(api.listOrders).toHaveBeenCalledTimes(listCalls);
+  });
+
+  it("uses an explicit failure rather than zero and leaves unavailable CSV money empty", async () => {
+    api.listOrders.mockResolvedValue({ items: [row({ costSummary: {
+      ...costSummary(), status: "PROFILE_UNCONFIGURED", estimatedTotal: null, baseFreightPreVat: null, freightVat: null,
+      codFeePreVat: null, codFeeVat: null, initial: { status: "PROFILE_UNCONFIGURED", estimatedTotal: null }, fulfillment: null,
+    } })], total: 1, page: 1, pageSize: 20 });
+    renderPage();
+    expect(await screen.findByText("Warehouse profile not configured")).toBeInTheDocument();
+    expect(screen.queryByText("₱0.00")).not.toBeInTheDocument();
+    const csv = await exportCurrentPage();
+    expect(csv).toContain('"PROFILE_UNCONFIGURED","","","","","","","","UNKNOWN","","Bulacan","PHP"');
+  });
+
+  it("omits the cost column, column picker option, panel and all 12 CSV fields without profit permission", async () => {
+    perms.denied.add("REPORT_PROFIT_VIEW");
+    api.listOrders.mockResolvedValue({ items: [row({ costSummary: costSummary() })], total: 1, page: 1, pageSize: 20 });
+    renderPage();
+    await screen.findByText("PH100004");
+    expect(screen.queryByRole("columnheader", { name: /^Est\. logistics cost/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("₱100.00")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+    expect(screen.queryByRole("checkbox", { name: "Est. logistics cost" })).not.toBeInTheDocument();
+    const csv = await exportCurrentPage();
+    COST_HEADERS.forEach(header => expect(csv).not.toContain(header));
+    expect(csv).not.toContain("100.00");
+    await userEvent.click(screen.getByRole("button", { name: "PH100004" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Items" }));
+    await waitFor(() => expect(api.getOrder).toHaveBeenCalled());
+    expect(screen.queryByText("Logistics cost")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Recheck cost" })).not.toBeInTheDocument();
+    const prefs = JSON.parse(window.localStorage.getItem("luwag_orders_columns_v1") ?? "{}");
+    expect(prefs.hidden ?? []).not.toContain("cost");
+  });
+
+  it.each([true, false])("gates drawer recheck by ORDER_CONFIRM=%s and refetches the order/list after queuing", async (canConfirm) => {
+    if (!canConfirm) perms.denied.add("ORDER_CONFIRM");
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "PH100004" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Items" }));
+    expect(await screen.findByText("Logistics cost")).toBeInTheDocument();
+    const button = screen.queryByRole("button", { name: "Recheck cost" });
+    if (!canConfirm) { expect(button).not.toBeInTheDocument(); return; }
+    const detailCalls = api.getOrder.mock.calls.length;
+    const listCalls = api.listOrders.mock.calls.length;
+    await userEvent.click(button!);
+    expect(api.recheckShippingCost).toHaveBeenCalledWith("order-1");
+    await waitFor(() => expect(api.getOrder.mock.calls.length).toBeGreaterThan(detailCalls));
+    await waitFor(() => expect(api.listOrders.mock.calls.length).toBeGreaterThan(listCalls));
+  });
 });
 
 describe("current-page bulk selection", () => {

@@ -89,6 +89,21 @@ const QUEUES: { key: AdminOrderQueue; labelKey: TKey }[] = [
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+const COST_CSV_HEADERS = [
+  "initial_cost_status",
+  "initial_estimated_total",
+  "fulfillment_cost_status",
+  "fulfillment_estimated_total",
+  "base_freight_pre_vat",
+  "freight_vat",
+  "cod_fee_pre_vat",
+  "cod_fee_vat",
+  "insurance_knowledge",
+  "insurance_fee",
+  "cost_warehouse",
+  "cost_currency",
+] as const;
+
 // Payment statuses the dashboard links with (paymentStatus=FAILED). The URL
 // value stays a comma-separated set, like the status filter.
 const PAYMENT_STATUS_VALUES = [
@@ -129,6 +144,7 @@ function OrdersPageContent() {
   const canMergePerm = hasPermission("ORDER_MERGE");
   const canHandoverPerm = hasPermission("ORDER_HANDOVER");
   const canShipPerm = hasPermission("SHIPMENT_CREATE");
+  const canViewProfit = hasPermission("REPORT_PROFIT_VIEW");
 
   const router = useRouter();
   const pathname = usePathname();
@@ -517,6 +533,25 @@ function OrdersPageContent() {
     [colWidths, hiddenColumns, persistColumns],
   );
 
+  const permittedColumnOrder = useMemo(
+    () => canViewProfit ? columnOrder : columnOrder.filter((key) => key !== "cost"),
+    [canViewProfit, columnOrder],
+  );
+
+  const movePermittedColumn = useCallback(
+    (from: number, to: number) => {
+      if (canViewProfit) {
+        moveColumn(from, to);
+        return;
+      }
+      const fromKey = permittedColumnOrder[from];
+      const toKey = permittedColumnOrder[to];
+      if (!fromKey || !toKey) return;
+      moveColumn(columnOrder.indexOf(fromKey), columnOrder.indexOf(toKey));
+    },
+    [canViewProfit, columnOrder, moveColumn, permittedColumnOrder],
+  );
+
   const resetColumns = useCallback(() => {
     setHiddenColumns([...DEFAULT_HIDDEN_COLUMNS]);
     setColumnOrder([...DEFAULT_COLUMN_ORDER]);
@@ -547,10 +582,12 @@ function OrdersPageContent() {
     [columnOrder, hiddenColumns, persistColumns],
   );
 
-  const columns = useMemo(
-    () => visibleColumns(hiddenColumns, columnOrder),
-    [columnOrder, hiddenColumns],
-  );
+  const columns = useMemo(() => {
+    const visible = visibleColumns(hiddenColumns, columnOrder);
+    return canViewProfit
+      ? visible
+      : visible.filter((column) => column.key !== "cost");
+  }, [canViewProfit, columnOrder, hiddenColumns]);
 
   const toggleExpand = useCallback((orderId: string) => {
     setExpanded((prev) => {
@@ -766,6 +803,7 @@ function OrdersPageContent() {
       t("orders_col_at"),
       t("orders_col_address"),
     ];
+    if (canViewProfit) head.push(...COST_CSV_HEADERS);
     const lines = [head.join(",")];
     for (const row of rows) {
       const cells = [
@@ -795,6 +833,23 @@ function OrdersPageContent() {
               .join(", ")
           : "",
       ];
+      if (canViewProfit) {
+        const cost = row.costSummary;
+        cells.push(
+          cost?.initial?.status ?? "",
+          cost?.initial?.estimatedTotal ?? "",
+          cost?.fulfillment?.status ?? "",
+          cost?.fulfillment?.estimatedTotal ?? "",
+          cost?.baseFreightPreVat ?? "",
+          cost?.freightVat ?? "",
+          cost?.codFeePreVat ?? "",
+          cost?.codFeeVat ?? "",
+          cost?.insuranceKnowledge ?? "",
+          cost?.insuranceFee ?? "",
+          cost?.warehouse ?? "",
+          cost?.currency ?? "",
+        );
+      }
       lines.push(cells.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","));
     }
     const blob = new Blob([`﻿${lines.join("\n")}`], { type: "text/csv;charset=utf-8" });
@@ -804,7 +859,7 @@ function OrdersPageContent() {
     link.download = `luwag-orders-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-  }, [data, t]);
+  }, [canViewProfit, data, t]);
 
   // --- filter helpers --------------------------------------------------------
 
@@ -1015,9 +1070,9 @@ function OrdersPageContent() {
           optimizers={orderOptimizers}
           statusOptions={[]}
           hiddenColumns={hiddenColumns}
-          columnOrder={columnOrder}
+          columnOrder={permittedColumnOrder}
           onToggleColumn={toggleColumn}
-          onMoveColumn={moveColumn}
+          onMoveColumn={movePermittedColumn}
           onResetColumns={resetColumns}
           views={views}
           onApplyView={applyView}
@@ -1314,6 +1369,8 @@ function OrdersPageContent() {
         }
         canHandover={canHandoverPerm}
         canShip={canShipPerm}
+        canViewCost={canViewProfit}
+        canRecheckCost={canConfirmPerm}
         onOpenHandover={() => {
           if (drawerRow) setFulfillment({ kind: "handover", row: drawerRow });
         }}

@@ -58,6 +58,46 @@ describe("adminApi.listOrders", () => {
   });
 });
 
+describe("adminApi J&T cost", () => {
+  it("queues an order-level recheck and returns only the minimal receipt", async () => {
+    const receipt = { estimateId: "e1", phase: "MANUAL_RECHECK", status: "PENDING", queuedAt: "2026-12-01T00:00:00Z" };
+    authMock.fetch.mockResolvedValueOnce(receipt);
+    expect(await adminApi.recheckShippingCost("order/1")).toEqual(receipt);
+    expect(authMock.fetch).toHaveBeenCalledWith("/api/v1/admin/orders/order%2F1/shipping-cost/recheck", { method: "POST" });
+  });
+
+  it("preserves trace health alongside the nested cost health", async () => {
+    const health = {
+      enabled: true, pausedUntil: null, lastSuccessAt: null, lastError: null,
+      counts: { due: 3, unknownScans: 1 },
+      cost: { enabled: false, pausedUntil: null, lastSuccessAt: null, lastError: "unconfigured", counts: { pending: 2, unconfigured: 1, unmapped: 4, unavailable: 5 } },
+    };
+    authMock.fetch.mockResolvedValueOnce(health);
+    expect(await adminApi.getJtCargoHealth()).toEqual(health);
+  });
+
+  it("lists profiles and updates by warehouse id with a strict non-secret allowlist", async () => {
+    await adminApi.getJtWarehouseProfiles();
+    expect(authMock.fetch).toHaveBeenLastCalledWith("/api/v1/admin/jt-cargo/warehouse-profiles");
+    const body = { status: "ACTIVE" as const, currency: "PHP" as const, paymentType: 1, expressType: "GMA", deliveryType: "DOOR", goodsType: "HOME", sendProvince: "BULACAN", sendCity: "Guiguinto", sendArea: "Tabang" };
+    await adminApi.updateJtWarehouseProfile("wh/1", {
+      ...body, id: "profile-1", warehouseId: "wrong", warehouseName: "Bulacan", createdAt: "now", updatedAt: "now",
+      credentialKey: "secret", apiAccount: "secret", privateKey: "secret", customerCode: "secret", passwordCipher: "secret", unknown: "reject",
+    } as typeof body);
+    expect(authMock.fetch).toHaveBeenLastCalledWith("/api/v1/admin/jt-cargo/warehouse-profiles/wh%2F1", { method: "PUT", body: JSON.stringify(body) });
+  });
+
+  it("creates and edits mappings without sending derived keys or metadata", async () => {
+    await adminApi.getJtAddressMappings();
+    expect(authMock.fetch).toHaveBeenLastCalledWith("/api/v1/admin/jt-cargo/address-mappings");
+    const body = { psgcProvince: "Metro Manila", psgcCity: "Quezon City", psgcBarangay: "Kamuning", jtProvince: "METRO-MANILA", jtCity: "QUEZON", jtArea: "KAMUNING", status: "MANUAL_VERIFIED" as const };
+    await adminApi.saveJtAddressMapping({ ...body, psgcKey: "derived", id: "m1", verifiedAt: "now", unknown: "reject" } as typeof body);
+    expect(authMock.fetch).toHaveBeenLastCalledWith("/api/v1/admin/jt-cargo/address-mappings", { method: "POST", body: JSON.stringify(body) });
+    await adminApi.saveJtAddressMapping(body, "mapping/1");
+    expect(authMock.fetch).toHaveBeenLastCalledWith("/api/v1/admin/jt-cargo/address-mappings/mapping%2F1", { method: "PUT", body: JSON.stringify(body) });
+  });
+});
+
 describe("adminApi J&T trace", () => {
   it("refreshes a J&T trace through the admin endpoint", async () => {
     authMock.fetch.mockResolvedValueOnce({

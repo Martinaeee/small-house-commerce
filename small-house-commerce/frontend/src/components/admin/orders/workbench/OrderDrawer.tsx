@@ -24,6 +24,7 @@ import { useCustomerHistory } from "./useCustomerHistory";
 import { LogisticsEventDialog } from "./LogisticsEventDialog";
 import { ReturnAcceptanceDialog } from "./ReturnAcceptanceDialog";
 import { JtTracePanel } from "./JtTracePanel";
+import { LogisticsCostPanel } from "./LogisticsCostPanel";
 import { LOGISTICS_STATUS_KEYS } from "./logistics-labels";
 
 export type DrawerTab = "overview" | "verify" | "customer" | "goods" | "history";
@@ -42,6 +43,8 @@ export interface OrderDrawerProps {
   confirmBlockedReason: string | null;
   canHandover: boolean;
   canShip: boolean;
+  canViewCost?: boolean;
+  canRecheckCost?: boolean;
   onOpenHandover: () => void;
   onOpenShip: () => void;
   onOpenSign: () => void;
@@ -93,6 +96,8 @@ export function OrderDrawer({
   confirmBlockedReason,
   canHandover,
   canShip,
+  canViewCost = false,
+  canRecheckCost = false,
   onOpenHandover,
   onOpenShip,
   onOpenSign,
@@ -211,6 +216,13 @@ export function OrderDrawer({
     } finally {
       setJtTraceBusy((current) => (current === shipmentId ? null : current));
     }
+  }
+
+  async function recheckShippingCost(): Promise<void> {
+    if (!orderId) return;
+    await adminApi.recheckShippingCost(orderId);
+    onChanged?.();
+    setFulfillmentVersion((version) => version + 1);
   }
 
   const fulfillmentForOrder =
@@ -896,6 +908,16 @@ export function OrderDrawer({
                           ))}
                         </ul>
                       </div>
+                    ) : null}
+
+                    {canViewCost ? (
+                      <LogisticsCostPanel
+                        estimates={fulfillmentForOrder.detail.costEstimates ?? []}
+                        summary={fulfillmentForOrder.detail.costSummary ?? null}
+                        canRecheck={canRecheckCost}
+                        onRecheck={recheckShippingCost}
+                        t={t}
+                      />
                     ) : null}
 
                     {(fulfillmentForOrder.detail.returnAcceptances ?? []).length > 0 ? (
