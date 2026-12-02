@@ -270,6 +270,16 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
   // the authoritative amount when the order is created.
   const discountedTotal =
     total === null ? null : Math.max(0, total - (appliedPromo?.discountAmount ?? 0));
+  // "Total (COD)" only while cash on delivery is the one offered method;
+  // once two or more methods are live the neutral label avoids implying the
+  // chosen method is COD.
+  const enabledPaymentMethodCount = paymentMethods.methods.filter(
+    (method) => method.enabled,
+  ).length;
+  const totalLabel =
+    enabledPaymentMethodCount <= 1 && paymentMethod === "COD"
+      ? "Total (COD)"
+      : "Total";
   // Checkout lines carry their own enriched thumbnails (cart summary data /
   // Buy Now product cover), so no product-by-slug image recovery is needed.
 
@@ -812,15 +822,30 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
                   <dd className="font-semibold text-ink">Free</dd>
                 </div>
                 <div className="flex justify-between border-t border-border pt-3 text-base">
-                  <dt className="font-semibold text-ink">
-                    {paymentMethod === "COD" ? "Total (COD)" : "Total"}
+                  <dt data-testid="checkout-total-label" className="font-semibold text-ink">
+                    {totalLabel}
                   </dt>
                   <dd className="font-bold text-ink">
                     {discountedTotal !== null ? formatPrice(discountedTotal) : "Calculated at checkout"}
                   </dd>
                 </div>
               </dl>
-            ) : null}
+            ) : (
+              <dl className="flex flex-col gap-2.5 text-sm">
+                <div className="flex justify-between">
+                  <dt className="text-ink-secondary">Shipping</dt>
+                  <dd className="font-semibold text-ink">Free</dd>
+                </div>
+                <div className="flex justify-between border-t border-border pt-3 text-base">
+                  <dt data-testid="checkout-total-label" className="font-semibold text-ink">
+                    {totalLabel}
+                  </dt>
+                  <dd className="font-bold text-ink">
+                    {discountedTotal !== null ? formatPrice(discountedTotal) : "Calculated at checkout"}
+                  </dd>
+                </div>
+              </dl>
+            )}
 
             {/* The payment choice belongs inside the receipt: right under the
                 total it explains, and above the promo code. */}

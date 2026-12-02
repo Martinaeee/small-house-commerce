@@ -534,9 +534,17 @@ describe("CheckoutForm mobile summary order", () => {
     expect(within(compact).getByText("₱4,599.00")).toHaveClass("line-through");
     expect(within(compact).getByText("₱3,699.00")).toBeInTheDocument();
 
-    // The receipt rows stay folded; the item row already carries the prices.
+    // Only the detailed rows stay folded; shipping and the total always show.
     expect(screen.queryByText("Item Subtotal")).toBeNull();
-    expect(screen.queryByText("Total (COD)")).toBeNull();
+    expect(screen.getByText("Shipping").nextElementSibling).toHaveTextContent(
+      "Free",
+    );
+    expect(screen.getByTestId("checkout-total-label")).toHaveTextContent(
+      "Total (COD)",
+    );
+    expect(
+      screen.getByTestId("checkout-total-label").nextElementSibling,
+    ).toHaveTextContent("₱3,699.00");
     expect(screen.getByTestId("checkout-payment-section")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Have a promo code?" })).toBeInTheDocument();
     expect(screen.getByTestId("checkout-notes-toggle")).toBeInTheDocument();
@@ -549,21 +557,52 @@ describe("CheckoutForm mobile summary order", () => {
     render(<CheckoutForm itemsParam="item-1" />);
 
     expect(screen.queryByText("Item Subtotal")).toBeNull();
-    expect(screen.queryByText("Total (COD)")).toBeNull();
-    expect(screen.queryByText("Shipping")).toBeNull();
     expect(screen.queryByText("You save")).toBeNull();
+    expect(screen.getByText("Shipping")).toBeInTheDocument();
+    expect(screen.getByTestId("checkout-total-label")).toHaveTextContent(
+      "Total (COD)",
+    );
 
     await user.click(screen.getByTestId("checkout-summary-toggle"));
     expect(screen.getByTestId("checkout-summary-toggle")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Item Subtotal")).toBeInTheDocument();
-    expect(screen.getByText("Total (COD)")).toBeInTheDocument();
+    expect(screen.getByTestId("checkout-total-label")).toHaveTextContent(
+      "Total (COD)",
+    );
     expect(screen.getByText("Shipping").nextElementSibling).toHaveTextContent("Free");
     expect(screen.getByText("You save").nextElementSibling).toHaveTextContent("−₱900.00");
 
     await user.click(screen.getByTestId("checkout-summary-toggle"));
     expect(screen.queryByText("Item Subtotal")).toBeNull();
-    expect(screen.queryByText("Total (COD)")).toBeNull();
-    expect(screen.queryByText("Shipping")).toBeNull();
+    expect(screen.queryByText("You save")).toBeNull();
+    expect(screen.getByText("Shipping")).toBeInTheDocument();
+    expect(screen.getByTestId("checkout-total-label")).toHaveTextContent(
+      "Total (COD)",
+    );
+  });
+
+  it("uses the neutral Total label once two or more payment methods are enabled", async () => {
+    apiMock.getPaymentMethods.mockResolvedValue({
+      codEnabled: true,
+      revision: 0,
+      methods: [
+        { id: "COD", enabled: true },
+        { id: "CARD", enabled: true },
+        { id: "GCASH", enabled: true },
+        { id: "BPI", enabled: false },
+      ],
+    });
+    mockSummaryLines();
+    render(<CheckoutForm itemsParam="item-1" />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("checkout-total-label")).toHaveTextContent(
+        "Total",
+      ),
+    );
+    expect(screen.getByTestId("checkout-total-label")).not.toHaveTextContent(
+      "Total (COD)",
+    );
   });
 
   it("places the payment choice inside the summary, under the total and above the promo code", async () => {

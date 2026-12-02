@@ -110,7 +110,12 @@ describe("CheckoutForm payment method", () => {
     expect(screen.getByTestId("payment-method-card")).toBeInTheDocument();
     expect(screen.queryByTestId("payment-method-gcash")).toBeNull();
     await user.click(screen.getByTestId("checkout-summary-toggle"));
-    expect(screen.getByText("Total (COD)")).toBeInTheDocument();
+    expect(screen.getByTestId("checkout-total-label")).toHaveTextContent(
+      "Total",
+    );
+    expect(screen.getByTestId("checkout-total-label")).not.toHaveTextContent(
+      "Total (COD)",
+    );
   });
 
   it("hides cash on delivery and its label when the server switched it off", async () => {
