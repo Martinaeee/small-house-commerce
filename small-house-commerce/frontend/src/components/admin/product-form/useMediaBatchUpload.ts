@@ -14,6 +14,8 @@ export interface MediaUploadTarget {
   onAddMedia: (media: UploadedMedia) => void;
   kind?: "image" | "video";
   operation?: "ADD" | "REPLACE";
+  /** "product-image" keeps GIFs as images for card-media slots. */
+  profile?: "product" | "product-image";
 }
 
 export interface MediaBatchFile {
@@ -31,16 +33,16 @@ export interface MediaBatchUpload {
   dismiss(key: string): void;
 }
 
-export function useMediaBatchUpload({ disabled = false, isTargetAvailable, uploader, onUploadingChange }: { disabled?: boolean; isTargetAvailable?: (key: string) => boolean; uploader?: (file: File, contentType: string) => Promise<{ url: string }>; onUploadingChange?: (pending: boolean) => void }): MediaBatchUpload {
+export function useMediaBatchUpload({ disabled = false, isTargetAvailable, uploader, onUploadingChange, profile }: { disabled?: boolean; isTargetAvailable?: (key: string) => boolean; uploader?: (file: File, contentType: string, profile?: "product" | "product-image") => Promise<{ url: string; mediaType?: "IMAGE" | "VIDEO" }>; onUploadingChange?: (pending: boolean) => void; profile?: "product" | "product-image" }): MediaBatchUpload {
   const { t } = useAdminI18n();
   const [results, setResults] = useState<Record<string, MediaBatchFile[]>>({});
   const [targetKey, setTargetKey] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const mounted = useRef(false);
   const inFlight = useRef(false);
-  const guards = useRef({ disabled, isTargetAvailable, uploader, onUploadingChange });
+  const guards = useRef({ disabled, isTargetAvailable, uploader, onUploadingChange, profile });
 
-  useEffect(() => { guards.current = { disabled, isTargetAvailable, uploader, onUploadingChange }; }, [disabled, isTargetAvailable, uploader, onUploadingChange]);
+  useEffect(() => { guards.current = { disabled, isTargetAvailable, uploader, onUploadingChange, profile }; }, [disabled, isTargetAvailable, uploader, onUploadingChange, profile]);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -48,7 +50,7 @@ export function useMediaBatchUpload({ disabled = false, isTargetAvailable, uploa
 
   async function upload(picked: readonly File[], target: MediaUploadTarget): Promise<void> {
     if (!mounted.current || guards.current.disabled || inFlight.current || picked.length === 0) return;
-    const { key, onAddMedia, kind: fixedKind, operation = "ADD" } = target;
+    const { key, onAddMedia, kind: fixedKind, operation = "ADD", profile: targetProfile } = target;
     const stoppedReason = (): string | null => {
       if (guards.current.disabled) return t("product_media_batch_stopped");
       if (guards.current.isTargetAvailable && !guards.current.isTargetAvailable(key)) return t("product_media_batch_target_missing");
@@ -92,14 +94,17 @@ export function useMediaBatchUpload({ disabled = false, isTargetAvailable, uploa
         }
         updateFile(index, { status: "uploading" });
         try {
-          const result = await uploadFile(file, contentType);
+          const uploadProfile = targetProfile ?? guards.current.profile;
+          const result = uploadProfile
+            ? await uploadFile(file, contentType, uploadProfile)
+            : await uploadFile(file, contentType);
           if (!mounted.current) return;
           const stopped = stoppedReason();
           if (stopped) {
             failRemaining(stopped);
             break;
           }
-          onAddMedia({ url: result.url, type: kind === "video" ? "VIDEO" : "IMAGE" });
+          onAddMedia({ url: result.url, type: result.mediaType ?? (kind === "video" ? "VIDEO" : "IMAGE") });
           updateFile(index, { status: "uploaded" });
         } catch {
           if (!mounted.current) return;

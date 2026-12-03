@@ -53,4 +53,28 @@ export class CosStorage {
       );
     });
   }
+
+  /** Content-Length for a stored asset; null when the object is missing. */
+  headObject(key: string): Promise<number | null> {
+    return new Promise((resolve) => {
+      this.client.headObject(
+        {
+          Bucket: this.settings.bucket,
+          Region: this.settings.region,
+          Key: key,
+        },
+        (error, data) => {
+          if (error) {
+            resolve(null);
+            return;
+          }
+          const headers = (data as { headers?: Record<string, string> }).headers ?? {};
+          const length = Number(
+            headers['content-length'] ?? headers['Content-Length'] ?? 0,
+          );
+          resolve(Number.isFinite(length) && length > 0 ? length : null);
+        },
+      );
+    });
+  }
 }

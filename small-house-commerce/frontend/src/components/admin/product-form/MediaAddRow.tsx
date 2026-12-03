@@ -67,7 +67,7 @@ export function MediaAddRow({ disabled = false, onAddMedia, batchUpload, targetK
 }): ReactNode {
   const { t } = useAdminI18n();
   const fileRef = useRef<HTMLInputElement>(null);
-  const localBatch = useMediaBatchUpload({ disabled });
+  const localBatch = useMediaBatchUpload({ disabled, profile: "product" });
   const batch = batchUpload ?? localBatch;
   const [urlDraft, setUrlDraft] = useState("");
   const [urlType, setUrlType] = useState<UploadedMedia["type"]>("IMAGE");

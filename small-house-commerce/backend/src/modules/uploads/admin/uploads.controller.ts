@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -59,12 +60,25 @@ export class AdminUploadsController {
    * size cap follows the media kind — 5 MB images, 100 MB videos.
    */
   @Post()
-  async upload(@Req() req: Request) {
+  async upload(@Req() req: Request, @Query('profile') profile?: string) {
     const contentType = req.headers['content-type']?.split(';')[0]?.trim() ?? '';
     const body = await readRawBody(req, maxBytesFor(contentType));
     if (body.length === 0) {
       throw new BadRequestException('Upload body missing — send the file bytes directly');
     }
-    return this.uploads.saveMedia(body, contentType);
+    if (
+      profile !== undefined &&
+      profile !== 'product' &&
+      profile !== 'product-image'
+    ) {
+      throw new BadRequestException(`Unsupported upload profile: ${profile}`);
+    }
+    return this.uploads.saveMedia(
+      body,
+      contentType,
+      profile === 'product' || profile === 'product-image'
+        ? { profile }
+        : undefined,
+    );
   }
 }

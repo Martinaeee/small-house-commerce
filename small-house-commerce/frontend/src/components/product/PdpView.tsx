@@ -8,6 +8,7 @@ import { PdpQuickCodOrderSlot } from "./PdpQuickCodOrderSlot";
 import { PdpRecommendations } from "./PdpRecommendations";
 import { PdpQuickRecommendations } from "./PdpQuickRecommendations";
 import { ProductFeedback } from "./ProductFeedback";
+import { PdpPerformanceReporter } from "./PdpPerformanceReporter";
 import { RecentlyViewed } from "@/components/home/RecentlyViewed";
 import { TrustBar } from "@/components/ui/TrustBar";
 import mobileStyles from "./PdpMobile.module.css";
@@ -57,6 +58,7 @@ export async function PdpView({
         }}
       />
       <Suspense fallback={null}>
+        <PdpPerformanceReporter productId={product.id} />
         <PdpPurchaseProvider
           product={product}
           initialVariantId={initialVariantId}

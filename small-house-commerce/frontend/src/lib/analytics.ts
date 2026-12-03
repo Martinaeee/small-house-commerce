@@ -32,7 +32,8 @@ export type FirstPartyEventName =
   | "ADDRESS_DIALOG_CLOSE"
   | "CHECKOUT_REGION_PICKER_OPENED"
   | "CHECKOUT_REGION_SELECTED"
-  | "CHECKOUT_VALIDATION_BLOCKED";
+  | "CHECKOUT_VALIDATION_BLOCKED"
+  | "PDP_MEDIA_PERFORMANCE";
 
 export type DeviceType = "desktop" | "tablet" | "mobile";
 

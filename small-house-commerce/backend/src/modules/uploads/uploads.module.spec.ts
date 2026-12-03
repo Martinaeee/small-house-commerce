@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { UploadsModule } from './uploads.module.js';
 import { UploadsService } from './uploads.service.js';
 import { VideoTranscoderService } from './video-transcoder.service.js';
+import { ProductMediaOptimizerService } from './product-media-optimizer.service.js';
 
 describe('UploadsModule provider boundary', () => {
   it('exports UploadsService for StorefrontShellModule injection', () => {
@@ -23,6 +24,7 @@ describe('UploadsModule provider boundary', () => {
         UploadsService,
         { provide: ConfigService, useValue: { get: () => null } },
         { provide: VideoTranscoderService, useValue: { transcode: () => null } },
+        { provide: ProductMediaOptimizerService, useValue: { optimize: () => null } },
       ],
     }).compile();
     try {

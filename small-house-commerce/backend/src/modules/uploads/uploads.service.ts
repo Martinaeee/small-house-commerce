@@ -1,12 +1,16 @@
-import { BadRequestException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PresignUploadInput } from './dto/upload.dto.js';
 import { CosStorage, isCompleteCos, type CosSettings } from './cos-storage.js';
 import { buildR2PresignedPutUrl, type PresignResult, type R2Settings } from './r2-presign.js';
 import { VideoTranscoderService } from './video-transcoder.service.js';
+import {
+  ProductMediaOptimizerService,
+  type ProductMediaProfile,
+} from './product-media-optimizer.service.js';
 
 const EXTENSION_BY_TYPE: Record<string, 'jpg' | 'png' | 'webp' | 'gif' | 'mp4' | 'webm' | 'mov'> = {
   'image/jpeg': 'jpg',
@@ -40,17 +44,37 @@ export type ProcessedUploadResult = {
   durable: boolean;
 };
 
+export interface SaveMediaOptions {
+  /** Product media goes through the PDP-specific image/GIF/video pipeline. */
+  profile?: ProductMediaProfile;
+}
+
+export interface SavedMediaResult {
+  url: string;
+  key: string;
+  mediaType: 'IMAGE' | 'VIDEO';
+  originalBytes: number;
+  bytes: number;
+  optimized: boolean;
+  width?: number;
+  height?: number;
+  durationSeconds?: number;
+}
+
 export function maxBytesFor(contentType: string): number {
   return VIDEO_TYPES.has(contentType) ? VIDEO_MAX_BYTES : UPLOAD_MAX_BYTES;
 }
 
 @Injectable()
 export class UploadsService {
+  private readonly logger = new Logger(UploadsService.name);
   private cosStorage: CosStorage | null | undefined;
 
   constructor(
     private readonly config: ConfigService,
     @Inject(VideoTranscoderService) private readonly transcoder?: VideoTranscoderService,
+    @Inject(ProductMediaOptimizerService)
+    private readonly productOptimizer?: ProductMediaOptimizerService,
   ) {}
 
   /** Built once per process; null keeps uploads on local disk. */
@@ -165,7 +189,11 @@ export class UploadsService {
    * (catalog/<year>/<uuid>.<ext>) so a later storage switch only changes the
    * base URL.
    */
-  async saveMedia(buffer: Buffer, contentType: string): Promise<{ url: string; key: string }> {
+  async saveMedia(
+    buffer: Buffer,
+    contentType: string,
+    options: SaveMediaOptions = {},
+  ): Promise<SavedMediaResult> {
     let ext = EXTENSION_BY_TYPE[contentType];
     if (!ext) {
       throw new BadRequestException(`Unsupported media type: ${contentType}`);
@@ -182,40 +210,113 @@ export class UploadsService {
       );
     }
 
-    // Product clips arrive as raw phone/API exports; a uniform faststart
-    // H.264 re-encode keeps the buyer-side start time in seconds. Any
-    // transcoder decline (missing ffmpeg, timeout, grown file) stores the
-    // original bytes — the upload itself never fails.
     let payload = buffer;
     let payloadType = contentType;
-    if (
+    let mediaType: 'IMAGE' | 'VIDEO' = VIDEO_TYPES.has(contentType) ? 'VIDEO' : 'IMAGE';
+    let width: number | undefined;
+    let height: number | undefined;
+    let durationSeconds: number | undefined;
+    let optimized = false;
+
+    if (options.profile && this.productOptimizer) {
+      const outcome = await this.productOptimizer.optimize(
+        buffer,
+        contentType,
+        options.profile,
+      );
+      if (
+        outcome &&
+        outcome.buffer.length > 0 &&
+        outcome.buffer.length < buffer.length
+      ) {
+        payload = outcome.buffer;
+        payloadType = outcome.contentType;
+        mediaType = outcome.mediaType;
+        width = outcome.width;
+        height = outcome.height;
+        durationSeconds = outcome.durationSeconds;
+        optimized = true;
+      }
+    } else if (
       this.transcoder &&
       VIDEO_TYPES.has(contentType) &&
       contentType !== 'video/webm' &&
       buffer.length >= VIDEO_TRANSCODE_MIN_BYTES
     ) {
+      // Product clips arrive as raw phone/API exports; a uniform faststart
+      // H.264 re-encode keeps the buyer-side start time in seconds. Any
+      // transcoder decline (missing ffmpeg, timeout, grown file) stores the
+      // original bytes — the upload itself never fails.
       const outcome = await this.transcoder.transcode(buffer, contentType);
       if (outcome && outcome.buffer.length > 0 && outcome.buffer.length < buffer.length) {
         payload = outcome.buffer;
         payloadType = outcome.contentType;
+        optimized = true;
       }
     }
     ext = EXTENSION_BY_TYPE[payloadType] ?? ext;
 
     const year = new Date().getUTCFullYear();
     const key = `catalog/${year}/${randomUUID()}.${ext}`;
+    const result: SavedMediaResult = {
+      url: `/uploads/${key}`,
+      key,
+      mediaType,
+      originalBytes: buffer.length,
+      bytes: payload.length,
+      optimized,
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+    };
     const cos = this.cos();
     if (cos) {
       await this.putCos(cos, key, payload, payloadType);
+      // Product videos must also exist on the local volume: COS fallback does
+      // not implement Range, and Safari needs 206 for reliable playback.
+      if (options.profile && mediaType === 'VIDEO') {
+        await this.writeLocalCopy(key, payload).catch((error: unknown) => {
+          this.logger.warn(
+            `local video copy failed for ${key}: ${(error as Error).message}`,
+          );
+        });
+      }
       // Same relative URL contract as the local branch: see cos-fallback.ts.
-      return { url: `/uploads/${key}`, key };
+      return result;
     }
 
+    await this.writeLocalCopy(key, payload);
+    return result;
+  }
+
+  private async writeLocalCopy(key: string, payload: Buffer): Promise<void> {
     const dir = this.config.get<string>('upload.dir') ?? join(process.cwd(), 'uploads');
     const abs = join(dir, key);
-    await mkdir(join(dir, `catalog/${year}`), { recursive: true });
+    await mkdir(join(dir, key.split('/').slice(0, -1).join('/')), {
+      recursive: true,
+    });
     await writeFile(abs, payload);
-    return { url: `/uploads/${key}`, key };
+  }
+
+  /** Byte size for a stored media URL, used by the admin media report. */
+  async mediaSize(url: string): Promise<number | null> {
+    const key = mediaKey(url);
+    if (key) {
+      const dir = this.config.get<string>('upload.dir') ?? join(process.cwd(), 'uploads');
+      try {
+        return (await stat(join(dir, key))).size;
+      } catch {
+        // COS-only assets are the norm after the storage migration.
+      }
+      const cos = this.cos();
+      if (cos) {
+        const size = await cos.headObject(key);
+        if (size !== null) return size;
+      }
+    }
+    // Remote media is left unmeasured: product uploads live under /uploads/,
+    // and HEADing arbitrary operator-supplied URLs would be an SSRF vector.
+    return null;
   }
 }
 
@@ -229,4 +330,10 @@ function isCompleteR2(
       value.bucket &&
       value.publicBaseUrl,
   );
+}
+
+function mediaKey(url: string): string | null {
+  if (!url.startsWith('/uploads/')) return null;
+  const key = url.slice('/uploads/'.length).split('?')[0];
+  return key && !key.includes('..') ? key : null;
 }

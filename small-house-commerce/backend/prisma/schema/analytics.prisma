@@ -42,6 +42,9 @@ enum AnalyticsEventName {
   CHECKOUT_REGION_PICKER_OPENED
   CHECKOUT_REGION_SELECTED
   CHECKOUT_VALIDATION_BLOCKED
+  /// PDP media performance sample: LCP and transferred media bytes at load,
+  /// then the full-page totals when the shopper leaves. Numbers only; no PII.
+  PDP_MEDIA_PERFORMANCE
 }
 
 model AnalyticsEvent {

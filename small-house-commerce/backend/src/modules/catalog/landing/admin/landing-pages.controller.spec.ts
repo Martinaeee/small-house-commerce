@@ -57,7 +57,14 @@ const own: MarketingAccount = { id: 'optimizer-a', permissions: ['MARKETING_VIEW
 function mediaFixture(ownerUserId: string | null = own.id) {
   const pages = { getDraft: vi.fn().mockResolvedValue({ ownerUserId }) };
   const uploads = new UploadsService({ get: () => null } as never);
-  const save = vi.spyOn(uploads, 'saveMedia').mockResolvedValue({ url: '/uploads/catalog/test.jpg', key: 'catalog/test.jpg' });
+  const save = vi.spyOn(uploads, 'saveMedia').mockResolvedValue({
+    url: '/uploads/catalog/test.jpg',
+    key: 'catalog/test.jpg',
+    mediaType: 'IMAGE',
+    originalBytes: 1,
+    bytes: 1,
+    optimized: false,
+  });
   return { pages, save, controller: new AdminLandingPagesController(pages as never, uploads) };
 }
 function rawRequest(buffer = Buffer.from('raw-file'), contentType = 'image/jpeg; charset=binary'): Request {
@@ -75,7 +82,14 @@ describe('page-authorized media uploads', () => {
   it('uploads raw bytes for an owned page without requiring product management', async () => {
     const { controller, pages, save } = mediaFixture();
     expect(controller.uploadMedia).toBeTypeOf('function');
-    await expect(controller.uploadMedia('page-1', rawRequest(), own)).resolves.toEqual({ url: '/uploads/catalog/test.jpg', key: 'catalog/test.jpg' });
+    await expect(controller.uploadMedia('page-1', rawRequest(), own)).resolves.toEqual({
+      url: '/uploads/catalog/test.jpg',
+      key: 'catalog/test.jpg',
+      mediaType: 'IMAGE',
+      originalBytes: 1,
+      bytes: 1,
+      optimized: false,
+    });
     expect(pages.getDraft).toHaveBeenCalledWith('page-1', own);
     expect(save).toHaveBeenCalledWith(Buffer.from('raw-file'), 'image/jpeg');
   });

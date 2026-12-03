@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -32,12 +33,16 @@ import {
 } from '../dto/catalog-graph.dto.js';
 import { CatalogGraphMaterializationRequiredError } from '../catalog-graph.service.js';
 import { ProductsService } from '../products.service.js';
+import { ProductMediaReportService } from '../product-media-report.service.js';
 
 @Controller('admin/products')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Permissions('PRODUCT_MANAGE')
 export class AdminProductsController {
-  constructor(private readonly products: ProductsService) {}
+  constructor(
+    private readonly products: ProductsService,
+    private readonly mediaReport: ProductMediaReportService,
+  ) {}
 
   @Get()
   list(
@@ -60,6 +65,14 @@ export class AdminProductsController {
     return this.products.listPdpBannerHistory(
       Number.isFinite(parsed) ? parsed : 20,
     );
+  }
+
+  // Media tab's weight/load report; literal suffix so ':id' stays unambiguous.
+  @Get(':id/media-report')
+  async getMediaReport(@Param('id') id: string) {
+    const report = await this.mediaReport.get(id);
+    if (!report) throw new NotFoundException('Product not found');
+    return report;
   }
 
   @Get(':id')

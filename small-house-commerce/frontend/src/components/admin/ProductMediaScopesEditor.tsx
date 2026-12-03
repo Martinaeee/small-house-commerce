@@ -103,7 +103,7 @@ export function ProductMediaScopesEditor({
   batchUpload?: MediaBatchUpload;
 }): ReactNode {
   const { t } = useAdminI18n();
-  const localBatch = useMediaBatchUpload({ disabled: pending });
+  const localBatch = useMediaBatchUpload({ disabled: pending, profile: "product" });
   const uploadTask = batchUpload ?? localBatch;
   const mediaBusy = pending || uploadTask.uploading;
   const persistedShared = draft.media.filter(

@@ -1308,7 +1308,7 @@ export function ProductForm({
       ...cardDraft.variants.flatMap(row => (["cover", "hover"] as const).map(slot => `card:${entityRowKey(row)}:${slot}`)),
     ]),
   ]);
-  const batchUpload = useMediaBatchUpload({ disabled: pending, isTargetAvailable: (key) => uploadTargets.has(key) });
+  const batchUpload = useMediaBatchUpload({ disabled: pending, isTargetAvailable: (key) => uploadTargets.has(key), profile: "product" });
   // Scoped receipts live inside their option-value/variant details, which can be
   // collapsed or disappear with the active driver, so their failures are also
   // surfaced here — a failed filename must never be hidden by a closed scope.
@@ -2045,6 +2045,7 @@ export function ProductForm({
 
         {activeTab === "media" && (
           <ProductMediaPanel
+            productId={productId}
             graphLocked={graphLocked}
             graphVersion={value.graph?.catalogGraphVersion ?? 0}
             pending={pending}

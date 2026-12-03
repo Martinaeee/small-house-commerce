@@ -63,3 +63,40 @@ it("does not append or continue uploading after the original target disappears",
   expect(screen.getByRole("alert")).toHaveTextContent("b.jpg");
   expect(upload).toHaveBeenCalledTimes(1);
 });
+
+function ProfileHarness({ uploader, profile, targetProfile }: {
+  uploader: (file: File, contentType: string, profile?: "product" | "product-image") => Promise<{ url: string; mediaType?: "IMAGE" | "VIDEO" }>;
+  profile?: "product" | "product-image";
+  targetProfile?: "product" | "product-image";
+}) {
+  const [media, setMedia] = useState<UploadedMedia[]>([]);
+  const batch = useMediaBatchUpload({ uploader, profile });
+  return (
+    <>
+      <button type="button" onClick={() => void batch.upload([new File(["g"], "a.gif", { type: "image/gif" })], {
+        key: "gallery",
+        profile: targetProfile,
+        onAddMedia: (row) => setMedia((previous) => [...previous, row]),
+      })}>upload gif</button>
+      <output data-testid="media">{JSON.stringify(media)}</output>
+    </>
+  );
+}
+
+it("passes the hook profile and uses the server's converted media type", async () => {
+  const uploader = vi.fn(async () => ({ url: "/uploads/a.mp4", mediaType: "VIDEO" as const }));
+  render(<AdminI18nProvider><ProfileHarness uploader={uploader} profile="product" /></AdminI18nProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "upload gif" }));
+  await waitFor(() => expect(screen.getByTestId("media")).toHaveTextContent("/uploads/a.mp4"));
+  expect(uploader).toHaveBeenCalledWith(expect.any(File), "image/gif", "product");
+  expect(JSON.parse(screen.getByTestId("media").textContent!)).toEqual([
+    { url: "/uploads/a.mp4", type: "VIDEO" },
+  ]);
+});
+
+it("lets a target override the hook profile", async () => {
+  const uploader = vi.fn(async () => ({ url: "/uploads/a.webp", mediaType: "IMAGE" as const }));
+  render(<AdminI18nProvider><ProfileHarness uploader={uploader} profile="product" targetProfile="product-image" /></AdminI18nProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "upload gif" }));
+  await waitFor(() => expect(uploader).toHaveBeenCalledWith(expect.any(File), "image/gif", "product-image"));
+});

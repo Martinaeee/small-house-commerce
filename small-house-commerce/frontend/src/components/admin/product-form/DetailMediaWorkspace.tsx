@@ -33,7 +33,7 @@ export interface DetailMediaWorkspaceProps {
 
 export function DetailMediaWorkspace({ blocks, pending, highlightKey = null, fieldErrors = {}, batchUpload, scopeOptions, onAddMedia, onPatch, onMove, onReorder, onRemove }: DetailMediaWorkspaceProps): ReactNode {
   const { t } = useAdminI18n();
-  const localBatch = useMediaBatchUpload({ disabled: pending });
+  const localBatch = useMediaBatchUpload({ disabled: pending, profile: "product" });
   const uploadTask = batchUpload ?? localBatch;
   const [batchScope, setBatchScope] = useState("");
   // Rows ticked for a carousel action; pruned to live keys every render so a

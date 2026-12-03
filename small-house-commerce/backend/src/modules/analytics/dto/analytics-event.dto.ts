@@ -25,6 +25,7 @@ export const analyticsEventNames = [
   'CHECKOUT_REGION_PICKER_OPENED',
   'CHECKOUT_REGION_SELECTED',
   'CHECKOUT_VALIDATION_BLOCKED',
+  'PDP_MEDIA_PERFORMANCE',
 ] as const;
 
 export const analyticsEventSchema = z

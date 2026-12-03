@@ -68,7 +68,7 @@ export function SharedMediaWorkspace({
   onAddMedia,
 }: SharedMediaWorkspaceProps): ReactNode {
   const { t } = useAdminI18n();
-  const localBatch = useMediaBatchUpload({ disabled: locked });
+  const localBatch = useMediaBatchUpload({ disabled: locked, profile: "product" });
   const uploadTask = batchUpload ?? localBatch;
   const pending = locked || uploadTask.uploading;
   const [activeIndex, setActiveIndex] = useState<number | null>(null);

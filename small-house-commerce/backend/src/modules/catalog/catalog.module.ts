@@ -42,6 +42,7 @@ import { StorefrontLandingPagesController } from './landing/storefront/landing-p
 import { CategoriesService } from './categories.service.js';
 import { CatalogGraphService } from './catalog-graph.service.js';
 import { ProductsService } from './products.service.js';
+import { ProductMediaReportService } from './product-media-report.service.js';
 import { ReviewsService } from './reviews.service.js';
 import { StorefrontCategoriesController } from './storefront/categories.controller.js';
 import { StorefrontProductsController } from './storefront/products.controller.js';
@@ -86,6 +87,7 @@ import { BundlesService } from './bundles.service.js';
     CatalogGraphService,
     LinkBuilderContextService,
     ProductsService,
+    ProductMediaReportService,
     ReviewsService,
     SuppliersService,
     LandingPagesService,

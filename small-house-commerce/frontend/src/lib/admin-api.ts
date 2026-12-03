@@ -1215,6 +1215,54 @@ export interface AdminProductCounts {
   attention: Record<AdminProductAttention, number>;
 }
 
+export type AdminMediaKind = "IMAGE" | "VIDEO" | "GIF";
+
+export interface AdminProductMediaReport {
+  productId: string;
+  productName: string;
+  productSlug: string;
+  generatedAt: string;
+  assets: Array<{
+    url: string;
+    kind: AdminMediaKind;
+    scope: "gallery" | "detail" | "card";
+    /** 1-based place in the gallery/detail list; cover=1, hover=2 for card media. */
+    position: number;
+    variantName?: string;
+    slot?: "cover" | "hover";
+    bytes: number | null;
+    status: "ok" | "attention" | "unknown";
+  }>;
+  totals: {
+    count: number;
+    imageCount: number;
+    videoCount: number;
+    gifCount: number;
+    sourceBytes: number;
+    unknownCount: number;
+    largestBytes: number | null;
+  };
+  grade: {
+    value: "A" | "B" | "C";
+    reasons: Array<{ code: "TOTAL" | "VIDEO" | "GIF" | "IMAGE"; mb: number }>;
+  };
+  rum: {
+    windowDays: number;
+    sampleCount: number;
+    mobile: AdminProductMediaRumStats;
+    desktop: AdminProductMediaRumStats;
+    all: AdminProductMediaRumStats;
+  };
+}
+
+export interface AdminProductMediaRumStats {
+  samples: number;
+  lcpMs: number | null;
+  initialMediaBytes: number | null;
+  mediaBytes: number | null;
+  totalBytes: number | null;
+}
+
 export interface AdminProduct {
   id: string;
   name: string;
@@ -2836,6 +2884,11 @@ export const adminApi = {
       `/api/v1/admin/products/${encodeURIComponent(id)}`,
     ),
 
+  getProductMediaReport: (id: string): Promise<AdminProductMediaReport> =>
+    adminAuthedFetch<AdminProductMediaReport>(
+      `/api/v1/admin/products/${encodeURIComponent(id)}/media-report`,
+    ),
+
   getSharedFaq: (): Promise<AdminSharedFaq> =>
     adminAuthedFetch<AdminSharedFaq>("/api/v1/admin/faq/shared"),
 
@@ -3307,12 +3360,36 @@ export const adminApi = {
   uploadImage: (
     file: File,
     contentType: string,
-  ): Promise<{ url: string; key: string }> =>
-    adminAuthedFetch<{ url: string; key: string }>("/api/v1/admin/uploads", {
-      method: "POST",
-      headers: { "Content-Type": contentType },
-      body: file,
-    }),
+    profile?: "product" | "product-image",
+  ): Promise<{
+    url: string;
+    key: string;
+    mediaType?: "IMAGE" | "VIDEO";
+    originalBytes?: number;
+    bytes?: number;
+    optimized?: boolean;
+    width?: number;
+    height?: number;
+    durationSeconds?: number;
+  }> =>
+    adminAuthedFetch<{
+      url: string;
+      key: string;
+      mediaType?: "IMAGE" | "VIDEO";
+      originalBytes?: number;
+      bytes?: number;
+      optimized?: boolean;
+      width?: number;
+      height?: number;
+      durationSeconds?: number;
+    }>(
+      `/api/v1/admin/uploads${profile ? `?profile=${encodeURIComponent(profile)}` : ""}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": contentType },
+        body: file,
+      },
+    ),
 
   // --- homepage CMS ---------------------------------------------------------
 

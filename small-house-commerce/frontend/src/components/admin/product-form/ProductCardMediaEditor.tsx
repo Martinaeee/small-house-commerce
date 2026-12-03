@@ -80,7 +80,7 @@ export function ProductCardMediaEditor({ draft, onChange, batchUpload, pending, 
                                 if (!file || busy) return;
                                 setExpandedReceipts(previous => ({ ...previous, [key]: false }));
                                 void batchUpload.upload([file], {
-                                  key, kind: "image", operation: "REPLACE",
+                                  key, kind: "image", operation: "REPLACE", profile: "product-image",
                                   onAddMedia: media => onChange(next => setVariantCardImage(next, ref, slot, { type: "IMAGE", url: media.url, altText: null })),
                                 });
                               }} />

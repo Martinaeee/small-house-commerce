@@ -61,6 +61,7 @@ const setBundleComponents = vi.fn();
 vi.mock("@/lib/admin-api", () => ({
   adminApi: {
     getProduct: (...args: unknown[]) => getProduct(...args),
+    getProductMediaReport: vi.fn(async () => null),
     listCategories: (...args: unknown[]) => listCategories(...args),
     updateProduct: (...args: unknown[]) => updateProduct(...args),
     setStock: (...args: unknown[]) => setStock(...args),

@@ -1,5 +1,5 @@
 import { ServiceUnavailableException } from '@nestjs/common';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -289,5 +289,103 @@ describe('UploadsService.saveMedia', () => {
     await probing.saveMedia(Buffer.alloc(1_600_000, 0x21), 'image/jpeg');
     await probing.saveMedia(Buffer.alloc(1_600_000, 0x21), 'video/webm');
     expect(transcoder.transcode).not.toHaveBeenCalled();
+  });
+});
+
+describe('UploadsService product media profiles', () => {
+  it('stores the optimizer output and reports the new type for a GIF converted to video', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'luwag-product-profile-'));
+    try {
+      const encoded = Buffer.from('product-mp4');
+      const optimizer = {
+        optimize: vi.fn(async () => ({
+          buffer: encoded,
+          contentType: 'video/mp4',
+          mediaType: 'VIDEO' as const,
+          width: 480,
+          height: 270,
+          durationSeconds: 2,
+        })),
+      };
+      const service = new UploadsService(
+        { get: vi.fn((key: string) => (key === 'upload.dir' ? dir : null)) } as never,
+        undefined,
+        optimizer as never,
+      );
+      const input = Buffer.alloc(1_000, 0x47);
+
+      const result = await service.saveMedia(input, 'image/gif', { profile: 'product' });
+
+      expect(optimizer.optimize).toHaveBeenCalledWith(input, 'image/gif', 'product');
+      expect(result).toMatchObject({
+        mediaType: 'VIDEO',
+        optimized: true,
+        originalBytes: input.length,
+        bytes: encoded.length,
+        width: 480,
+        height: 270,
+        durationSeconds: 2,
+      });
+      expect(result.url).toMatch(/\.mp4$/);
+      await expect(readFile(join(dir, result.key))).resolves.toEqual(encoded);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back to the original bytes when the optimizer declines', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'luwag-product-fallback-'));
+    try {
+      const optimizer = { optimize: vi.fn(async () => null) };
+      const legacy = { transcode: vi.fn(async () => null) };
+      const service = new UploadsService(
+        { get: vi.fn((key: string) => (key === 'upload.dir' ? dir : null)) } as never,
+        legacy as never,
+        optimizer as never,
+      );
+      const input = Buffer.alloc(1_600_000, 0x31);
+
+      const result = await service.saveMedia(input, 'video/mp4', { profile: 'product' });
+
+      expect(optimizer.optimize).toHaveBeenCalled();
+      expect(legacy.transcode).not.toHaveBeenCalled();
+      expect(result.optimized).toBe(false);
+      expect(result.mediaType).toBe('VIDEO');
+      expect(result.url).toMatch(/\.mp4$/);
+      await expect(readFile(join(dir, result.key))).resolves.toEqual(input);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  it('looks up the stored bytes of a local media URL for the report', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'luwag-media-size-'));
+    try {
+      await mkdir(join(dir, 'catalog', '2026'), { recursive: true });
+      await writeFile(join(dir, 'catalog', '2026', 'thumb.webp'), Buffer.alloc(1_234, 0x61));
+      const service = new UploadsService(
+        { get: vi.fn((key: string) => (key === 'upload.dir' ? dir : null)) } as never,
+      );
+
+      await expect(
+        service.mediaSize('/uploads/catalog/2026/thumb.webp'),
+      ).resolves.toBe(1_234);
+      await expect(
+        service.mediaSize('/uploads/catalog/2026/missing.webp'),
+      ).resolves.toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('never fetches an operator-supplied remote URL for the report', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new UploadsService({ get: vi.fn(() => null) } as never);
+
+    await expect(
+      service.mediaSize('https://example.test/private.webp'),
+    ).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
