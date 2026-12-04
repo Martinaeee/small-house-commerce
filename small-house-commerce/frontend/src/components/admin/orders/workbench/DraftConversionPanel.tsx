@@ -84,42 +84,11 @@ export function DraftConversionPanel({
     };
   }, [customer.phone, draft.id, riskKey]);
 
-  async function convertDirect() {
-    if (submitting.current) return;
-    submitting.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const order = await adminApi.convertCheckoutDraft(draft.id, {
-        expectedRevision: draft.clientRevision,
-        customer,
-        preferredDeliveryDate: date || null,
-        customerNote: note,
-        riskReviewed: false,
-      });
-      onConverted(order.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("orders_load_error"));
-      setRetry((n) => n + 1);
-    } finally {
-      submitting.current = false;
-      setBusy(false);
-    }
-  }
-
-  /** Complete drafts convert immediately; incomplete ones open the review dialog. */
+  /** Every conversion is confirmed in the dialog; a complete draft never fires on one click. */
   function handleConvertClick() {
     const missingNow = REQUIRED_CUSTOMER_FIELDS.filter(
       (key) => !customer[key].trim(),
     );
-    if (
-      missingNow.length === 0 &&
-      risk?.validPhone &&
-      !risk.requiresReview
-    ) {
-      void convertDirect();
-      return;
-    }
     setRequiresPurchaseConfirm(missingNow.length > 0);
     setPurchaseConfirmed(false);
     setRegionOpen(false);

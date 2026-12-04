@@ -110,7 +110,7 @@ describe("draft conversion panel", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("converts directly when every required field is present and the risk needs no review", async () => {
+  it("asks for confirmation in a dialog before converting a complete draft", async () => {
     api.checkoutDraftRisk.mockResolvedValue({
       validPhone: true,
       requiresReview: false,
@@ -126,7 +126,14 @@ describe("draft conversion panel", () => {
       screen.getByRole("button", { name: "Convert and confirm order" }),
     );
 
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    expect(api.convertCheckoutDraft).not.toHaveBeenCalled();
+    expect(within(dialog).getByLabelText(/Mobile number/)).toHaveValue("09171234567");
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Convert and confirm order" }),
+    );
+
     expect(api.convertCheckoutDraft).toHaveBeenCalledWith(
       "draft-1",
       expect.objectContaining({
