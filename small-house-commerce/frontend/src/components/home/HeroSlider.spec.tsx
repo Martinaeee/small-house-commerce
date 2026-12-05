@@ -447,6 +447,25 @@ describe("HeroSlider", () => {
     expect(copies()[1].style.opacity).toBe("1");
   });
 
+  it("uses a sequential media fade when the copy is baked into the picture", async () => {
+    const baked = threeSlides().map((source) => {
+      const next = structuredClone(source);
+      for (const element of Object.values(next.elements ?? {})) {
+        element.text = "";
+      }
+      return next;
+    });
+    render(<HeroSlider section={section(baked)} />);
+
+    const fades = Array.from(
+      document.querySelectorAll("[data-hero-fade]"),
+    ) as HTMLElement[];
+    expect(fades).toHaveLength(3);
+    expect(fades[0].dataset.heroFadeMode).toBe("SEQUENTIAL");
+    expect(fades[0].style.transition).toContain("300ms");
+    expect(fades[1].style.transition).toContain("150ms");
+  });
+
   it.each([
     { name: "advances after durationMs", advanceBy: DURATION_MS, expected: 1 },
     {

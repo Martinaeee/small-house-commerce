@@ -267,6 +267,13 @@ export function HeroSlider({
       : null;
   const firstMobileImageUrl =
     firstMobile?.image?.url ? firstMobile.image.url : null;
+  // A crossfade blends two pictures. When a slide's message lives inside the
+  // picture (no DOM copy), that blend shows both headlines at once, so those
+  // heroes fade out and then in instead.
+  const mediaFadeMode: MediaFadeMode =
+    behavior.transition === "FADE" && !slides.every(slideHasCopy)
+      ? "SEQUENTIAL"
+      : "CROSSFADE";
 
   return (
     <div
@@ -346,8 +353,9 @@ export function HeroSlider({
           >
             <div
               data-hero-fade
+              data-hero-fade-mode={mediaFadeMode}
               className="absolute inset-0"
-              style={mediaFadeStyle(index, activeIndex, behavior.transition, reducedMotion)}
+              style={mediaFadeStyle(index, activeIndex, behavior.transition, reducedMotion, mediaFadeMode)}
             >
               <HeroSlideMedia
                 slide={slide}
@@ -587,15 +595,34 @@ function mediaFadeStyle(
   activeIndex: number,
   transition: "FADE" | "SLIDE",
   reduced: boolean,
+  mode: MediaFadeMode,
 ): CSSProperties {
   const active = index === activeIndex;
   if (reduced || transition === "SLIDE") {
     return { opacity: 1 };
   }
+  if (mode === "SEQUENTIAL") {
+    // Outgoing picture leaves before the next one arrives, so baked-in
+    // headlines never ghost through each other.
+    return active
+      ? { opacity: 1, transition: "opacity 300ms ease 150ms" }
+      : { opacity: 0, transition: "opacity 150ms ease" };
+  }
   return {
     opacity: active ? 1 : 0,
     transition: "opacity 600ms ease",
   };
+}
+
+type MediaFadeMode = "CROSSFADE" | "SEQUENTIAL";
+
+/** True when the slide carries readable copy outside the picture. */
+function slideHasCopy(slide: HomepageHeroSlide): boolean {
+  return ELEMENT_KEYS.some((key) => {
+    const element = slide.elements?.[key];
+    if ((element?.text ?? "").trim() !== "") return true;
+    return key === "countdown" && element?.endsAt != null;
+  });
 }
 
 /** Copy belongs to one slide only: no crossfade, no overlapping headlines. */
