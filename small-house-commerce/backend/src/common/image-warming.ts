@@ -27,13 +27,12 @@ const logger = new Logger('ImageWarming');
 export const IMAGE_WARM_PATH = '/_next/image';
 
 /**
- * The widths real traffic actually requests, measured from the production
- * access log: 1280 dominates (every DPR-3 phone gallery slide), then 96
- * (thumbnails), 640 (cards), and 1440 (full-bleed scenes). The intermediate
- * srcset candidates (750/1080/1200) recorded zero requests, so warming them
- * would only spend the box's 2 vCPUs.
+ * The widths real traffic actually requests: 1280 dominates (every DPR-3 phone
+ * gallery slide), then 96 (thumbnails), 640 (cards), 750 (desktop PDP hero),
+ * and 1440 (full-bleed scenes). The intermediate srcset candidates 1080/1200
+ * recorded zero requests, so warming them would only spend the box's 2 vCPUs.
  */
-const WARM_WIDTHS = [96, 384, 640, 1280, 1440] as const;
+const WARM_WIDTHS = [96, 384, 640, 750, 1280, 1440] as const;
 
 /** The optimizer quality the storefront requests. */
 const WARM_QUALITY = 75;

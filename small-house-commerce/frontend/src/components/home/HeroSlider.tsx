@@ -257,6 +257,16 @@ export function HeroSlider({
   }
   const cssText = heroCss(section.id, payload as unknown as HeroPayload, previewDevice) || "";
   const presentation = sectionStylePresentation(section.style, previewDevice);
+  const firstMedia = slides[0]?.media ?? null;
+  const firstMobile = firstMedia?.mobileOverride?.enabled
+    ? firstMedia.mobileOverride
+    : null;
+  const firstDesktopImageUrl =
+    firstMedia?.type === "IMAGE" && firstMedia.image?.url
+      ? firstMedia.image.url
+      : null;
+  const firstMobileImageUrl =
+    firstMobile?.image?.url ? firstMobile.image.url : null;
 
   return (
     <div
@@ -285,6 +295,29 @@ export function HeroSlider({
         {"@keyframes hpHeroProgress { from { width: 0%; } to { width: 100%; } }"}
       </style>
 
+      {firstDesktopImageUrl ? (
+        <link
+          rel="preload"
+          as="image"
+          href={optimizedUploadImage(firstDesktopImageUrl, 1440)}
+          imageSrcSet={optimizedUploadImageSrcSet(firstDesktopImageUrl, DESKTOP_WIDTHS)}
+          imageSizes="100vw"
+          media={firstMobileImageUrl ? "(min-width: 768px)" : undefined}
+          fetchPriority="high"
+        />
+      ) : null}
+      {firstMobileImageUrl ? (
+        <link
+          rel="preload"
+          as="image"
+          href={optimizedUploadImage(firstMobileImageUrl, 750)}
+          imageSrcSet={optimizedUploadImageSrcSet(firstMobileImageUrl, MOBILE_WIDTHS)}
+          imageSizes="100vw"
+          media="(max-width: 767px)"
+          fetchPriority="high"
+        />
+      ) : null}
+
       {slides.map((slide, index) => {
         const active = index === activeIndex;
         const slideLinkHref = slide.slideLinkHref ?? null;
@@ -311,10 +344,16 @@ export function HeroSlider({
             className="absolute inset-0"
             style={slideTransitionStyle(index, activeIndex, behavior.transition, reducedMotion)}
           >
-            <HeroSlideMedia
-              slide={slide}
-              eager={index === 0}
-            />
+            <div
+              data-hero-fade
+              className="absolute inset-0"
+              style={mediaFadeStyle(index, activeIndex, behavior.transition, reducedMotion)}
+            >
+              <HeroSlideMedia
+                slide={slide}
+                eager={index === 0}
+              />
+            </div>
             {wholeSlideLink ? (
               slideSubscribes ? (
                 <button
@@ -339,16 +378,22 @@ export function HeroSlider({
               previewing={previewing}
               selectedZoneId={edit?.selectedZoneId}
             />
-            {ELEMENT_KEYS.map((key) => (
-              <HeroElementContainer
-                key={key}
-                elementKey={key}
-                element={slide.elements?.[key]}
-                section={section}
-                edit={edit}
-                preview={previewing}
-              />
-            ))}
+            <div
+              data-hero-copy
+              className="absolute inset-0"
+              style={copyTransitionStyle(index, activeIndex, behavior.transition, reducedMotion)}
+            >
+              {ELEMENT_KEYS.map((key) => (
+                <HeroElementContainer
+                  key={key}
+                  elementKey={key}
+                  element={slide.elements?.[key]}
+                  section={section}
+                  edit={edit}
+                  preview={previewing}
+                />
+              ))}
+            </div>
             {/* sound toggle (read-only storefront only) */}
             {interactive && slideHasSoundToggle(slide) ? (
               <button
@@ -526,11 +571,48 @@ function slideTransitionStyle(
       zIndex: active ? 1 : 0,
     };
   }
+  // FADE: the media crossfades on its own layer, while copy switches with no
+  // transition so two slides' headings never overlap mid-fade.
+  return {
+    opacity: 1,
+    transition: "none",
+    pointerEvents: active ? "auto" : "none",
+    zIndex: active ? 1 : 0,
+  };
+}
+
+/** The media layer owns the crossfade; copy and links sit above it. */
+function mediaFadeStyle(
+  index: number,
+  activeIndex: number,
+  transition: "FADE" | "SLIDE",
+  reduced: boolean,
+): CSSProperties {
+  const active = index === activeIndex;
+  if (reduced || transition === "SLIDE") {
+    return { opacity: 1 };
+  }
   return {
     opacity: active ? 1 : 0,
     transition: "opacity 600ms ease",
+  };
+}
+
+/** Copy belongs to one slide only: no crossfade, no overlapping headlines. */
+function copyTransitionStyle(
+  index: number,
+  activeIndex: number,
+  transition: "FADE" | "SLIDE",
+  reduced: boolean,
+): CSSProperties {
+  const active = index === activeIndex;
+  if (!reduced && transition === "SLIDE") {
+    return { opacity: 1, pointerEvents: active ? "auto" : "none" };
+  }
+  return {
+    opacity: active ? 1 : 0,
+    transition: "none",
     pointerEvents: active ? "auto" : "none",
-    zIndex: active ? 1 : 0,
   };
 }
 

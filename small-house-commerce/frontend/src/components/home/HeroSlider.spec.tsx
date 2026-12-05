@@ -400,6 +400,53 @@ describe("HeroSlider", () => {
     expect(second?.getAttribute("loading")).toBe("lazy");
   });
 
+  it("preloads the first slide's desktop and mobile hero media", () => {
+    const overrideSlide = slide(0, {
+      media: {
+        type: "IMAGE",
+        image: { url: "/uploads/hero.jpg", alt: "hero image" },
+        video: null,
+        mobileOverride: {
+          enabled: true,
+          image: { url: "/uploads/hero-mobile.jpg", alt: "mobile hero" },
+          video: null,
+        },
+        fit: "COVER",
+      },
+    });
+    render(<HeroSlider section={section([overrideSlide, slide(1)])} />);
+
+    const links = Array.from(
+      document.querySelectorAll('link[rel="preload"][as="image"]'),
+    ) as HTMLLinkElement[];
+    expect(links).toHaveLength(2);
+    const desktop = links.find((link) => link.media === "(min-width: 768px)");
+    const mobile = links.find((link) => link.media === "(max-width: 767px)");
+    expect(desktop?.getAttribute("href")).toBe(
+      optimizedUploadImage("/uploads/hero.jpg", 1440),
+    );
+    expect(mobile?.getAttribute("href")).toBe(
+      optimizedUploadImage("/uploads/hero-mobile.jpg", 750),
+    );
+    expect(desktop?.getAttribute("fetchpriority")).toBe("high");
+  });
+
+  it("shows only the active slide's copy during a fade transition", async () => {
+    render(<HeroSlider section={section(threeSlides())} />);
+    const copies = (): HTMLElement[] =>
+      Array.from(
+        document.querySelectorAll("[data-hero-copy]"),
+      ) as HTMLElement[];
+    expect(copies()).toHaveLength(3);
+    expect(copies()[0].style.opacity).toBe("1");
+    expect(copies()[1].style.opacity).toBe("0");
+    expect(copies()[2].style.opacity).toBe("0");
+
+    await advance(DURATION_MS);
+    expect(copies()[0].style.opacity).toBe("0");
+    expect(copies()[1].style.opacity).toBe("1");
+  });
+
   it.each([
     { name: "advances after durationMs", advanceBy: DURATION_MS, expected: 1 },
     {

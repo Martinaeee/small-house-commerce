@@ -18,9 +18,12 @@ describe('buildOptimizerWarmUrls', () => {
   it('requests every width the storefront renders, at the storefront quality', () => {
     const urls = buildOptimizerWarmUrls(["/uploads/catalog/2026/a.png"]);
 
-    expect(urls).toHaveLength(5);
+    expect(urls).toHaveLength(6);
     expect(urls).toContain(
       `${ORIGIN}${IMAGE_WARM_PATH}?url=%2Fuploads%2Fcatalog%2F2026%2Fa.png&w=96&q=75`,
+    );
+    expect(urls).toContain(
+      `${ORIGIN}${IMAGE_WARM_PATH}?url=%2Fuploads%2Fcatalog%2F2026%2Fa.png&w=750&q=75`,
     );
     expect(urls).toContain(
       `${ORIGIN}${IMAGE_WARM_PATH}?url=%2Fuploads%2Fcatalog%2F2026%2Fa.png&w=1280&q=75`,
@@ -42,7 +45,7 @@ describe('buildOptimizerWarmUrls', () => {
     ]);
 
     expect(urls.every((url) => url.includes("%2Fuploads%2Fcatalog%2F2026%2Fa.png"))).toBe(true);
-    expect(urls).toHaveLength(5);
+    expect(urls).toHaveLength(6);
   });
 
   it('deduplicates repeated source URLs', () => {
@@ -51,7 +54,7 @@ describe('buildOptimizerWarmUrls', () => {
       "/uploads/catalog/2026/a.png",
     ]);
 
-    expect(urls).toHaveLength(5);
+    expect(urls).toHaveLength(6);
   });
 });
 
@@ -127,7 +130,7 @@ describe('warmProductImages', () => {
 
     await warmProductImages(["/uploads/catalog/2026/a.png"]);
 
-    expect(fetchSpy).toHaveBeenCalledTimes(5);
+    expect(fetchSpy).toHaveBeenCalledTimes(6);
     const [firstUrl, firstInit] = fetchSpy.mock.calls[0];
     expect(firstUrl).toContain(IMAGE_WARM_PATH);
     const headers = firstInit?.headers as Record<string, string>;
