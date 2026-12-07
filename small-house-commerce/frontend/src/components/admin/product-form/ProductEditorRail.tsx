@@ -62,6 +62,7 @@ export interface ProductEditorRailProps {
     path: string;
   };
   landing: { count: number | null; productId: string | null };
+  onManageLandingPages?: () => void;
   preview: { name: string; coverImageUrl: string | null; priceLabel: string };
   onOpenPreview: () => void;
 }
@@ -71,6 +72,7 @@ export function ProductEditorRail({
   readiness,
   storefront,
   landing,
+  onManageLandingPages,
   preview,
   onOpenPreview,
 }: ProductEditorRailProps): ReactNode {
@@ -256,16 +258,26 @@ export function ProductEditorRail({
               ? t("rail_landing_unknown")
               : t("rail_landing_count", { count: landing.count })}
           </p>
-          <Link
-            href={
-              landing.productId
-                ? `/admin/single-pages?productId=${landing.productId}`
-                : "/admin/single-pages"
-            }
-            className="mt-2 inline-block text-xs font-semibold text-cta hover:underline"
-          >
-            {t("rail_landing_manage")}
-          </Link>
+          {onManageLandingPages && landing.productId ? (
+            <button
+              type="button"
+              onClick={onManageLandingPages}
+              className="mt-2 inline-block text-xs font-semibold text-cta hover:underline"
+            >
+              {t("rail_landing_manage")}
+            </button>
+          ) : (
+            <Link
+              href={
+                landing.productId
+                  ? `/admin/single-pages?productId=${landing.productId}`
+                  : "/admin/single-pages"
+              }
+              className="mt-2 inline-block text-xs font-semibold text-cta hover:underline"
+            >
+              {t("rail_landing_manage")}
+            </Link>
+          )}
         </section>
 
         <section className="p-4">

@@ -7,7 +7,7 @@ import { useAdminI18n } from "@/lib/admin-i18n";
 import { marketingApi } from "@/lib/marketing-api";
 
 type Preview = Awaited<ReturnType<typeof marketingApi.getPreview>> & { pageId: string; accountId: string };
-export default function MarketingPreview({ pageId }: { pageId: string }) {
+export default function MarketingPreview({ pageId, productId }: { pageId: string; productId?: string }) {
   const { status, admin } = useAdminAuth();
   const { t } = useAdminI18n();
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -15,11 +15,14 @@ export default function MarketingPreview({ pageId }: { pageId: string }) {
   useEffect(() => {
     if (status !== "authed" || !admin) return;
     let alive = true;
-    void marketingApi.getPreview(pageId).then((result) => {
+    const request = productId
+      ? marketingApi.getProductPreview(productId, pageId)
+      : marketingApi.getPreview(pageId);
+    void request.then((result) => {
       if (alive) { setPreview({ ...result, pageId, accountId: admin.id }); setError(null); }
     }).catch((reason: unknown) => { if (alive) setError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { alive = false; };
-  }, [pageId, status, admin]);
+  }, [pageId, productId, status, admin]);
   if (status !== "authed" || !admin) return null;
   if (error) return <p role="alert" className="p-6 text-red-700">{error}</p>;
   if (!preview || preview.pageId !== pageId || preview.accountId !== admin.id) return <p className="p-6">{t("marketing_loading")}</p>;

@@ -7,6 +7,7 @@ import {
 import { Prisma, type ProductLandingPage } from '../../../generated/prisma/client.js';
 import { assertManage, assertVisible, scopeFor, type MarketingAccount } from '../../marketing/marketing-access.js';
 import { normaliseLandingContent } from './landing-content.js';
+import { mergeLandingModules, type LandingSyncModule } from './landing-hierarchy.js';
 import { randomBytes } from 'node:crypto';
 import { OptimizersService } from '../../marketing/optimizers.service.js';
 import { manilaVisitDay } from '../../marketing/marketing-attribution.js';
@@ -41,9 +42,23 @@ function pageMetadata(row: Pick<PageWithDetails, 'product' | 'owner' | 'draftCon
   };
 }
 
+// Legacy list/SEO columns stay aligned with the published document without
+// changing the live schedule: startAt/endAt intentionally update only on publish.
+function publishedContentColumns(content: ReturnType<typeof normaliseLandingContent>) {
+  const hero = content.blocks.find((block) => block.type === 'hero');
+  return {
+    seoTitle: content.seoTitle,
+    seoDescription: content.seoDescription,
+    promoEnabled: Boolean(hero?.props.promoHeadline),
+    promoHeadline: hero?.props.promoHeadline ?? null,
+    promoSubtext: hero?.props.promoSubtext ?? null,
+  };
+}
+
 export interface AdminLandingPageRow extends ReturnType<typeof pageMetadata> {
   id: string;
   productId: string;
+  parentId: string | null;
   ownerUserId: string | null;
   version: number;
   publishedRevision: number;
@@ -92,15 +107,39 @@ export class LandingPagesService {
     private readonly optimizers: OptimizersService,
   ) {}
 
-  async createDraft(productId: string, input: { name: string; slug?: string; ownerUserId?: string }, account: MarketingAccount) {
+  async createDraft(
+    productId: string,
+    input: { name: string; slug?: string; ownerUserId?: string; parentId?: string; content?: unknown },
+    account: MarketingAccount,
+  ) {
     const scope = scopeFor(account);
     const ownerUserId = input.ownerUserId ?? account.id;
     assertManage(scope, ownerUserId);
     await this.optimizers.ensureProfileForUser(ownerUserId);
-    const content = await this.snapshots.snapshotFromProduct(productId);
+    await this.ensureProduct(productId);
+    const parentId = input.parentId ?? null;
+    let content: ReturnType<typeof normaliseLandingContent>;
+    if (parentId) {
+      const parent = await this.prisma.productLandingPage.findUnique({
+        where: { id: parentId },
+        select: { id: true, productId: true, parentId: true, ownerUserId: true, draftContent: true, publishedContent: true },
+      });
+      if (!parent) throw new NotFoundException(`Landing page #${parentId} not found`);
+      assertVisible(scope, parent.ownerUserId);
+      if (parent.productId !== productId)
+        throw new BadRequestException({ code: 'LANDING_PARENT_PRODUCT_MISMATCH', message: 'A child page must use a mother on the same product.' });
+      if (parent.parentId !== null)
+        throw new BadRequestException({ code: 'LANDING_HIERARCHY_DEPTH', message: 'A child page cannot be used as a mother.' });
+      content = normaliseLandingContent(parent.draftContent ?? parent.publishedContent ?? await this.snapshots.snapshotFromProduct(productId));
+    } else {
+      content = input.content
+        ? normaliseLandingContent(input.content)
+        : await this.snapshots.snapshotFromProduct(productId);
+    }
+    await this.snapshots.assertBindings(productId, content);
     try {
       const row = await this.prisma.productLandingPage.create({ include: pageDetails, data: {
-        productId, ownerUserId, name: input.name,
+        productId, parentId, ownerUserId, name: input.name,
         slug: input.slug ?? `lp-${randomBytes(9).toString('hex')}`,
         status: 'DRAFT', draftContent: content as Prisma.InputJsonValue,
         publishedContent: Prisma.DbNull, sourceContentHash: contentHash(content),
@@ -111,6 +150,13 @@ export class LandingPagesService {
         throw new ConflictException({ code: 'LANDING_SLUG_CONFLICT', message: 'This page address is already in use.' });
       throw error;
     }
+  }
+
+  async newDraftSnapshot(productId: string, account: MarketingAccount) {
+    const scope = scopeFor(account);
+    assertManage(scope, account.id);
+    await this.ensureProduct(productId);
+    return { content: await this.snapshots.snapshotFromProduct(productId) };
   }
 
   async getDraft(id: string, account: MarketingAccount) {
@@ -126,6 +172,20 @@ export class LandingPagesService {
     });
     if (!row) throw new NotFoundException('Marketing page not found.');
     assertVisible(scopeFor(account), row.ownerUserId);
+    if (row.product.status !== 'ACTIVE')
+      throw new BadRequestException({ code: 'LANDING_PARENT_INACTIVE', message: 'The parent product is not active.' });
+    return {
+      content: normaliseLandingContent(row.draftContent),
+      product: await this.products.storefrontGetBySlug(row.product.slug),
+      version: row.version,
+    };
+  }
+
+  async getPreviewForProduct(productId: string, id: string) {
+    const row = await this.prisma.productLandingPage.findUnique({
+      where: { id }, include: { product: { select: { slug: true, status: true } } },
+    });
+    if (!row || row.productId !== productId) throw new NotFoundException('Marketing page not found.');
     if (row.product.status !== 'ACTIVE')
       throw new BadRequestException({ code: 'LANDING_PARENT_INACTIVE', message: 'The parent product is not active.' });
     return {
@@ -171,6 +231,85 @@ export class LandingPagesService {
     });
   }
 
+  async syncChildren(
+    motherId: string,
+    input: { modules: LandingSyncModule[]; childIds?: string[]; publish: boolean; expectedVersion: number },
+    account: MarketingAccount,
+  ) {
+    const scope = scopeFor(account);
+    const result = await this.prisma.$transaction(async (tx) => {
+      const mother = await tx.productLandingPage.findUnique({
+        where: { id: motherId },
+        select: {
+          id: true, productId: true, parentId: true, ownerUserId: true, version: true,
+          draftContent: true, publishedContent: true, product: { select: { status: true } },
+        },
+      });
+      if (!mother) throw new NotFoundException(`Landing page #${motherId} not found`);
+      assertVisible(scope, mother.ownerUserId);
+      assertManage(scope, mother.ownerUserId);
+      if (mother.version !== input.expectedVersion)
+        throw new ConflictException({ code: 'LANDING_VERSION_CONFLICT', message: 'This page changed. Reload the saved version before retrying.' });
+      if (mother.parentId !== null)
+        throw new BadRequestException({ code: 'LANDING_MASTER_ONLY', message: 'Only a mother page can sync to children.' });
+      if (input.publish && mother.product.status !== 'ACTIVE')
+        throw new BadRequestException({ code: 'LANDING_PARENT_NOT_ACTIVE', message: 'Publishing requires an active parent product.' });
+
+      const children = await tx.productLandingPage.findMany({
+        where: {
+          parentId: motherId,
+          ...(scope.manageAll ? {} : { ownerUserId: account.id }),
+          ...(input.childIds ? { id: { in: input.childIds } } : {}),
+        },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      });
+      if (input.childIds && children.length !== new Set(input.childIds).size)
+        throw new BadRequestException({ code: 'LANDING_CHILD_NOT_FOUND', message: 'One or more child pages are unavailable.' });
+
+      const motherContent = normaliseLandingContent(mother.draftContent ?? mother.publishedContent);
+      const updatedIds: string[] = [];
+      for (const child of children) {
+        assertManage(scope, child.ownerUserId);
+        const merged = normaliseLandingContent(mergeLandingModules(
+          normaliseLandingContent(child.draftContent ?? child.publishedContent),
+          motherContent,
+          input.modules,
+        ));
+        await this.snapshots.assertBindings(mother.productId, merged);
+        const data: Prisma.ProductLandingPageUncheckedUpdateManyInput = {
+          draftContent: merged as Prisma.InputJsonValue,
+        };
+        if (input.publish) {
+          Object.assign(data, {
+            publishedContent: merged as Prisma.InputJsonValue,
+            publishedRevision: { increment: 1 },
+            publishedAt: new Date(),
+            startAt: merged.startAt ? new Date(merged.startAt) : null,
+            endAt: merged.endAt ? new Date(merged.endAt) : null,
+            status: 'ACTIVE',
+            ...publishedContentColumns(merged),
+          });
+        }
+        const updated = await tx.productLandingPage.updateMany({
+          where: { id: child.id, version: child.version },
+          data: { ...data, version: { increment: 1 } },
+        });
+        if (updated.count !== 1)
+          throw new ConflictException({ code: 'LANDING_CHILD_VERSION_CONFLICT', message: 'A child page changed. Reload before syncing again.' });
+        updatedIds.push(child.id);
+      }
+      if (updatedIds.length === 0) return [];
+      const rows = await tx.productLandingPage.findMany({
+        where: { id: { in: updatedIds } },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        include: pageDetails,
+      });
+      return rows.map((row) => this.serialize(row));
+    });
+    if (input.publish) await revalidateCache([CACHE_TAGS.STOREFRONT]);
+    return result;
+  }
+
   async publish(id: string, expectedVersion: number, account: MarketingAccount) {
     const result = await this.mutateDraft(id, expectedVersion, account, async (tx, row) => {
       const product = await tx.product.findUnique({ where: { id: row.productId }, select: { id: true, status: true } });
@@ -185,6 +324,7 @@ export class LandingPagesService {
         startAt: content.startAt ? new Date(content.startAt) : null,
         endAt: content.endAt ? new Date(content.endAt) : null,
         status: 'ACTIVE',
+        ...publishedContentColumns(content),
       };
     });
     await revalidateCache([CACHE_TAGS.STOREFRONT]);
@@ -239,6 +379,20 @@ export class LandingPagesService {
     await this.ensureProduct(productId);
     const rows = await this.prisma.productLandingPage.findMany({
       where: { productId, ...(!scope.all ? { ownerUserId: scope.ownerUserId } : {}) },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      include: pageDetails,
+    });
+    return rows.map((row) => this.serialize(row));
+  }
+
+  /**
+   * Product-page read model: PRODUCT_MANAGE holders can see every page on the
+   * product without gaining marketing edit rights.
+   */
+  async adminListForProductReadOnly(productId: string) {
+    await this.ensureProduct(productId);
+    const rows = await this.prisma.productLandingPage.findMany({
+      where: { productId },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       include: pageDetails,
     });
@@ -328,6 +482,7 @@ export class LandingPagesService {
         select: {
           id: true,
           productId: true,
+          parentId: true,
           name: true,
           slug: true,
           adCode: true,

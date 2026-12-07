@@ -117,3 +117,12 @@ export function useAdminAuth(): AdminAuthContextValue {
   if (!ctx) throw new Error("useAdminAuth must be used inside <AdminAuthProvider>");
   return ctx;
 }
+
+/**
+ * For leaf components that are also rendered in isolated tests or previews.
+ * Real admin pages still mount AdminAuthProvider; a missing provider simply
+ * means no permission-derived actions are offered.
+ */
+export function useOptionalAdminAuth(): AdminAuthContextValue | null {
+  return useContext(AdminAuthContext);
+}

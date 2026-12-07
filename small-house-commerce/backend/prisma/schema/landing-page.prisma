@@ -7,6 +7,8 @@ enum LandingPageStatus {
 model ProductLandingPage {
   id                String            @id @default(uuid(7)) @db.Uuid
   productId         String            @map("product_id") @db.Uuid
+  // Null = master page. A child points at a master on the same product (two levels max).
+  parentId          String?           @map("parent_id") @db.Uuid
   name              String // internal label, e.g. "优化师A-首图版"
   adCode            String?           @map("ad_code") // FB 目录/广告编号
   slug              String            @unique // /lp/<slug>, kebab-case
@@ -35,10 +37,13 @@ model ProductLandingPage {
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   product       Product            @relation(fields: [productId], references: [id], onDelete: Cascade)
+  parent        ProductLandingPage? @relation("LandingPageHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children      ProductLandingPage[] @relation("LandingPageHierarchy")
   owner         User?              @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   visits        LandingPageVisit[]
   campaignLinks CampaignLink[]
 
+  @@index([parentId])
   @@index([ownerUserId, updatedAt])
   @@index([productId, status])
   @@map("product_landing_pages")

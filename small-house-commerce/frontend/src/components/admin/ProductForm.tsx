@@ -1039,8 +1039,9 @@ export interface ProductFormProps {
   } | null;
   /** Landing pages attached to this product; null while unknown. */
   landingCount?: number | null;
-  /** Saved product id, for the rail's landing-page link. */
+  /** Saved product id, for the rail's landing-page entry. */
   productId?: string | null;
+  onManageLandingPages?: () => void;
   /** Canonical editor section requested by an internal deep link. */
   requestedSection?: ProductFormTabKey | null;
   /** Persisted SKU code requested by an internal search result. */
@@ -1059,6 +1060,7 @@ export function ProductForm({
   identity = null,
   landingCount = null,
   productId = null,
+  onManageLandingPages,
   requestedSection = null,
   requestedSkuCode = null,
   onChange,
@@ -2764,6 +2766,7 @@ export function ProductForm({
               path: savedPreview?.path ?? "",
             }}
             landing={{ count: landingCount, productId }}
+            onManageLandingPages={onManageLandingPages}
             preview={{
               name: value.name,
               coverImageUrl: [...value.images]

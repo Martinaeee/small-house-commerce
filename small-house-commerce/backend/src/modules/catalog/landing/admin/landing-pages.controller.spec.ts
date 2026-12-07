@@ -9,14 +9,32 @@ import { UploadsService } from '../../../uploads/uploads.service.js';
 import { GUARDS_METADATA, HEADERS_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { AdminLandingPagesController, AdminProductLandingPagesController } from './landing-pages.controller.js';
 import { MarketingGuard } from '../../../marketing/marketing.guard.js';
-import { landingAssignOwnerSchema, landingDraftWriteSchema, landingVersionSchema } from '../dto/landing-page.dto.js';
+import { PermissionsGuard } from '../../../auth/permissions.guard.js';
+import { PERMISSIONS_KEY } from '../../../auth/permissions.decorator.js';
+import { landingAssignOwnerSchema, landingChildSyncSchema, landingDraftWriteSchema, landingVersionSchema } from '../dto/landing-page.dto.js';
 
 const content = { schemaVersion: 1, blocks: [{ id: 'buy', type: 'buy', sourceKey: null, props: {} }] };
 
 describe('landing management authorization and write boundary', () => {
-  it('protects both global and legacy product routes with owner-aware marketing access', () => {
-    for (const controller of [AdminLandingPagesController, AdminProductLandingPagesController])
-      expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toContain(MarketingGuard);
+  it('keeps marketing writes under owner-aware access and product reads under PRODUCT_MANAGE', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, AdminLandingPagesController)).toContain(MarketingGuard);
+    expect(Reflect.getMetadata(GUARDS_METADATA, AdminProductLandingPagesController)).toContain(PermissionsGuard);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, AdminProductLandingPagesController)).toEqual(['PRODUCT_MANAGE']);
+  });
+
+  it('registers the new-draft snapshot and child sync routes', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, AdminLandingPagesController.prototype.newDraft)).toBe('new-draft');
+    expect(Reflect.getMetadata(PATH_METADATA, AdminLandingPagesController.prototype.syncChildren)).toBe(':id/sync-children');
+    expect(Reflect.getMetadata(PATH_METADATA, AdminProductLandingPagesController.prototype.preview)).toBe(':productId/landing-pages/:pageId/preview');
+  });
+
+  it('accepts only known modules and unique child ids for a child sync', () => {
+    const valid = { expectedVersion: 0, modules: ['hero', 'seo'], childIds: ['aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'] };
+    expect(landingChildSyncSchema.safeParse(valid).success).toBe(true);
+    expect(landingChildSyncSchema.safeParse({ ...valid, modules: [] }).success).toBe(false);
+    expect(landingChildSyncSchema.safeParse({ ...valid, modules: ['hero', 'hero'] }).success).toBe(false);
+    expect(landingChildSyncSchema.safeParse({ ...valid, modules: ['unknown'] }).success).toBe(false);
+    expect(landingChildSyncSchema.safeParse({ ...valid, childIds: ['not-a-uuid'] }).success).toBe(false);
   });
 
   it('requires a version and content, and rejects owner or slug changes in a draft write', () => {

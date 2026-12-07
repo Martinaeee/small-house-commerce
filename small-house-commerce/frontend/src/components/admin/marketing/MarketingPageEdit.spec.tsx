@@ -28,7 +28,7 @@ vi.mock("./PerformanceTrendChart", () => ({ default: () => null }));
 const content: LandingContent = { schemaVersion: 1, seoTitle: null, seoDescription: null, startAt: null, endAt: null, blocks: [{ id: "buy", type: "buy", sourceKey: null, props: {} }, { id: "body", type: "richText", sourceKey: null, props: { html: "<p>Saved body</p>" } }] };
 const cleaned = (html: string): LandingContent => ({ ...content, blocks: [content.blocks[0], { id: "body", type: "richText", sourceKey: null, props: { html } }] });
 const row: MarketingPageDetail = {
-  id: "page-1", productId: "product-1", productName: "Chair", productCode: "LUW-001", productSlug: "chair", productStatus: "ACTIVE",
+  id: "page-1", productId: "product-1", parentId: null, productName: "Chair", productCode: "LUW-001", productSlug: "chair", productStatus: "ACTIVE",
   ownerUserId: "u1", ownerName: "Operator", aid: "OP-1", name: "MA-1", slug: "ma-1", status: "ACTIVE", effectiveStatus: "LIVE", hasUnpublishedChanges: false,
   version: 2, publishedRevision: 1, publishedAt: "2026-10-09T01:00:00Z", startAt: null, endAt: null, updatedAt: "2026-10-09T01:00:00Z",
   draftContent: content, publishedContent: content, sourceContentHash: "source",

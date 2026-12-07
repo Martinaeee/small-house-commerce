@@ -4,14 +4,18 @@ import { assertManage, scopeFor } from '../../../marketing/marketing-access.js';
 import { maxBytesFor, UploadsService } from '../../../uploads/uploads.service.js';
 import { readRawBody } from '../../../uploads/raw-upload.js';
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard.js';
+import { PermissionsGuard } from '../../../auth/permissions.guard.js';
+import { Permissions } from '../../../auth/permissions.decorator.js';
 import { CurrentMarketingAccount, MarketingGuard } from '../../../marketing/marketing.guard.js';
 import type { MarketingAccount } from '../../../marketing/marketing-access.js';
 import { ZodValidationPipe } from '../../../../common/pipes/zod-validation.pipe.js';
 import {
-  adminLandingPageQuerySchema, createLandingPageSchema, marketingProductPickerQuerySchema,
+  adminLandingPageQuerySchema, marketingProductPickerQuerySchema,
   landingDraftCreateSchema, landingDraftWriteSchema, landingVersionSchema, landingSyncSchema, landingAssignOwnerSchema,
-  type AdminLandingPageQuery, type CreateLandingPageInput, type MarketingProductPickerQuery,
+  landingChildSyncSchema,
+  type AdminLandingPageQuery, type MarketingProductPickerQuery,
   type LandingDraftCreateInput, type LandingDraftWriteInput, type LandingVersionInput, type LandingSyncInput, type LandingAssignOwnerInput,
+  type LandingChildSyncInput,
 } from '../dto/landing-page.dto.js';
 import { LandingPagesService } from '../landing-pages.service.js';
 
@@ -51,6 +55,12 @@ export class AdminLandingPagesController {
     return this.landingPages.ownerOptions(account);
   }
 
+  @Get('new-draft')
+  @Header('Cache-Control', 'private, no-store')
+  newDraft(@Query('productId', new ParseUUIDPipe()) productId: string, @CurrentMarketingAccount() account: MarketingAccount) {
+    return this.landingPages.newDraftSnapshot(productId, account);
+  }
+
   @Get(':id')
   get(@Param('id', new ParseUUIDPipe()) id: string, @CurrentMarketingAccount() account: MarketingAccount) {
     return this.landingPages.getDraft(id, account);
@@ -84,6 +94,12 @@ export class AdminLandingPagesController {
     return this.landingPages.resync(id, input.sourceKeys, input.expectedVersion, account, input.insertBeforeId);
   }
 
+  @Post(':id/sync-children')
+  @Header('Cache-Control', 'private, no-store')
+  syncChildren(@Param('id', new ParseUUIDPipe()) id: string, @Body(new ZodValidationPipe(landingChildSyncSchema)) input: LandingChildSyncInput, @CurrentMarketingAccount() account: MarketingAccount) {
+    return this.landingPages.syncChildren(id, input, account);
+  }
+
   @Post(':id/publish')
   publish(@Param('id', new ParseUUIDPipe()) id: string, @Body(new ZodValidationPipe(landingVersionSchema)) input: LandingVersionInput, @CurrentMarketingAccount() account: MarketingAccount) {
     return this.landingPages.publish(id, input.expectedVersion, account);
@@ -102,17 +118,23 @@ export class AdminLandingPagesController {
 }
 
 @Controller('admin/products')
-@UseGuards(JwtAuthGuard, MarketingGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@Permissions('PRODUCT_MANAGE')
 export class AdminProductLandingPagesController {
   constructor(private readonly landingPages: LandingPagesService) {}
 
   @Get(':productId/landing-pages')
-  listForProduct(@Param('productId', new ParseUUIDPipe()) productId: string, @CurrentMarketingAccount() account: MarketingAccount) {
-    return this.landingPages.adminListForProduct(productId, account);
+  listForProduct(@Param('productId', new ParseUUIDPipe()) productId: string) {
+    return this.landingPages.adminListForProductReadOnly(productId);
   }
 
-  @Post(':productId/landing-pages')
-  create(@Param('productId', new ParseUUIDPipe()) productId: string, @Body(new ZodValidationPipe(createLandingPageSchema)) input: CreateLandingPageInput, @CurrentMarketingAccount() account: MarketingAccount) {
-    return this.landingPages.createDraft(productId, { name: input.name, slug: input.slug }, account);
+  @Get(':productId/landing-pages/:pageId/preview')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  preview(
+    @Param('productId', new ParseUUIDPipe()) productId: string,
+    @Param('pageId', new ParseUUIDPipe()) pageId: string,
+  ) {
+    return this.landingPages.getPreviewForProduct(productId, pageId);
   }
 }

@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { EmptyState } from "@/components/admin/EmptyState";
+import { ProductLandingPagesDialog } from "@/components/admin/landing/ProductLandingPagesDialog";
 import { ProductSaveFeedback } from "@/components/admin/product-form/ProductSaveFeedback";
 import { consumeProductCreated } from "@/lib/admin-product-save-feedback";
 import { TableSkeleton } from "@/components/admin/Skeleton";
@@ -217,6 +218,8 @@ export default function EditProductPage(): ReactNode {
 
   const [product, setProduct] = useState<AdminProduct | null>(null);
   const [landingCount, setLandingCount] = useState<number | null>(null);
+  const [landingOpen, setLandingOpen] = useState(false);
+  const [landingRefresh, setLandingRefresh] = useState(0);
   const [categories, setCategories] = useState<AdminCategoryNode[] | null>(
     null,
   );
@@ -271,7 +274,7 @@ export default function EditProductPage(): ReactNode {
     return () => {
       active = false;
     };
-  }, [product]);
+  }, [product, landingRefresh]);
 
   // Product + categories load together; both endpoints require PRODUCT_MANAGE
   // at the backend, so a role lacking it gets a verbatim 403 in the alert.
@@ -821,9 +824,21 @@ export default function EditProductPage(): ReactNode {
         }}
         landingCount={landingCount}
         productId={product.id}
+        onManageLandingPages={() => setLandingOpen(true)}
         requestedSection={requestedSection}
         requestedSkuCode={requestedSkuCode}
       />
+
+      {landingOpen ? (
+        <ProductLandingPagesDialog
+          open
+          productId={product.id}
+          onClose={() => {
+            setLandingOpen(false);
+            setLandingRefresh((value) => value + 1);
+          }}
+        />
+      ) : null}
 
       {/* Whole-list replacement warning, next to Save (spec §8.8 / gap #5). */}
       <p className="mt-3 text-sm text-ink-muted">

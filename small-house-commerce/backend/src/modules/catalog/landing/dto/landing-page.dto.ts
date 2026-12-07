@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LandingPageStatus } from '../../../../generated/prisma/client.js';
+import { LANDING_SYNC_MODULES } from '../landing-hierarchy.js';
 
 export const landingImageOverrideSchema = z.object({
   url: z.string().url().max(2048),
@@ -114,6 +115,9 @@ export const landingDraftCreateSchema = z.object({
   name: z.string().trim().min(1).max(120),
   slug: slugSchema.optional(),
   ownerUserId: z.string().uuid().optional(),
+  // A child inherits the mother's current draft; content is only sent for masters.
+  parentId: z.string().uuid().optional(),
+  content: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 export type LandingDraftCreateInput = z.infer<typeof landingDraftCreateSchema>;
 
@@ -125,3 +129,13 @@ export const landingSyncSchema = landingVersionSchema.extend({
   insertBeforeId: z.string().min(1).max(100).nullable().optional(),
 }).strict();
 export type LandingSyncInput = z.infer<typeof landingSyncSchema>;
+
+export const landingChildSyncSchema = landingVersionSchema.extend({
+  modules: z.array(z.enum(LANDING_SYNC_MODULES)).min(1).max(LANDING_SYNC_MODULES.length)
+    .refine((modules) => new Set(modules).size === modules.length),
+  // Omitted = every child the account can manage.
+  childIds: z.array(z.string().uuid()).min(1).max(100).optional(),
+  // Only selected modules are copied; unselected child overrides survive.
+  publish: z.boolean().default(false),
+}).strict();
+export type LandingChildSyncInput = z.infer<typeof landingChildSyncSchema>;

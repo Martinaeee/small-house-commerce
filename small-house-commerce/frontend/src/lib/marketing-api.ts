@@ -7,6 +7,8 @@ export type MarketingPageStatus = "DRAFT" | "LIVE" | "SCHEDULED" | "ENDED" | "DI
 export interface MarketingPageRow {
   id: string;
   productId: string;
+  /** Null = mother page; a child points at a mother on the same product. */
+  parentId: string | null;
   productName: string;
   productCode: string | null;
   productSlug: string;
@@ -64,8 +66,15 @@ export interface MarketingPageQuery {
   pageSize?: number;
 }
 
-export type MarketingSourceType = "FB_POST" | "META_AD" | "ORGANIC" | "DIRECT" | "EMAIL" | "OTHER";
-export type CampaignLinkAttributionMode = "CL" | "AID";
+export const LANDING_SYNC_MODULES = ["hero", "promo", "gallery", "detail", "content", "seo"] as const;
+export type LandingSyncModule = (typeof LANDING_SYNC_MODULES)[number];
+export interface LandingChildSyncInput {
+  modules: LandingSyncModule[];
+  childIds?: string[];
+  publish?: boolean;
+}
+
+export type MarketingSourceType = "FB_POST" | "META_AD" | "ORGANIC" | "DIRECT" | "EMAIL" | "OTHER";export type CampaignLinkAttributionMode = "CL" | "AID";
 export interface ShortLinkResult {
   code: string;
   /** Root-relative entrance, e.g. "/s/abc12345". */
@@ -520,9 +529,28 @@ export const marketingApi = {
   productOptions: (query: { search?: string; id?: string; page?: number; pageSize?: number } = {}) => request<Paged<MarketingProductOption>>(`/product-options${queryString(query)}`),
   ownerOptions: () => request<MarketingOwnerOption[]>("/owner-options"),
   getPage: (id: string) => request<MarketingPageDetail>(pagePath(id)),
+  newDraftSnapshot: (productId: string) => request<{ content: LandingContent }>(`/new-draft${queryString({ productId })}`),
+  listProductPages: (productId: string) =>
+    adminAuthedFetch<MarketingPageDetail[]>(
+      `/api/v1/admin/products/${encodeURIComponent(productId)}/landing-pages`,
+      { cache: "no-store", referrerPolicy: "no-referrer" },
+    ),
+  getProductPreview: (productId: string, pageId: string) =>
+    adminAuthedFetch<{ content: LandingContent; product: Product; version: number }>(
+      `/api/v1/admin/products/${encodeURIComponent(productId)}/landing-pages/${encodeURIComponent(pageId)}/preview`,
+      { cache: "no-store", referrerPolicy: "no-referrer" },
+    ),
   uploadMedia: (id: string, file: File, contentType: string) => request<{ url: string; key: string }>(`${pagePath(id)}/uploads`, { method: "POST", headers: { "Content-Type": contentType }, body: file }),
   getPreview: (id: string) => request<{ content: LandingContent; product: Product; version: number }>(`${pagePath(id)}/preview`),
   createPage: (productId: string, name: string, ownerUserId?: string, slug?: string) => post<MarketingPageDetail>("", { productId, name, ...(ownerUserId ? { ownerUserId } : {}), ...(slug ? { slug } : {}) }),
+  createPageDraft: (input: {
+    productId: string;
+    name: string;
+    slug?: string;
+    ownerUserId?: string;
+    parentId?: string;
+    content?: LandingContent;
+  }) => post<MarketingPageDetail>("", input),
   saveDraft: (id: string, content: LandingContent, expectedVersion: number, name?: string) => request<MarketingPageDetail>(pagePath(id), { method: "PATCH", body: JSON.stringify({ content, expectedVersion, ...(name !== undefined ? { name } : {}) }) }),
   validate: (id: string, content: LandingContent) => post<LandingContent>(`${pagePath(id)}/validate`, { content }),
   publish: (id: string, expectedVersion: number) => post<MarketingPageDetail>(`${pagePath(id)}/publish`, { expectedVersion }),
@@ -530,4 +558,5 @@ export const marketingApi = {
   disable: (id: string, expectedVersion: number) => post<MarketingPageDetail>(`${pagePath(id)}/disable`, { expectedVersion }),
   source: (id: string) => request<{ content: LandingContent; sourceContentHash: string; changed: boolean }>(`${pagePath(id)}/source`),
   sync: (id: string, sourceKeys: string[], expectedVersion: number, insertBeforeId?: string | null) => post<MarketingPageDetail>(`${pagePath(id)}/sync`, { sourceKeys, expectedVersion, ...(insertBeforeId !== undefined ? { insertBeforeId } : {}) }),
+  syncChildren: (id: string, input: LandingChildSyncInput & { expectedVersion: number }) => post<MarketingPageDetail[]>(`${pagePath(id)}/sync-children`, input),
 };
