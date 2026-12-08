@@ -78,6 +78,7 @@ import { SkuPackagingAssist } from "./SkuPackagingAssist";
 import { PhysicalSpecificationGroups } from "./product-form/PhysicalSpecificationGroups";
 import { deriveAdminPhysicalSpecificationGroups } from "@/lib/admin-physical-specs";
 import { ProductMediaPanel } from "./product-form/ProductMediaPanel";
+import { ProductMediaReportPanel } from "./product-form/ProductMediaReportPanel";
 import { useMediaBatchUpload } from "./product-form/useMediaBatchUpload";
 import type { DetailMediaScope } from "@/lib/admin-detail-scope";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
@@ -1750,6 +1751,7 @@ export function ProductForm({
             shipping: t("product_form_tab_shipping"),
             seo: t("product_form_tab_seo"),
             faq: t("product_form_tab_faq"),
+            report: t("product_form_tab_report"),
             preview: t("product_form_tab_preview"),
           },
           tabsAria: t("product_form_tabs_aria"),
@@ -2047,7 +2049,6 @@ export function ProductForm({
 
         {activeTab === "media" && (
           <ProductMediaPanel
-            productId={productId}
             graphLocked={graphLocked}
             graphVersion={value.graph?.catalogGraphVersion ?? 0}
             pending={pending}
@@ -2090,7 +2091,11 @@ export function ProductForm({
           />
         )}
 
-          {activeTab === "specs" && (
+        {activeTab === "report" && (
+          <ProductMediaReportPanel productId={productId} />
+        )}
+
+        {activeTab === "specs" && (
             <>
               {pureBundle ? (
                 <Section title={t("product_specs_dimensions_title")}>

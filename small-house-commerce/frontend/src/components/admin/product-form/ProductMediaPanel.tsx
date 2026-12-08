@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import type { AdminCatalogGraphDraft } from "@/lib/admin-product-graph";
 import { ProductMediaScopesEditor } from "@/components/admin/ProductMediaScopesEditor";
 import { ProductCardMediaEditor, type ProductCardMediaEditorProps } from "./ProductCardMediaEditor";
-import { ProductMediaReportPanel } from "./ProductMediaReportPanel";
 import {
   DetailMediaWorkspace,
   type DetailMediaWorkspaceProps,
@@ -16,8 +15,6 @@ import {
 import { useAdminI18n } from "@/lib/admin-i18n";
 
 export interface ProductMediaPanelProps {
-  /** Saved product id; the report only exists after the first save. */
-  productId?: string | null;
   graphLocked: boolean;
   graphVersion: number;
   pending: boolean;
@@ -40,7 +37,6 @@ export interface ProductMediaPanelProps {
  * and shared gallery rows never become graph-scoped rows accidentally.
  */
 export function ProductMediaPanel({
-  productId = null,
   graphLocked,
   graphVersion,
   pending,
@@ -56,7 +52,6 @@ export function ProductMediaPanel({
   const { t } = useAdminI18n();
   return (
     <>
-      <ProductMediaReportPanel productId={productId} />
       {graphLocked ? (
         <div
           role="alert"

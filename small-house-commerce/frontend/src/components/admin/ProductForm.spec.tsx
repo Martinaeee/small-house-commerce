@@ -1099,6 +1099,7 @@ describe("ProductForm variants tab modes", () => {
       "pf-tab-shipping",
       "pf-tab-seo",
       "pf-tab-faq",
+      "pf-tab-report",
       "pf-tab-preview",
     ]);
     expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual([
@@ -1109,6 +1110,7 @@ describe("ProductForm variants tab modes", () => {
       "包装与物流",
       "搜索与链接",
       "FAQ",
+      "页面大小与加载",
       "预览",
     ]);
     expect(tabs[0]).toHaveAttribute("tabindex", "0");
@@ -1127,7 +1129,7 @@ describe("ProductForm variants tab modes", () => {
       "aria-labelledby",
       "pf-tab-preview",
     );
-    expect(document.activeElement).toBe(tabs[7]);
+    expect(document.activeElement).toBe(tabs[8]);
   });
 
   it("activates an unselected focused tab with Enter and Space", () => {
@@ -1147,9 +1149,9 @@ describe("ProductForm variants tab modes", () => {
       "pf-tab-seo",
     );
 
-    tabs[7].focus();
-    expect(tabs[7]).toHaveAttribute("aria-selected", "false");
-    fireEvent.keyDown(tabs[7], { key: " " });
+    tabs[8].focus();
+    expect(tabs[8]).toHaveAttribute("aria-selected", "false");
+    fireEvent.keyDown(tabs[8], { key: " " });
     expect(screen.getByRole("tabpanel")).toHaveAttribute(
       "aria-labelledby",
       "pf-tab-preview",
