@@ -160,4 +160,24 @@ describe('mother/child landing pages', () => {
     service = fakeService(prisma);
     await expect(service.syncChildren('mother-1', { modules: ['hero'], publish: false, expectedVersion: 2 }, all)).rejects.toMatchObject({ response: { code: 'LANDING_MASTER_ONLY' } });
   });
+
+  it('lists only media-driving option values and selectable variants for the scope picker', async () => {
+    const prisma = {
+      product: { findUnique: vi.fn(async () => ({ id: productId })) },
+      productOption: { findMany: vi.fn(async () => [{ id: 'opt-1', name: 'Color', values: [{ id: 'val-1', label: 'Black' }] }]) },
+      productVariant: { findMany: vi.fn(async () => [{ id: 'var-1', name: 'Black / Small' }]) },
+    };
+    const service = fakeService(prisma);
+    const result = await service.productMediaScopes(productId, owner);
+    expect(result).toEqual({
+      options: [{ id: 'opt-1', name: 'Color', values: [{ id: 'val-1', label: 'Black' }] }],
+      variants: [{ id: 'var-1', name: 'Black / Small' }],
+    });
+    expect(prisma.productOption.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { productId, isActive: true, isMediaDriver: true },
+    }));
+    expect(prisma.productVariant.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { productId, sku: { is: { status: 'ACTIVE', price: { not: null } } } },
+    }));
+  });
 });

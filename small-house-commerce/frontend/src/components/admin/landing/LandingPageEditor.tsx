@@ -6,11 +6,13 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Badge, type BadgeTone } from "@/components/admin/Badge";
 import { MediaAddRow } from "@/components/admin/product-form/MediaAddRow";
 import { MediaGallery } from "@/components/admin/product-form/MediaGallery";
-import { useMediaBatchUpload } from "@/components/admin/product-form/useMediaBatchUpload";
+import { useMediaBatchUpload, type UploadedMedia } from "@/components/admin/product-form/useMediaBatchUpload";
+import { detailScopeFromValue, detailScopeValue, type DetailScopeOption } from "@/lib/admin-detail-scope";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
 import type { LandingBlock, LandingContent, LandingMedia } from "@/lib/marketing-content";
 import {
   marketingApi,
+  type LandingProductScopes,
   type MarketingPageDetail,
   type MarketingPageListRow,
   type MarketingPageStatus,
@@ -106,6 +108,7 @@ export function LandingPageEditor({ productId, pageId }: LandingPageEditorProps)
   const [newType, setNewType] = useState<"master" | "child">("master");
   const [newParentId, setNewParentId] = useState("");
   const [productPages, setProductPages] = useState<MarketingPageListRow[] | null>(null);
+  const [productScopes, setProductScopes] = useState<LandingProductScopes | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const loadKey = `${productId}:${pageId ?? "new"}`;
   const [loadedKey, setLoadedKey] = useState(loadKey);
@@ -175,6 +178,21 @@ export function LandingPageEditor({ productId, pageId }: LandingPageEditorProps)
     };
   }, [productId, page?.id]);
 
+  useEffect(() => {
+    let active = true;
+    void marketingApi
+      .productMediaScopes(productId)
+      .then((scopes) => {
+        if (active) setProductScopes(scopes);
+      })
+      .catch(() => {
+        if (active) setProductScopes({ options: [], variants: [] });
+      });
+    return () => {
+      active = false;
+    };
+  }, [productId]);
+
   const signature = useMemo(
     () => (content ? JSON.stringify({ name, content }) : ""),
     [name, content],
@@ -190,6 +208,18 @@ export function LandingPageEditor({ productId, pageId }: LandingPageEditorProps)
   const children = page
     ? (productPages ?? []).filter((row) => row.parentId === page.id)
     : [];
+  const mediaScopeOptions = useMemo<DetailScopeOption[]>(() => {
+    const options: DetailScopeOption[] = [];
+    for (const option of productScopes?.options ?? []) {
+      for (const value of option.values) {
+        options.push({ value: `option:${value.id}`, label: `${option.name} = ${value.label}` });
+      }
+    }
+    for (const variant of productScopes?.variants ?? []) {
+      options.push({ value: `variant:${variant.id}`, label: variant.name });
+    }
+    return options;
+  }, [productScopes]);
 
   function replaceBlock(id: string, update: (block: LandingBlock) => LandingBlock): void {
     setContent((current) =>
@@ -533,6 +563,7 @@ export function LandingPageEditor({ productId, pageId }: LandingPageEditorProps)
                     block={block}
                     batch={batch}
                     pageId={uploadPageId}
+                    scopeOptions={mediaScopeOptions}
                     onChange={(media) =>
                       replaceBlock(block.id, (current) =>
                         current.type === "gallery" || current.type === "detail"
@@ -731,41 +762,126 @@ function blockTitle(block: LandingBlock, t: (key: TKey) => string): string {
   }
 }
 
+const OTHER_SCOPE = "__other__";
+
 function LandingMediaEditor({
   block,
   batch,
   pageId,
   onChange,
   disabled,
+  scopeOptions,
 }: {
   block: Extract<LandingBlock, { type: "gallery" | "detail" }>;
   batch: ReturnType<typeof useMediaBatchUpload>;
   pageId: string | null;
   onChange: (media: LandingMedia[]) => void;
   disabled: boolean;
+  scopeOptions: readonly DetailScopeOption[];
 }): ReactNode {
   const { t } = useAdminI18n();
   const media = block.props.media;
   const pending = disabled || !pageId || batch.uploading;
   const targetKey = block.id;
+  const [viewScope, setViewScope] = useState("");
+  const knownScopes = useMemo(
+    () => new Set(scopeOptions.map((option) => option.value)),
+    [scopeOptions],
+  );
+  const isOther = viewScope === OTHER_SCOPE;
+  const belongsToView = (item: LandingMedia): boolean => {
+    const value = detailScopeValue(item);
+    if (isOther) return value !== "" && !knownScopes.has(value);
+    return value === viewScope;
+  };
+  const visible = media
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => belongsToView(item));
+  const positions = visible.map((entry) => entry.index);
+  const orphanCount = media.filter((item) => {
+    const value = detailScopeValue(item);
+    return value !== "" && !knownScopes.has(value);
+  }).length;
+  const bindScope = detailScopeFromValue(isOther ? "" : viewScope);
+  const addMedia = (item: UploadedMedia): void => {
+    if (isOther) return;
+    onChange([
+      ...media,
+      {
+        ...item,
+        altText: null,
+        optionValueId: bindScope.optionValueId || null,
+        variantId: bindScope.variantId || null,
+      },
+    ]);
+  };
+  const moveInScope = (key: string, delta: -1 | 1): void => {
+    const position = positions.indexOf(Number(key));
+    const target = positions[position + delta];
+    if (position < 0 || target === undefined) return;
+    const next = [...media];
+    const source = positions[position];
+    [next[source], next[target]] = [next[target], next[source]];
+    onChange(next);
+  };
+  const reorderInScope = (from: number, to: number): void => {
+    const ordered = visible.map((entry) => entry.item);
+    const [moved] = ordered.splice(from, 1);
+    if (!moved) return;
+    ordered.splice(to, 0, moved);
+    const next = [...media];
+    positions.forEach((position, index) => {
+      next[position] = ordered[index];
+    });
+    onChange(next);
+  };
+  const scopeChoices = scopeOptions.length > 0 || orphanCount > 0;
   return (
     <div className="space-y-3">
-      <MediaAddRow
-        disabled={pending}
-        batchUpload={batch}
-        targetKey={targetKey}
-        onAddMedia={(item) =>
-          onChange([...media, { ...item, altText: null, optionValueId: null, variantId: null }])
-        }
-      />
+      {scopeChoices ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-xs font-medium text-ink-secondary">
+            {t("landing_media_scope_view")}
+            <select
+              className="h-9 rounded-lg border border-border bg-card px-2 text-sm text-ink"
+              aria-label={t("landing_media_scope_view")}
+              value={viewScope}
+              onChange={(event) => setViewScope(event.target.value)}
+              disabled={disabled}
+            >
+              <option value="">{t("landing_media_scope_shared")}</option>
+              {scopeOptions.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+              {orphanCount > 0 ? (
+                <option value={OTHER_SCOPE}>{t("landing_media_scope_other", { count: orphanCount })}</option>
+              ) : null}
+            </select>
+          </label>
+          <span className="text-xs text-ink-muted">{t("landing_media_scope_note")}</span>
+        </div>
+      ) : null}
+      {isOther ? (
+        <p className="text-xs text-ink-muted">{t("landing_media_scope_other_note")}</p>
+      ) : (
+        <MediaAddRow
+          disabled={pending}
+          batchUpload={batch}
+          targetKey={targetKey}
+          onAddMedia={addMedia}
+        />
+      )}
       {!pageId ? <p className="text-xs text-ink-muted">{t("landing_media_save_first")}</p> : null}
-      {media.length === 0 ? <p className="text-sm text-ink-secondary">{t("landing_media_empty")}</p> : null}
-      {media.length > 0 ? (
+      {visible.length === 0 ? (
+        <p className="text-sm text-ink-secondary">
+          {media.length === 0 ? t("landing_media_empty") : t("landing_media_scope_empty")}
+        </p>
+      ) : (
         <MediaGallery
           scope={t(block.type === "gallery" ? "landing_content_gallery" : "landing_content_detail")}
           indexed
           pending={pending}
-          items={media.map((item, index) => ({
+          items={visible.map(({ item, index }) => ({
             key: String(index),
             url: item.url,
             type: item.type,
@@ -784,8 +900,8 @@ function LandingMediaEditor({
             onChange(media.map((item, position) => (position === index ? { ...item, ...patch, altText: patch.altText ?? null } : item)));
           }}
           onRemove={(key) => onChange(media.filter((_, index) => String(index) !== key))}
-          onMove={(key, delta) => onChange(moveItem(media, Number(key), Number(key) + delta))}
-          onReorder={(from, to) => onChange(moveItem(media, from, to))}
+          onMove={moveInScope}
+          onReorder={reorderInScope}
           onUpload={async (key, file) => {
             if (!pageId) return;
             const index = Number(key);
@@ -800,7 +916,7 @@ function LandingMediaEditor({
             });
           }}
         />
-      ) : null}
+      )}
     </div>
   );
 }

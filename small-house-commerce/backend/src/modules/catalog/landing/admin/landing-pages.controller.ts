@@ -61,6 +61,12 @@ export class AdminLandingPagesController {
     return this.landingPages.newDraftSnapshot(productId, account);
   }
 
+  @Get('product-scopes')
+  @Header('Cache-Control', 'private, no-store')
+  productScopes(@Query('productId', new ParseUUIDPipe()) productId: string, @CurrentMarketingAccount() account: MarketingAccount) {
+    return this.landingPages.productMediaScopes(productId, account);
+  }
+
   @Get(':id')
   get(@Param('id', new ParseUUIDPipe()) id: string, @CurrentMarketingAccount() account: MarketingAccount) {
     return this.landingPages.getDraft(id, account);

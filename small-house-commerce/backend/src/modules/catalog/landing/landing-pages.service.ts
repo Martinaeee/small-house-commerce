@@ -159,6 +159,36 @@ export class LandingPagesService {
     return { content: await this.snapshots.snapshotFromProduct(productId) };
   }
 
+  // Scope choices for the media blocks. Mirrors what the storefront can
+  // actually resolve: media-driving option values, plus variants with an
+  // ACTIVE, priced SKU (selectLandingMedia ignores the rest).
+  async productMediaScopes(productId: string, account: MarketingAccount) {
+    const scope = scopeFor(account);
+    assertManage(scope, account.id);
+    await this.ensureProduct(productId);
+    const [options, variants] = await Promise.all([
+      this.prisma.productOption.findMany({
+        where: { productId, isActive: true, isMediaDriver: true },
+        orderBy: [{ position: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          values: {
+            where: { isActive: true },
+            orderBy: [{ position: 'asc' }, { id: 'asc' }],
+            select: { id: true, label: true },
+          },
+        },
+      }),
+      this.prisma.productVariant.findMany({
+        where: { productId, sku: { is: { status: 'ACTIVE', price: { not: null } } } },
+        orderBy: [{ position: 'asc' }, { id: 'asc' }],
+        select: { id: true, name: true },
+      }),
+    ]);
+    return { options, variants };
+  }
+
   async getDraft(id: string, account: MarketingAccount) {
     const scope = scopeFor(account);
     const row = await this.ensureLandingPage(id);

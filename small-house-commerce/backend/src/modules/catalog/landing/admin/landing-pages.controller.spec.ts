@@ -24,6 +24,7 @@ describe('landing management authorization and write boundary', () => {
 
   it('registers the new-draft snapshot and child sync routes', () => {
     expect(Reflect.getMetadata(PATH_METADATA, AdminLandingPagesController.prototype.newDraft)).toBe('new-draft');
+    expect(Reflect.getMetadata(PATH_METADATA, AdminLandingPagesController.prototype.productScopes)).toBe('product-scopes');
     expect(Reflect.getMetadata(PATH_METADATA, AdminLandingPagesController.prototype.syncChildren)).toBe(':id/sync-children');
     expect(Reflect.getMetadata(PATH_METADATA, AdminProductLandingPagesController.prototype.preview)).toBe(':productId/landing-pages/:pageId/preview');
   });

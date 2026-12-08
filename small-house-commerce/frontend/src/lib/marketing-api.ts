@@ -74,6 +74,12 @@ export interface LandingChildSyncInput {
   publish?: boolean;
 }
 
+/** Scope choices for landing media, mirroring what the storefront can resolve. */
+export interface LandingProductScopes {
+  options: { id: string; name: string; values: { id: string; label: string }[] }[];
+  variants: { id: string; name: string }[];
+}
+
 export type MarketingSourceType = "FB_POST" | "META_AD" | "ORGANIC" | "DIRECT" | "EMAIL" | "OTHER";export type CampaignLinkAttributionMode = "CL" | "AID";
 export interface ShortLinkResult {
   code: string;
@@ -530,6 +536,7 @@ export const marketingApi = {
   ownerOptions: () => request<MarketingOwnerOption[]>("/owner-options"),
   getPage: (id: string) => request<MarketingPageDetail>(pagePath(id)),
   newDraftSnapshot: (productId: string) => request<{ content: LandingContent }>(`/new-draft${queryString({ productId })}`),
+  productMediaScopes: (productId: string) => request<LandingProductScopes>(`/product-scopes${queryString({ productId })}`),
   listProductPages: (productId: string) =>
     adminAuthedFetch<MarketingPageDetail[]>(
       `/api/v1/admin/products/${encodeURIComponent(productId)}/landing-pages`,
