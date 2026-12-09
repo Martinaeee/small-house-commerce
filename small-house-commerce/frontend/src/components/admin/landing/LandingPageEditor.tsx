@@ -564,10 +564,10 @@ export function LandingPageEditor({ productId, pageId }: LandingPageEditorProps)
                     batch={batch}
                     pageId={uploadPageId}
                     scopeOptions={mediaScopeOptions}
-                    onChange={(media) =>
+                    onChange={(update) =>
                       replaceBlock(block.id, (current) =>
                         current.type === "gallery" || current.type === "detail"
-                          ? { ...current, props: { ...current.props, media } }
+                          ? { ...current, props: { ...current.props, media: update(current.props.media) } }
                           : current,
                       )
                     }
@@ -775,7 +775,7 @@ function LandingMediaEditor({
   block: Extract<LandingBlock, { type: "gallery" | "detail" }>;
   batch: ReturnType<typeof useMediaBatchUpload>;
   pageId: string | null;
-  onChange: (media: LandingMedia[]) => void;
+  onChange: (update: (media: LandingMedia[]) => LandingMedia[]) => void;
   disabled: boolean;
   scopeOptions: readonly DetailScopeOption[];
 }): ReactNode {
@@ -797,7 +797,6 @@ function LandingMediaEditor({
   const visible = media
     .map((item, index) => ({ item, index }))
     .filter(({ item }) => belongsToView(item));
-  const positions = visible.map((entry) => entry.index);
   const orphanCount = media.filter((item) => {
     const value = detailScopeValue(item);
     return value !== "" && !knownScopes.has(value);
@@ -805,8 +804,8 @@ function LandingMediaEditor({
   const bindScope = detailScopeFromValue(isOther ? "" : viewScope);
   const addMedia = (item: UploadedMedia): void => {
     if (isOther) return;
-    onChange([
-      ...media,
+    onChange((current) => [
+      ...current,
       {
         ...item,
         altText: null,
@@ -816,24 +815,35 @@ function LandingMediaEditor({
     ]);
   };
   const moveInScope = (key: string, delta: -1 | 1): void => {
-    const position = positions.indexOf(Number(key));
-    const target = positions[position + delta];
-    if (position < 0 || target === undefined) return;
-    const next = [...media];
-    const source = positions[position];
-    [next[source], next[target]] = [next[target], next[source]];
-    onChange(next);
+    onChange((current) => {
+      const currentPositions = current
+        .map((item, index) => ({ item, index }))
+        .filter(({ item }) => belongsToView(item))
+        .map((entry) => entry.index);
+      const position = currentPositions.indexOf(Number(key));
+      const target = currentPositions[position + delta];
+      if (position < 0 || target === undefined) return current;
+      const next = [...current];
+      const source = currentPositions[position];
+      [next[source], next[target]] = [next[target], next[source]];
+      return next;
+    });
   };
   const reorderInScope = (from: number, to: number): void => {
-    const ordered = visible.map((entry) => entry.item);
-    const [moved] = ordered.splice(from, 1);
-    if (!moved) return;
-    ordered.splice(to, 0, moved);
-    const next = [...media];
-    positions.forEach((position, index) => {
-      next[position] = ordered[index];
+    onChange((current) => {
+      const currentVisible = current
+        .map((item, index) => ({ item, index }))
+        .filter(({ item }) => belongsToView(item));
+      const ordered = currentVisible.map((entry) => entry.item);
+      const [moved] = ordered.splice(from, 1);
+      if (!moved) return current;
+      ordered.splice(to, 0, moved);
+      const next = [...current];
+      currentVisible.forEach((entry, index) => {
+        next[entry.index] = ordered[index];
+      });
+      return next;
     });
-    onChange(next);
   };
   const scopeChoices = scopeOptions.length > 0 || orphanCount > 0;
   return (
@@ -897,9 +907,9 @@ function LandingMediaEditor({
           }}
           onPatch={(key, patch) => {
             const index = Number(key);
-            onChange(media.map((item, position) => (position === index ? { ...item, ...patch, altText: patch.altText ?? null } : item)));
+            onChange((current) => current.map((item, position) => (position === index ? { ...item, ...patch, altText: patch.altText ?? null } : item)));
           }}
-          onRemove={(key) => onChange(media.filter((_, index) => String(index) !== key))}
+          onRemove={(key) => onChange((current) => current.filter((_, index) => String(index) !== key))}
           onMove={moveInScope}
           onReorder={reorderInScope}
           onUpload={async (key, file) => {
@@ -912,7 +922,7 @@ function LandingMediaEditor({
               operation: "REPLACE",
               kind: item.type === "VIDEO" ? "video" : "image",
               onAddMedia: (uploaded) =>
-                onChange(media.map((row, position) => (position === index ? { ...row, url: uploaded.url, type: uploaded.type } : row))),
+                onChange((current) => current.map((row, position) => (position === index ? { ...row, url: uploaded.url, type: uploaded.type } : row))),
             });
           }}
         />

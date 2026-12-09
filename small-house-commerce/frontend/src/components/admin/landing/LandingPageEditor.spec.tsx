@@ -239,6 +239,28 @@ describe("landing media scope view", () => {
     });
   });
 
+  it("keeps every file from a batch upload instead of only the last", async () => {
+    const { container } = await openMediaTab();
+    vi.mocked(marketingApi.uploadMedia).mockImplementation(async (_id, file) => ({
+      url: `/uploads/${(file as File).name}`,
+      key: (file as File).name,
+    }));
+    const files = ["one.webp", "two.webp", "three.webp"].map(
+      (name) => new File(["x"], name, { type: "image/webp" }),
+    );
+    fireEvent.change(screen.getByLabelText("选择要批量上传的图片或视频"), {
+      target: { files },
+    });
+    await waitFor(() =>
+      expect(gallerySources(container)).toEqual([
+        "/uploads/shared.jpg",
+        "/uploads/one.webp",
+        "/uploads/two.webp",
+        "/uploads/three.webp",
+      ]),
+    );
+  });
+
   it("reorders media within the active scope without disturbing other scopes", async () => {
     const { container, select } = await openMediaTab();
     fireEvent.change(select, { target: { value: "variant:var-black" } });
