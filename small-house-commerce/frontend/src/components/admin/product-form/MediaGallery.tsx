@@ -51,7 +51,7 @@ interface MediaGalleryLabels {
   select?(number: number): string;
 }
 
-export function MediaGallery({ items, scope, pending, labels, listLabel, highlightedKey = null, highlightNonce = 0, problemKey = null, errors = {}, indexed = false, scopeOptions, scopeLabel, onScopeChange, onUpload, onPatch, onMove, onReorder, onRemove, selection, onToggleSelect }: {
+export function MediaGallery({ items, scope, pending, labels, listLabel, highlightedKey = null, highlightNonce = 0, problemKey = null, errors = {}, indexed = false, rail = false, scopeOptions, scopeLabel, onScopeChange, onUpload, onPatch, onMove, onReorder, onRemove, selection, onToggleSelect }: {
   items: readonly MediaGalleryItem[];
   scope: string;
   pending: boolean;
@@ -62,6 +62,8 @@ export function MediaGallery({ items, scope, pending, labels, listLabel, highlig
   problemKey?: string | null;
   errors?: Readonly<Record<string, string>>;
   indexed?: boolean;
+  /** Single-row horizontal rail for long media lists (landing editor). */
+  rail?: boolean;
   scopeOptions?: readonly { value: string; label: string }[];
   scopeLabel?: string;
   onScopeChange?: (key: string, value: string) => void;
@@ -140,7 +142,9 @@ export function MediaGallery({ items, scope, pending, labels, listLabel, highlig
     <div className="mt-3 min-w-0" data-media-gallery={scope}>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd} onDragCancel={() => { lastDropAt.current = Date.now(); }}>
         <SortableContext items={items.map((item) => item.key)} strategy={rectSortingStrategy}>
-          <ul aria-label={listLabel ?? t("product_media_gallery_aria", { scope })} className="grid grid-cols-[repeat(auto-fill,minmax(88px,104px))] justify-start gap-2">
+          <ul aria-label={listLabel ?? t("product_media_gallery_aria", { scope })} className={rail
+            ? "flex gap-2 overflow-x-auto pb-2"
+            : "grid grid-cols-[repeat(auto-fill,minmax(88px,104px))] justify-start gap-2"}>
         {items.map((item, index) => {
           const expanded = active?.key === item.key;
           return (
@@ -150,7 +154,7 @@ export function MediaGallery({ items, scope, pending, labels, listLabel, highlig
               tileId={item.domId === `pf-row-${problemKey}` && expanded ? undefined : item.domId}
               disabled={!onReorder || pending}
               dragLabel={t("product_media_drag_aria", { number: index + 1 })}
-              className={`group relative overflow-hidden rounded-lg bg-background ${item.key === highlightedKey || invalidItems.some(({ item: invalid }) => invalid.key === item.key) ? "ring-2 ring-cta ring-offset-1" : "border border-border"}`}
+              className={`group relative overflow-hidden rounded-lg bg-background ${rail ? "w-[104px] shrink-0" : ""} ${item.key === highlightedKey || invalidItems.some(({ item: invalid }) => invalid.key === item.key) ? "ring-2 ring-cta ring-offset-1" : "border border-border"}`}
             >
               {(activator) => (
                 <>

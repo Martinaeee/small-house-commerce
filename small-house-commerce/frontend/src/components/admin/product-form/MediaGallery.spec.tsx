@@ -140,4 +140,37 @@ describe("MediaGallery drag reorder", () => {
     expect(document.querySelector("[data-media-drag-handle]")).toBeNull();
     expect(screen.getAllByRole("button", { name: /^Down / })).toHaveLength(3);
   });
+
+  it("renders a single scrollable rail when asked", () => {
+    render(
+      <AdminI18nProvider>
+        <MediaGallery
+          items={ITEMS}
+          scope="Detail"
+          pending={false}
+          indexed
+          rail
+          labels={{
+            type: (number) => `Type ${number}`,
+            url: (number) => `URL ${number}`,
+            alt: (number) => `Alt ${number}`,
+            previous: (number) => `Up ${number}`,
+            next: (number) => `Down ${number}`,
+            remove: "Remove",
+          }}
+          onUpload={async () => {}}
+          onPatch={vi.fn()}
+          onMove={vi.fn()}
+          onReorder={vi.fn()}
+          onRemove={vi.fn()}
+        />
+      </AdminI18nProvider>,
+    );
+
+    const list = screen.getByRole("list");
+    expect(list.className).toContain("overflow-x-auto");
+    expect(list.className).toContain("flex");
+    expect(list.className).not.toContain("grid");
+    expect(list.querySelector("li")?.className).toContain("shrink-0");
+  });
 });

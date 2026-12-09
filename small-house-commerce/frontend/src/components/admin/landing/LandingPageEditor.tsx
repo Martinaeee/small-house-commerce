@@ -890,6 +890,7 @@ function LandingMediaEditor({
         <MediaGallery
           scope={t(block.type === "gallery" ? "landing_content_gallery" : "landing_content_detail")}
           indexed
+          rail
           pending={pending}
           items={visible.map(({ item, index }) => ({
             key: String(index),
