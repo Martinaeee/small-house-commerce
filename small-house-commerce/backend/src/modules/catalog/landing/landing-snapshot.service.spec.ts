@@ -67,6 +67,23 @@ describe('saved product landing snapshots', () => {
     expect(result.seoTitle).toBe('SEO');
   });
 
+  it('carries detail carousel groups into the landing snapshot', async () => {
+    const source = {
+      ...product(),
+      detailBlocks: [
+        { id: 'd1', url: '/uploads/d1.jpg', type: 'IMAGE', altText: null, groupKey: 'set-1' },
+        { id: 'd2', url: '/uploads/d2.jpg', type: 'IMAGE', altText: null, groupKey: 'set-1' },
+        { id: 'd3', url: '/uploads/d3.jpg', type: 'IMAGE', altText: null, groupKey: null },
+      ],
+    };
+    const result = await snapshot(source);
+    const detail = result.blocks.find((block) => block.type === 'detail');
+    if (!detail || detail.type !== 'detail') throw new Error('detail block missing');
+    expect(detail.props.media[0]).toMatchObject({ groupKey: 'set-1' });
+    expect(detail.props.media[1]).toMatchObject({ groupKey: 'set-1' });
+    expect(detail.props.media[2]).not.toHaveProperty('groupKey');
+  });
+
   it('replaces selected source content in place without deleting custom changes', async () => {
     const current = await snapshot();
     current.blocks.splice(1, 0, { id: 'extra', type: 'custom', sourceKey: null, props: { html: '<p>My extra copy</p>' } });

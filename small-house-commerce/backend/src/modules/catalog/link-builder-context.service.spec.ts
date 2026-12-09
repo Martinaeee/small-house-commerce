@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Prisma } from '../../generated/prisma/client.js';
 import { LinkBuilderContextService } from './link-builder-context.service.js';
 
 const NOW = new Date('2026-09-26T04:30:00.000Z');
@@ -25,15 +24,18 @@ describe('LinkBuilderContextService', () => {
     }] });
   });
 
-  it('limits optimizer page choices to their published unexpired records and priced active variants', async () => {
+  it('keeps draft pages selectable and limits optimizer choices to their own records', async () => {
     const { service, prisma } = harness();
     await service.getContext(own, NOW);
     const query = prisma.product.findMany.mock.calls[0]?.[0];
     expect(query).toMatchObject({ where: { status: 'ACTIVE' }, select: {
       variants: { where: { sku: { is: { status: 'ACTIVE', price: { not: null } } } } },
-      landingPages: { where: { ownerUserId: 'u1', status: 'ACTIVE', publishedContent: { not: Prisma.DbNull }, OR: [{ endAt: null }, { endAt: { gte: NOW } }] } },
+      landingPages: { where: { ownerUserId: 'u1' } },
     } });
-    expect(query.select.landingPages.where).not.toHaveProperty('startAt');
+    // New landing pages are drafts at first; hiding them here made the link
+    // builder look like it only had products.
+    expect(query.select.landingPages.where).not.toHaveProperty('status');
+    expect(query.select.landingPages.where).not.toHaveProperty('publishedContent');
     expect(JSON.stringify(query.select.landingPages.select)).not.toMatch(/"(?:orders?|customers?|passwordHash|draftContent|publishedContent)":/);
   });
 

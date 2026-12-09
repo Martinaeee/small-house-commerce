@@ -5,7 +5,7 @@ import { useAdminAuth } from "@/components/admin/AdminAuthProvider";
 import { Dialog } from "@/components/admin/Dialog";
 import { ProductPickerInline, type ProductOption } from "@/components/admin/ProductPicker";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
-import { canManageMarketingPage, marketingApi, type CampaignLinkRow, type MarketingLinkContext, type MarketingSourceType } from "@/lib/marketing-api";
+import { canManageMarketingPage, marketingApi, type CampaignLinkRow, type MarketingLinkContext, type MarketingPageStatus, type MarketingSourceType } from "@/lib/marketing-api";
 
 import { manilaToday } from "@/lib/marketing-post-date";
 import { AdminApiError } from "@/lib/admin-auth";
@@ -17,6 +17,13 @@ const metadata = [
   ["utmSource", "link_builder_utm_source", 120], ["utmMedium", "link_builder_utm_medium", 120], ["utmCampaign", "link_builder_utm_campaign", 120],
   ["utmContent", "marketing_utm_content", 120], ["utmTerm", "marketing_utm_term", 120],
 ] as const satisfies readonly (readonly [string, TKey, number])[];
+const pageStatusLabels: Record<MarketingPageStatus, TKey> = {
+  LIVE: "landing_manage_status_live",
+  DRAFT: "landing_manage_status_draft",
+  SCHEDULED: "landing_manage_status_scheduled",
+  ENDED: "landing_manage_status_ended",
+  DISABLED: "landing_manage_status_disabled",
+};
 
 export function CreateCampaignLinkDialog({ productId: initialProductId, landingPageId: initialPageId, copyFrom, defaultSourceType = copyFrom?.sourceType ?? "META_AD", lockProduct = Boolean(initialProductId), onClose, onSaved }: {
   productId?: string; landingPageId?: string; copyFrom?: CampaignLinkRow; defaultSourceType?: MarketingSourceType; /** The flow started from this product (product page, landing page or its drawer), so it cannot be swapped. */ lockProduct?: boolean; onClose: () => void; onSaved: (link: CampaignLinkRow) => void;
@@ -88,15 +95,32 @@ export function CreateCampaignLinkDialog({ productId: initialProductId, landingP
           disabled={lockProduct}
           searchLabel={t("marketing_product_search")}
         /></div>
-        <label className="space-y-1 text-sm">{t("link_builder_landing_page")}<select className={fieldClass} value={landingPageId} disabled={Boolean(initialPageId)} onChange={(event) => setLandingPageId(event.target.value)}>
-          <option value="">{t("link_builder_no_landing_page")}</option>
-          {pages.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </select></label>
+        <div className="space-y-1 text-sm sm:col-span-2">
+          <label className="flex min-w-0 flex-col gap-1">
+            <span className="flex flex-wrap items-center gap-2">
+              {t("link_builder_landing_page")}
+              {product ? <span className="rounded-full bg-background px-2 py-0.5 text-xs text-ink-secondary">{t("link_builder_landing_count", { count: pages.length })}</span> : null}
+            </span>
+            <select className={fieldClass} aria-label={t("link_builder_landing_page")} value={landingPageId} disabled={Boolean(initialPageId) || !product} onChange={(event) => setLandingPageId(event.target.value)}>
+              <option value="">{t("link_builder_no_landing_page")}</option>
+              {pages.map((item) => <option key={item.id} value={item.id}>{item.effectiveStatus === "LIVE" ? item.title : `${item.title} · ${t(pageStatusLabels[item.effectiveStatus])}`}</option>)}
+            </select>
+          </label>
+          {!product
+            ? <p className="text-xs text-admin-muted">{t("link_builder_landing_pick_product")}</p>
+            : pages.length === 0
+              ? <p className="text-xs text-admin-muted">{t("link_builder_no_pages")}</p>
+              : <p className="text-xs text-admin-muted">{t("link_builder_landing_hint")}</p>}
+          {page?.effectiveStatus === "SCHEDULED"
+            ? <p className="text-xs text-amber-800">{t("marketing_link_scheduled")}</p>
+            : page && page.effectiveStatus !== "LIVE"
+              ? <p className="text-xs text-amber-800">{t("marketing_link_page_not_live", { status: t(pageStatusLabels[page.effectiveStatus]) })}</p>
+              : null}
+        </div>
         <label className="space-y-1 text-sm">{t("link_builder_variant")}<select className={fieldClass} value={variantId} onChange={(event) => setVariantId(event.target.value)}>
           <option value="">{t("link_builder_no_variant")}</option>{product?.variants.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
         <div className="rounded-lg bg-slate-50 p-3 text-sm sm:col-span-2"><p className="text-xs text-admin-muted">{t("link_builder_aid")}</p><p className="mt-1 font-medium">{copyFrom ? `${copyFrom.ownerName} · ${copyFrom.aid}` : page ? `${page.ownerName} · ${page.aid}` : admin?.name}</p><p className="mt-1 text-xs text-admin-muted">{t(copyFrom ? "marketing_owner_copy" : "marketing_owner_automatic")}</p></div>
-        {page?.effectiveStatus === "SCHEDULED" && <p className="text-xs text-amber-800 sm:col-span-2">{t("marketing_link_scheduled")}</p>}
         <label className="space-y-1 text-sm">{t("marketing_internal_name")}<input required={sourceType !== "FB_POST"} maxLength={120} placeholder={sourceType === "FB_POST" ? t("marketing_post_name_auto") : ""} className={fieldClass} value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label className="space-y-1 text-sm">{t("marketing_source_type")}<select className={fieldClass} value={sourceType} onChange={(event) => { const next = event.target.value as MarketingSourceType; setSourceType(next); if (next === "FB_POST" && !postDate) setPostDate(manilaToday()); }}>{sources.map((source) => <option key={source} value={source}>{t(`marketing_source_${source}`)}</option>)}</select></label>
         {sourceType === "FB_POST" && <>

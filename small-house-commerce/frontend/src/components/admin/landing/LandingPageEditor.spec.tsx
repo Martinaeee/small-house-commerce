@@ -281,4 +281,44 @@ describe("landing media scope view", () => {
       "/uploads/black-1.jpg",
     ]);
   });
+
+  it("groups consecutive detail images into one carousel and saves the group key", async () => {
+    const detailContent: LandingContent = {
+      ...content,
+      blocks: [
+        { id: "buy", type: "buy", sourceKey: null, props: {} },
+        {
+          id: "detail",
+          type: "detail",
+          sourceKey: null,
+          props: {
+            media: [
+              { url: "/uploads/detail-1.jpg", type: "IMAGE", altText: null, optionValueId: null, variantId: null },
+              { url: "/uploads/detail-2.jpg", type: "IMAGE", altText: null, optionValueId: null, variantId: null },
+              { url: "/uploads/detail-3.jpg", type: "IMAGE", altText: null, optionValueId: null, variantId: null },
+            ],
+          },
+        },
+      ],
+    };
+    vi.mocked(marketingApi.getPage).mockResolvedValue(savedPage(detailContent));
+    vi.mocked(marketingApi.saveDraft).mockResolvedValue(savedPage(detailContent));
+
+    mount("pg1");
+    fireEvent.click(await screen.findByRole("tab", { name: "页面内容" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "选择第 1 张" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "选择第 2 张" }));
+    fireEvent.click(screen.getByRole("button", { name: "设为轮播组" }));
+    expect(screen.getAllByText("轮播 1")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+    await waitFor(() => expect(marketingApi.saveDraft).toHaveBeenCalled());
+    const sent = vi.mocked(marketingApi.saveDraft).mock.calls[0][1];
+    const detail = sent.blocks.find((block) => block.type === "detail");
+    if (!detail || detail.type !== "detail") throw new Error("detail block missing");
+    const [first, second, third] = detail.props.media;
+    expect(first.groupKey).toBeTruthy();
+    expect(second.groupKey).toBe(first.groupKey);
+    expect(third.groupKey).toBeFalsy();
+  });
 });

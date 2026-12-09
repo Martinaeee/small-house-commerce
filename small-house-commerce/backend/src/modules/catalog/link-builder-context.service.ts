@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { scopeFor, type MarketingAccount } from '../marketing/marketing-access.js';
 import { effectiveStatus, type LandingEffectiveStatus } from './landing/landing-page.util.js';
@@ -45,13 +44,12 @@ export class LinkBuilderContextService {
           orderBy: [{ position: 'asc' }, { id: 'asc' }],
           select: { id: true, name: true },
         },
+        // Draft and scheduled pages stay selectable: operators prepare the
+        // campaign link before publishing, and the dialog warns instead of
+        // silently switching to the product page. Attribution only starts
+        // once the page is LIVE (marketing-touch rejects non-LIVE pages).
         landingPages: {
-          where: {
-            ...(scope.all ? {} : { ownerUserId: scope.ownerUserId }),
-            status: 'ACTIVE',
-            publishedContent: { not: Prisma.DbNull },
-            OR: [{ endAt: null }, { endAt: { gte: now } }],
-          },
+          where: scope.all ? {} : { ownerUserId: scope.ownerUserId },
           orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
           select: {
             id: true, slug: true, name: true, ownerUserId: true,

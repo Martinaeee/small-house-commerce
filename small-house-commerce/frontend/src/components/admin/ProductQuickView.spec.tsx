@@ -129,7 +129,7 @@ describe("ProductQuickView", () => {
     expect(vi.mocked(adminApi.listProductLandingPages)).toHaveBeenCalledWith(
       "p1",
     );
-    expect(await screen.findByText("1 个 →")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /管理落地页/ })).toBeInTheDocument();
   });
 
   it("keeps a DRAFT product honest: no storefront link, no live claim", async () => {

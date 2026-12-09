@@ -48,6 +48,18 @@ describe('post creation and dedicated links',()=>{
   expect(screen.getByRole('button',{name:'更换'})).toBeDisabled();
   expect(screen.getByRole('button',{name:'清除选择'})).toBeDisabled();
  });
+ it('lists draft landing pages under the chosen product and sends the selection', async()=>{
+  vi.mocked(marketingApi.linkContext).mockResolvedValue({products:[{id:'p1',name:'Chair',productCode:null,slug:'chair',thumbnailUrl:null,variants:[],landingPages:[{id:'pg-draft',slug:'new-page',title:'New page',ownerUserId:'u1',ownerName:'Operator',aid:'OP-1',effectiveStatus:'DRAFT'}]}]});
+  wrap(<CreateCampaignLinkDialog productId="p1" onClose={vi.fn()} onSaved={vi.fn()}/>);
+  await screen.findByTestId('link-builder-product-current');
+  const landing = await screen.findByRole('combobox',{name:/落地页/});
+  expect(screen.getByRole('option',{name:'New page · 草稿'})).toBeInTheDocument();
+  fireEvent.change(landing,{target:{value:'pg-draft'}});
+  expect(screen.getByText(/此落地页当前为「草稿」/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('内部名称'),{target:{value:'Draft link'}});
+  fireEvent.click(screen.getByRole('button',{name:'保存并生成链接'}));
+  await waitFor(()=>expect(marketingApi.createLink).toHaveBeenCalledWith(expect.objectContaining({landingPageId:'pg-draft'})));
+ });
  it('warns on an unconfirmed create response without retrying automatically', async()=>{
   vi.mocked(marketingApi.createLink).mockRejectedValue(new TypeError('Failed to fetch'));
   wrap(<CreateCampaignLinkDialog productId="p1" defaultSourceType="FB_POST" onClose={vi.fn()} onSaved={vi.fn()}/>);

@@ -8,6 +8,7 @@ import { MediaAddRow } from "@/components/admin/product-form/MediaAddRow";
 import { MediaGallery } from "@/components/admin/product-form/MediaGallery";
 import { useMediaBatchUpload, type UploadedMedia } from "@/components/admin/product-form/useMediaBatchUpload";
 import { detailScopeFromValue, detailScopeValue, type DetailScopeOption } from "@/lib/admin-detail-scope";
+import { newId } from "@/lib/admin-id";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
 import type { LandingBlock, LandingContent, LandingMedia } from "@/lib/marketing-content";
 import {
@@ -343,7 +344,7 @@ export function LandingPageEditor({ productId, pageId }: LandingPageEditorProps)
   }
 
   return (
-    <div className="pb-10">
+    <div className="mx-auto w-full max-w-[1200px] px-4 pb-10 pt-4 md:px-8">
       <div className="sticky top-14 z-10 -mx-4 mb-6 border-b border-border bg-background/95 px-4 pb-3 pt-3 backdrop-blur md:-mx-8 md:px-8">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Link
@@ -458,7 +459,7 @@ export function LandingPageEditor({ productId, pageId }: LandingPageEditorProps)
       </div>
 
       {tab === "basic" ? (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className={sectionClass}>
             <div className="grid gap-3 md:grid-cols-2">
               <label className={fieldLabelClass}>
@@ -520,8 +521,11 @@ export function LandingPageEditor({ productId, pageId }: LandingPageEditorProps)
         <div className="space-y-4">
           {content.blocks.map((block, index) => (
             <section key={block.id} className={sectionClass}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
                 <div className="flex items-center gap-2">
+                  <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-background px-1.5 text-xs font-semibold tabular-nums text-ink-secondary">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
                   <span className="text-sm font-semibold text-ink">{blockTitle(block, t)}</span>
                   <Badge value={block.type} tone="neutral" />
                 </div>
@@ -801,6 +805,46 @@ function LandingMediaEditor({
     const value = detailScopeValue(item);
     return value !== "" && !knownScopes.has(value);
   }).length;
+  // Carousel grouping (detail only), mirroring the product editor: tick
+  // consecutive rows in the current scope, then "make carousel group".
+  const isDetail = block.type === "detail";
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const visibleKeys = new Set(visible.map(({ index }) => String(index)));
+  const selection = new Set([...ticked].filter((key) => visibleKeys.has(key)));
+  const selectedPositions = visible
+    .map((entry, position) => (selection.has(String(entry.index)) ? position : -1))
+    .filter((position) => position >= 0);
+  const contiguous = selectedPositions.length >= 2 && selectedPositions.every(
+    (value, position) => position === 0 || value === selectedPositions[position - 1]! + 1,
+  );
+  const allGrouped = selectedPositions.length > 0 && selectedPositions.every(
+    (position) => Boolean(visible[position]?.item.groupKey?.trim()),
+  );
+  const groupNumberByKey = new Map(
+    [...new Set(visible.map(({ item }) => item.groupKey?.trim()).filter((key): key is string => Boolean(key)))]
+      .map((key, position) => [key, position + 1]),
+  );
+  const changeViewScope = (value: string): void => {
+    setViewScope(value);
+    setTicked(new Set());
+  };
+  const toggleSelect = (key: string): void => {
+    setTicked((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const markCarousel = (): void => {
+    const groupKey = newId();
+    onChange((current) => current.map((item, index) => (selection.has(String(index)) ? { ...item, groupKey } : item)));
+    setTicked(new Set());
+  };
+  const unmarkCarousel = (): void => {
+    onChange((current) => current.map((item, index) => (selection.has(String(index)) ? { ...item, groupKey: null } : item)));
+    setTicked(new Set());
+  };
   const bindScope = detailScopeFromValue(isOther ? "" : viewScope);
   const addMedia = (item: UploadedMedia): void => {
     if (isOther) return;
@@ -856,7 +900,7 @@ function LandingMediaEditor({
               className="h-9 rounded-lg border border-border bg-card px-2 text-sm text-ink"
               aria-label={t("landing_media_scope_view")}
               value={viewScope}
-              onChange={(event) => setViewScope(event.target.value)}
+              onChange={(event) => changeViewScope(event.target.value)}
               disabled={disabled}
             >
               <option value="">{t("landing_media_scope_shared")}</option>
@@ -882,6 +926,36 @@ function LandingMediaEditor({
         />
       )}
       {!pageId ? <p className="text-xs text-ink-muted">{t("landing_media_save_first")}</p> : null}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+        <span>{isDetail ? t("landing_media_carousel_hint") : null}</span>
+        <span className="rounded-full bg-background px-2 py-0.5 text-ink-secondary">{t("landing_media_count", { count: visible.length })}</span>
+      </div>
+      {isDetail && selection.size > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-background px-3 py-2">
+          <span className="text-sm text-ink-secondary">{t("landing_media_selected_count", { count: selection.size })}</span>
+          <button
+            type="button"
+            onClick={markCarousel}
+            disabled={!contiguous}
+            title={contiguous ? undefined : t("landing_media_not_contiguous")}
+            className="inline-flex h-8 items-center justify-center rounded-lg bg-cta px-3 text-xs font-semibold text-white transition-colors hover:bg-cta-hover disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {t("landing_media_set_carousel")}
+          </button>
+          <button
+            type="button"
+            onClick={unmarkCarousel}
+            disabled={!allGrouped}
+            className="inline-flex h-8 items-center justify-center rounded-lg border border-border px-3 text-xs font-semibold text-cta transition-colors hover:border-cta disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {t("landing_media_unset_carousel")}
+          </button>
+          <button type="button" onClick={() => setTicked(new Set())} className="text-xs text-ink-secondary hover:text-ink">
+            {t("landing_media_clear_selection")}
+          </button>
+          {!contiguous ? <span className="text-xs text-sale">{t("landing_media_not_contiguous")}</span> : null}
+        </div>
+      ) : null}
       {visible.length === 0 ? (
         <p className="text-sm text-ink-secondary">
           {media.length === 0 ? t("landing_media_empty") : t("landing_media_scope_empty")}
@@ -892,12 +966,17 @@ function LandingMediaEditor({
           indexed
           rail
           pending={pending}
-          items={visible.map(({ item, index }) => ({
-            key: String(index),
-            url: item.url,
-            type: item.type,
-            altText: item.altText ?? "",
-          }))}
+          items={visible.map(({ item, index }) => {
+            const groupKey = item.groupKey?.trim() || "";
+            const groupNumber = groupKey ? groupNumberByKey.get(groupKey) ?? 0 : 0;
+            return {
+              key: String(index),
+              url: item.url,
+              type: item.type,
+              altText: item.altText ?? "",
+              scopeLabel: groupNumber ? t("landing_media_carousel_chip", { index: groupNumber }) : undefined,
+            };
+          })}
           labels={{
             type: (number) => t("landing_media_type") + ` ${number}`,
             url: (number) => t("landing_media_url") + ` ${number}`,
@@ -905,6 +984,7 @@ function LandingMediaEditor({
             previous: (number) => t("landing_media_up") + ` ${number}`,
             next: (number) => t("landing_media_down") + ` ${number}`,
             remove: t("common_delete"),
+            select: (number) => t("landing_media_select", { number }),
           }}
           onPatch={(key, patch) => {
             const index = Number(key);
@@ -913,6 +993,8 @@ function LandingMediaEditor({
           onRemove={(key) => onChange((current) => current.filter((_, index) => String(index) !== key))}
           onMove={moveInScope}
           onReorder={reorderInScope}
+          selection={isDetail ? selection : undefined}
+          onToggleSelect={isDetail ? toggleSelect : undefined}
           onUpload={async (key, file) => {
             if (!pageId) return;
             const index = Number(key);

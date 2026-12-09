@@ -41,6 +41,9 @@ const media = z.object({
   altText: z.string().max(200).nullable().default(null),
   optionValueId: z.string().uuid().nullable().default(null),
   variantId: z.string().uuid().nullable().default(null),
+  // Consecutive detail rows sharing a key render as one swipeable carousel;
+  // omitted/null means a standalone (stacked) block. Mirrors ProductImage.groupKey.
+  groupKey: z.string().max(64).nullable().optional(),
 }).strict();
 const identity = {
   id: z.string().min(1).max(100),

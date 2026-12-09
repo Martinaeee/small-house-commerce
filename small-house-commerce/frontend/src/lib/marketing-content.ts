@@ -6,6 +6,8 @@ export interface LandingMedia {
   altText: string | null;
   optionValueId: string | null;
   variantId: string | null;
+  /** Consecutive detail rows sharing a key render as one swipeable carousel. */
+  groupKey?: string | null;
 }
 
 interface BlockIdentity {

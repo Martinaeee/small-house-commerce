@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/admin/Badge";
+import { ProductLandingPagesDialog } from "@/components/admin/landing/ProductLandingPagesDialog";
 import { adminApi, formatAmount, type AdminProduct } from "@/lib/admin-api";
 import { visibleFeatureLines } from "@/lib/feature-lines";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
@@ -108,6 +109,8 @@ export function ProductQuickView({
   const { t } = useAdminI18n();
   const [detail, setDetail] = useState<AdminProduct | null>(null);
   const [landingCount, setLandingCount] = useState<number | null>(null);
+  const [landingOpen, setLandingOpen] = useState(false);
+  const [landingRefresh, setLandingRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   // Render-phase reset (same pattern as the products list URL sync): opening
   // the drawer on a different row clears the previous product's fetched data
@@ -117,6 +120,8 @@ export function ProductQuickView({
     setLoadedRowId(row.id);
     setDetail(null);
     setLandingCount(null);
+    setLandingOpen(false);
+    setLandingRefresh(0);
     setLoading(true);
   }
 
@@ -137,12 +142,13 @@ export function ProductQuickView({
     return () => {
       active = false;
     };
-  }, [row]);
+  }, [row, landingRefresh]);
 
   useEffect(() => {
     if (!row) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      // The landing-page dialog owns Escape while it is on top of this drawer.
+      if (event.key === "Escape" && !landingOpen) onClose();
     };
     document.addEventListener("keydown", onKeyDown);
     const previousOverflow = document.body.style.overflow;
@@ -151,7 +157,7 @@ export function ProductQuickView({
       document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
     };
-  }, [row, onClose]);
+  }, [row, onClose, landingOpen]);
 
   if (!row) return null;
 
@@ -265,14 +271,18 @@ export function ProductQuickView({
 
         <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4 text-sm">
           <span className="text-ink-secondary">{t("products_qv_landing")}</span>
-          <Link
-            href={`/admin/single-pages?productId=${row.id}`}
-            className="font-semibold text-cta hover:underline"
+          <button
+            type="button"
+            onClick={() => setLandingOpen(true)}
+            className="inline-flex items-center gap-1.5 font-semibold text-cta hover:underline"
           >
-            {landingCount === null
-              ? t("products_qv_manage_landing")
-              : t("products_qv_landing_count", { count: landingCount })}
-          </Link>
+            {t("products_qv_manage_landing")}
+            {landingCount !== null ? (
+              <span className="rounded-full bg-background px-2 py-0.5 text-xs font-medium text-ink-secondary">
+                {landingCount}
+              </span>
+            ) : null}
+          </button>
         </div>
 
         {/* Collections are managed on the groupings page; the product editor has
@@ -303,6 +313,16 @@ export function ProductQuickView({
           </Link>
         </div>
       </aside>
+      {landingOpen ? (
+        <ProductLandingPagesDialog
+          open
+          productId={row.id}
+          onClose={() => {
+            setLandingOpen(false);
+            setLandingRefresh((value) => value + 1);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

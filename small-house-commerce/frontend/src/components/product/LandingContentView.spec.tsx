@@ -168,4 +168,33 @@ describe("shared landing content renderer", () => {
     expect(lead?.querySelector('[data-landing-block="buy"]')).toBeInTheDocument();
     expect(container.querySelector('[data-landing-block="richText"]')?.closest('[data-landing-product-lead="true"]')).toBeNull();
   });
+
+  it("renders consecutive grouped detail media as one swipeable carousel", () => {
+    const content: LandingContent = {
+      ...saved,
+      blocks: [
+        saved.blocks[1],
+        {
+          id: "detail",
+          type: "detail",
+          sourceKey: null,
+          props: {
+            media: [
+              { url: "/uploads/a.jpg", type: "IMAGE", altText: "A", optionValueId: null, variantId: null, groupKey: "set-1" },
+              { url: "/uploads/b.jpg", type: "IMAGE", altText: "B", optionValueId: null, variantId: null, groupKey: "set-1" },
+              { url: "/uploads/c.jpg", type: "IMAGE", altText: "C", optionValueId: null, variantId: null, groupKey: null },
+            ],
+          },
+        },
+      ],
+    };
+
+    render(<LandingContentView content={content} approvedContent={content} product={null} preview />);
+
+    const carousel = screen.getByTestId("detail-carousel");
+    expect(within(carousel).getAllByRole("img")).toHaveLength(2);
+    // The ungrouped third image stays a standalone, non-carousel block.
+    expect(screen.getAllByRole("img")).toHaveLength(3);
+    expect(screen.getAllByTestId("detail-carousel")).toHaveLength(1);
+  });
 });

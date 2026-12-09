@@ -31,6 +31,25 @@ describe('landing content boundary', () => {
     expect(() => normaliseLandingContent(doc([buy, { id: 'gallery', type: 'gallery', sourceKey: null, props: { media: [{ url, type: 'IMAGE' }] } }]))).toThrow();
   });
 
+  it('keeps detail carousel group keys without adding one to ungrouped rows', () => {
+    const output = normaliseLandingContent(doc([buy, {
+      id: 'detail',
+      type: 'detail',
+      sourceKey: null,
+      props: {
+        media: [
+          { url: '/uploads/a.jpg', type: 'IMAGE', altText: null, optionValueId: null, variantId: null, groupKey: 'set-1' },
+          { url: '/uploads/b.jpg', type: 'IMAGE', altText: null, optionValueId: null, variantId: null },
+        ],
+      },
+    }]));
+    const detail = output.blocks.find((block) => block.type === 'detail');
+    if (!detail || detail.type !== 'detail') throw new Error('detail block missing');
+    expect(detail.props.media[0]).toMatchObject({ groupKey: 'set-1' });
+    // Absent stays absent so existing content hashes do not change on save.
+    expect(detail.props.media[1]).not.toHaveProperty('groupKey');
+  });
+
   it('requires exactly one unmodifiable live purchase block', () => {
     expect(() => normaliseLandingContent(doc([]))).toThrow();
     expect(() => normaliseLandingContent(doc([buy, { ...buy, id: 'buy2' }]))).toThrow();
