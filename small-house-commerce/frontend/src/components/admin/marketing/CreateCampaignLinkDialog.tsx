@@ -101,7 +101,7 @@ export function CreateCampaignLinkDialog({ productId: initialProductId, landingP
               {t("link_builder_landing_page")}
               {product ? <span className="rounded-full bg-background px-2 py-0.5 text-xs text-ink-secondary">{t("link_builder_landing_count", { count: pages.length })}</span> : null}
             </span>
-            <select className={fieldClass} aria-label={t("link_builder_landing_page")} value={landingPageId} disabled={Boolean(initialPageId) || !product} onChange={(event) => setLandingPageId(event.target.value)}>
+            <select className={fieldClass} aria-label={t("link_builder_landing_page")} value={landingPageId} disabled={!product} onChange={(event) => setLandingPageId(event.target.value)}>
               <option value="">{t("link_builder_no_landing_page")}</option>
               {pages.map((item) => <option key={item.id} value={item.id}>{item.effectiveStatus === "LIVE" ? item.title : `${item.title} · ${t(pageStatusLabels[item.effectiveStatus])}`}</option>)}
             </select>
