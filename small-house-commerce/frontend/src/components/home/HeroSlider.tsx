@@ -800,7 +800,10 @@ function HeroSlideMedia({
         aria-hidden="true"
         className={`absolute inset-0 ${baseClass}`}
       >
-        {renderBaseMedia(media, { eager, fit })}
+        {/* Hidden below 768px, so an eager desktop image would download on
+            phones for nothing; its <link rel=preload media="(min-width:768px)">
+            keeps real desktops fast. */}
+        {renderBaseMedia(media, { eager: eager && !hasMobileMedia, fit })}
       </div>
 
       {mobile?.image?.url ? (

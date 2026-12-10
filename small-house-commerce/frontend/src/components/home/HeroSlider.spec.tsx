@@ -431,6 +431,32 @@ describe("HeroSlider", () => {
     expect(desktop?.getAttribute("fetchpriority")).toBe("high");
   });
 
+  it("defer-loads the hidden desktop image when the first slide has mobile media", () => {
+    const overrideSlide = slide(0, {
+      media: {
+        type: "IMAGE",
+        image: { url: "/uploads/hero.jpg", alt: "hero image" },
+        video: null,
+        mobileOverride: {
+          enabled: true,
+          image: { url: "/uploads/hero-mobile.jpg", alt: "mobile hero" },
+          video: null,
+        },
+        fit: "COVER",
+      },
+    });
+    render(<HeroSlider section={section([overrideSlide, slide(1)])} />);
+
+    const desktopImg = slideWrappers()[0].querySelector("[data-hero-media] img");
+    // The desktop master is display:none under 768px, but an eager image still
+    // downloads there; the desktop preload keeps it fast on real desktops.
+    expect(desktopImg?.getAttribute("loading")).toBe("lazy");
+    expect(desktopImg?.getAttribute("fetchpriority")).toBeNull();
+    const mobileImg = slideWrappers()[0].querySelector("[data-hero-mobile-media] img");
+    expect(mobileImg?.getAttribute("loading")).toBeNull();
+    expect(mobileImg?.getAttribute("fetchpriority")).toBe("high");
+  });
+
   it("shows only the active slide's copy during a fade transition", async () => {
     render(<HeroSlider section={section(threeSlides())} />);
     const copies = (): HTMLElement[] =>
