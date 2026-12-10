@@ -7,3 +7,21 @@
     height: 51px;
   }
 }
+
+.chrome :global([data-storefront-header-row]) {
+  transition: min-height 160ms ease, height 160ms ease;
+}
+
+/* Product detail pages: once the shopper scrolls, the wordmark leaves the bar
+   and the desktop row shortens so more of the gallery stays in view. Phones
+   already run the 51px PDP row, so only the logo change applies there. */
+.chrome[data-header-condensed="true"] :global(.header-wordmark) {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .chrome[data-header-condensed="true"] :global([data-storefront-header-row]) {
+    min-height: 56px !important;
+    height: 56px !important;
+  }
+}
