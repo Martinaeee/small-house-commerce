@@ -34,7 +34,7 @@ describe("StorefrontHeaderChrome", () => {
     const wrapper = screen.getByTestId("chrome-header").parentElement!;
     expect(wrapper).not.toHaveAttribute("data-checkout-header");
     expect(wrapper).not.toHaveClass("hidden");
-    expect(wrapper).toHaveAttribute("data-header-theme", "green");
+    expect(wrapper).not.toHaveAttribute("data-header-theme");
   });
 
   it("condenses only product detail pages once the shopper scrolls", () => {

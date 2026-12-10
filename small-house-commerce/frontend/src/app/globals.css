@@ -334,38 +334,11 @@
 [data-checkout-header] input::placeholder {
   color: rgba(246, 241, 232, 0.65);
 }
-/* The published storefront header wears the same green as the checkout bar.
-   Panels and the search pill keep their own light surfaces, so their links
-   and icons reset to the normal ink palette instead of inheriting cream. */
-[data-header-theme="green"] {
-  background-color: #244c3c;
-}
-[data-header-theme="green"] header {
-  background-color: transparent;
-  border-bottom-color: rgba(255, 255, 255, 0.14);
-}
-[data-header-theme="green"] header a,
-[data-header-theme="green"] header button,
-[data-header-theme="green"] header svg {
-  color: #f6f1e8;
-}
-[data-header-theme="green"] .header-wordmark {
-  --color-cta: #f2ede4;
-  --color-primary: #1f2a24;
-  --color-background: #f2ede4;
-}
-[data-header-theme="green"] .header-wordmark img {
-  filter: brightness(0) invert(1);
-}
-[data-header-theme="green"] header a:hover,
-[data-header-theme="green"] header button:hover {
-  color: #bcd6c4;
-}
-[data-header-theme="green"] header :is(.fixed, .bg-background, .bg-card) :is(a, button, svg) {
-  color: var(--color-ink);
-}
-[data-header-theme="green"] header :is(.fixed, .bg-background, .bg-card) :is(a, button):hover {
-  color: var(--color-cta);
+/* The announcement bar stays site-wide; product detail pages (including
+   landing pages that reuse the PDP layout) drop it so the gallery sits close
+   to the top edge. */
+body:has([data-pdp-mobile-layout]) [data-announcement-bar] {
+  display: none;
 }
 [data-checkout-page] {
   font-family: "Helvetica Neue", Helvetica, Arial, "Segoe UI", system-ui,
