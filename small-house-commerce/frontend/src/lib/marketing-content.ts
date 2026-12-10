@@ -96,6 +96,8 @@ export function editorBlockToContent(item: { type: string; props: Record<string,
       return { ...identity, type: item.type, props: { media: (value.media as LandingMedia[]).map((media) => ({
         url: media.url, type: media.type, altText: media.altText || null,
         optionValueId: media.optionValueId || null, variantId: media.variantId || null,
+        // Absent stays absent so ungrouped media keeps its saved shape.
+        ...(media.groupKey ? { groupKey: media.groupKey } : {}),
       })) } };
     case "richText":
     case "custom":
