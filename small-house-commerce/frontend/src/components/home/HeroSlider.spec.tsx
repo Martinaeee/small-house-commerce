@@ -453,8 +453,10 @@ describe("HeroSlider", () => {
     expect(desktopImg?.getAttribute("loading")).toBe("lazy");
     expect(desktopImg?.getAttribute("fetchpriority")).toBeNull();
     const mobileImg = slideWrappers()[0].querySelector("[data-hero-mobile-media] img");
-    expect(mobileImg?.getAttribute("loading")).toBeNull();
-    expect(mobileImg?.getAttribute("fetchpriority")).toBe("high");
+    // Hidden at 768px and up: eager here would make every desktop download
+    // the portrait master too. The max-width preload keeps phones fast.
+    expect(mobileImg?.getAttribute("loading")).toBe("lazy");
+    expect(mobileImg?.getAttribute("fetchpriority")).toBeNull();
   });
 
   it("shows only the active slide's copy during a fade transition", async () => {

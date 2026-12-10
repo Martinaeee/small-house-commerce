@@ -813,13 +813,14 @@ function HeroSlideMedia({
           className="absolute inset-0 md:hidden"
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- hero media from the homepage document; arbitrary host, not on the next/image domain allowlist. */}
+          {/* Hidden at 768px and up; eager would download the portrait on
+              desktops for nothing. Phones get it early from the preload. */}
           <img
             src={optimizedUploadImage(mobile.image.url, 750)}
             srcSet={optimizedUploadImageSrcSet(mobile.image.url, MOBILE_WIDTHS)}
             sizes="100vw"
             alt={mobile.image.alt || ""}
-            loading={eager ? undefined : "lazy"}
-            fetchPriority={eager ? "high" : undefined}
+            loading="lazy"
             className="h-full w-full object-cover"
             style={{ objectFit: fit }}
           />
