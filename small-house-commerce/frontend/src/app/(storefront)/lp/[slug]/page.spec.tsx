@@ -7,7 +7,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LandingPageComposite, Product } from "@/lib/api";
 import LandingPageRoute from "./page";
-import { LandingContentView } from "@/components/product/LandingContentView";
 
 vi.mock("@/lib/product-jsonld", () => ({
   absoluteUrl: (value: string) => value,
@@ -65,8 +64,15 @@ const landing = {
     content: {
       schemaVersion: 1, seoTitle: null, seoDescription: null, startAt: null, endAt: null,
       blocks: [
-        { id: "hero", type: "hero", sourceKey: null, props: { title: "Campaign current", tagline: null, promoHeadline: null, promoSubtext: null } },
+        { id: "hero", type: "hero", sourceKey: null, props: { title: "Campaign current", tagline: "Campaign tagline", promoHeadline: null, promoSubtext: null } },
+        { id: "gallery", type: "gallery", sourceKey: null, props: { media: [
+          { url: "/uploads/campaign.jpg", type: "IMAGE", altText: null, optionValueId: null, variantId: null },
+        ] } },
         { id: "buy", type: "buy", sourceKey: null, props: {} },
+        { id: "text", type: "richText", sourceKey: null, props: { html: "<p>Campaign copy</p>" } },
+        { id: "detail", type: "detail", sourceKey: null, props: { media: [
+          { url: "/uploads/detail.jpg", type: "IMAGE", altText: null, optionValueId: null, variantId: null, groupKey: "set-1" },
+        ] } },
       ],
     },
   },
@@ -106,6 +112,9 @@ afterEach(() => {
 
 function pdpViewFrom(fragment: ReactElement<{ children: ReactNode }>): ReactElement<{
   related: Product[];
+  product: Product;
+  landingGallery?: readonly { url: string }[];
+  detailsHtml?: string;
 }> {
   const view = Children.toArray(fragment.props.children).find(
     (child) =>
@@ -115,19 +124,29 @@ function pdpViewFrom(fragment: ReactElement<{ children: ReactNode }>): ReactElem
       "related" in child.props,
   );
   if (!isValidElement(view)) throw new Error("PdpView was not rendered");
-  return view as ReactElement<{ related: Product[] }>;
+  return view as ReactElement<{
+    related: Product[];
+    product: Product;
+    landingGallery?: readonly { url: string }[];
+    detailsHtml?: string;
+  }>;
 }
 
 describe("LandingPageRoute related products", () => {
-  it("renders published content without merging marketing fields into the live product", async () => {
+  it("merges the published landing content into the shared PDP layout", async () => {
     const fragment = await LandingPageRoute({ params: Promise.resolve({ slug: "campaign" }), searchParams: Promise.resolve({}) }) as ReactElement<{ children: ReactNode }>;
-    const view = Children.toArray(fragment.props.children).find((child) => isValidElement(child) && child.type === LandingContentView);
-    expect(view).toBeDefined();
-    const props = (view as ReactElement<{ content: unknown; approvedContent: unknown; product: Product }>).props;
-    expect(props.content).toEqual(landing.landingPage.content);
-    expect(props.approvedContent).toEqual(landing.landingPage.content);
-    expect(props.product.name).toBe("current");
+    const view = pdpViewFrom(fragment);
+    const props = view.props;
+
+    expect(props.product.name).toBe("Campaign current");
+    expect(props.product.tagline).toBe("Campaign tagline");
     expect(props.product.variants[0].sku?.price).toBe(100);
+    expect(props.product.images.map((image) => image.url)).toEqual(["/uploads/campaign.jpg"]);
+    expect(props.product.detailBlocks).toEqual([
+      expect.objectContaining({ url: "/uploads/detail.jpg", groupKey: "set-1" }),
+    ]);
+    expect(props.landingGallery?.map((item) => item.url)).toEqual(["/uploads/campaign.jpg"]);
+    expect(props.detailsHtml).toBe("<p>Campaign copy</p>");
   });
 
   it("uses the same buyable non-current four-item selection as the canonical PDP", async () => {

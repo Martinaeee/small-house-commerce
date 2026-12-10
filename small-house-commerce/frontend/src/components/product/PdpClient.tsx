@@ -11,6 +11,8 @@ import {
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { PaymentMethodId, Product, ProductImage } from "@/lib/api";
+import type { LandingMedia } from "@/lib/marketing-content";
+import { selectLandingMedia } from "@/lib/marketing-media";
 import type { ProductMediaScope } from "@/lib/product-media";
 import { loadProductMedia } from "@/lib/product-media";
 import { Button } from "@/components/ui/Button";
@@ -169,6 +171,7 @@ export function PdpClient({
   category,
   productPath,
   promoSlot,
+  landingGallery,
   purchaseOnly = false,
   preview = false,
   hideSellingPoints = false,
@@ -183,6 +186,8 @@ export function PdpClient({
   delivery: DeliveryWindows;
   productPath?: string;
   promoSlot?: ReactNode;
+  /** Landing page media; the PDP scopes it by the same variant selection. */
+  landingGallery?: readonly LandingMedia[];
   purchaseOnly?: boolean;
   preview?: boolean;
   /** Site-wide switch; a product pinned SHOW/HIDE overrides it. */
@@ -300,7 +305,33 @@ export function PdpClient({
       ),
     [product, primaryLine.selectedValueIds, resolvedVariant?.id],
   );
-  const requestedMediaScopeKey = scopeKey(requestedMediaScope);
+  // Landing galleries carry their own option/variant bindings, so they are
+  // scoped in the browser instead of by the product media endpoint.
+  const landingGalleryImages = useMemo(() => {
+    if (!landingGallery) return null;
+    const selected = selectLandingMedia(
+      landingGallery,
+      product,
+      primaryLine.selectedValueIds,
+      resolvedVariant?.id ?? null,
+    );
+    return selected.media.map((item, index) => ({
+      id: `landing-gallery-${index}`,
+      url: item.url,
+      type: item.type,
+      altText: item.altText,
+      sortOrder: index,
+    }));
+  }, [
+    landingGallery,
+    product,
+    primaryLine.selectedValueIds,
+    resolvedVariant?.id,
+  ]);
+  const usesLandingGallery = landingGallery !== undefined;
+  const requestedMediaScopeKey = usesLandingGallery
+    ? `landing:${JSON.stringify([primaryLine.selectedValueIds, resolvedVariant?.id ?? null])}`
+    : scopeKey(requestedMediaScope);
 
   useEffect(() => {
     if (
@@ -370,6 +401,7 @@ export function PdpClient({
     primaryLine.selectionSource === "DEEP_LINK" &&
     initialMediaMatchesScope(product, requestedMediaScope);
   const fallbackGalleryImages = useMemo(() => {
+    if (landingGalleryImages) return landingGalleryImages;
     const media = requestedMediaScope
       ? initialMediaMatches
         ? (product.initialMediaSet?.media ?? [])
@@ -380,15 +412,17 @@ export function PdpClient({
     return [...media].sort((left, right) => left.sortOrder - right.sortOrder);
   }, [
     initialMediaMatches,
+    landingGalleryImages,
     product,
     productPath,
     primaryLine.selectedValueIds,
     requestedMediaScope,
   ]);
-  const galleryImages =
+  const galleryImages = landingGalleryImages ?? (
     loadedGallery?.scopeKey === requestedMediaScopeKey
       ? loadedGallery.images
-      : fallbackGalleryImages;
+      : fallbackGalleryImages
+  );
   const galleryActive =
     gallerySelection.scopeKey === requestedMediaScopeKey
       ? Math.min(gallerySelection.index, Math.max(0, galleryImages.length - 1))
@@ -407,13 +441,24 @@ export function PdpClient({
   // the admin Media tab decides which by ordering the shared videos.
   const floatingVideo = useMemo(() => {
     if (purchaseOnly || desktop) return null;
-    const media = [...product.images]
-      .sort((left, right) => left.sortOrder - right.sortOrder);
+    const media: ProductImage[] = landingGallery
+      ? landingGallery
+          .filter((item) => !item.optionValueId && !item.variantId)
+          .map((item, index) => ({
+            id: `landing-floating-${index}`,
+            url: item.url,
+            type: item.type,
+            altText: item.altText,
+            sortOrder: index,
+          }))
+      : [...product.images].sort(
+          (left, right) => left.sortOrder - right.sortOrder,
+        );
     return media.find((item) => item.type === "VIDEO" && item.url.trim() !== "") ?? null;
-  }, [desktop, product.images, purchaseOnly]);
+  }, [desktop, landingGallery, product.images, purchaseOnly]);
 
   useEffect(() => {
-    if (!requestedMediaScope || initialMediaMatches) return;
+    if (usesLandingGallery || !requestedMediaScope || initialMediaMatches) return;
     const requestId = mediaRequestRef.current + 1;
     mediaRequestRef.current = requestId;
     let active = true;
@@ -441,6 +486,7 @@ export function PdpClient({
     product,
     requestedMediaScope,
     requestedMediaScopeKey,
+    usesLandingGallery,
   ]);
 
   useEffect(() => {

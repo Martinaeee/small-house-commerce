@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAdminAuth } from "@/components/admin/AdminAuthProvider";
 import { LandingContentView } from "@/components/product/LandingContentView";
+import { LandingPdpPreview } from "@/components/admin/marketing/LandingPdpPreview";
 import { useAdminI18n } from "@/lib/admin-i18n";
 import { marketingApi } from "@/lib/marketing-api";
 
@@ -28,6 +29,8 @@ export default function MarketingPreview({ pageId, productId }: { pageId: string
   if (!preview || preview.pageId !== pageId || preview.accountId !== admin.id) return <p className="p-6">{t("marketing_loading")}</p>;
   return <div className="min-w-0">
     <p className="sticky top-0 z-20 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">{t("marketing_preview_notice")}</p>
-    <LandingContentView content={preview.content} approvedContent={preview.content} product={preview.product} preview />
+    {productId
+      ? <LandingPdpPreview product={preview.product} content={preview.content} />
+      : <LandingContentView content={preview.content} approvedContent={preview.content} product={preview.product} preview />}
   </div>;
 }

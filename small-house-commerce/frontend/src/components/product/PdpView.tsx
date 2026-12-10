@@ -15,12 +15,14 @@ import mobileStyles from "./PdpMobile.module.css";
 import { fetchSiteSettings } from "@/lib/site-settings";
 import type { DeliveryWindows } from "@/lib/deliveryWindow";
 import type { Product } from "@/lib/api";
+import type { LandingMedia } from "@/lib/marketing-content";
 import type { CategoryCrumb } from "@/lib/pdp-products";
 
 /**
  * Shared PDP body for both /products/[slug] and /lp/[slug]. The LP route
- * supplies a merged product (overridden name/images) and optional promoSlot;
- * everything else (reviews, specs, price, related) is the shared product.
+ * supplies a merged product (overridden name/images), its landing gallery,
+ * details HTML and optional promoSlot; everything else (reviews, specs, price,
+ * related) is the shared product.
  */
 export async function PdpView({
   product,
@@ -31,6 +33,8 @@ export async function PdpView({
   promoSlot,
   productPath,
   initialVariantId,
+  landingGallery,
+  detailsHtml,
 }: {
   product: Product;
   /** Full root→leaf breadcrumb chain, auto-generated from the category tree. */
@@ -41,12 +45,18 @@ export async function PdpView({
   promoSlot?: ReactNode;
   productPath?: string;
   initialVariantId?: string | null;
+  /** Landing page gallery; scoped by the PDP's variant selection. */
+  landingGallery?: readonly LandingMedia[];
+  /** Landing rich text / custom HTML rendered as the Details body. */
+  detailsHtml?: string;
 }): Promise<ReactNode> {
   // Request-deduped with the layout's identical fetch (same URL + ISR tag).
   const settings = await fetchSiteSettings();
   // The anchor only earns its place when the section has something to show —
-  // hidden feature bullets and the switched-off module do not count.
-  const hasDetails = pdpHasDetails(product);
+  // hidden feature bullets, the switched-off module and an empty landing body
+  // do not count.
+  const hasDetails =
+    pdpHasDetails(product) || Boolean(detailsHtml?.trim());
   return (
     <div className="mx-auto max-w-[1200px] px-4 pb-24 pt-0 sm:px-6 md:pb-8 lg:pt-8">
       <script
@@ -69,6 +79,7 @@ export async function PdpView({
             delivery={delivery}
             productPath={productPath}
             promoSlot={promoSlot}
+            landingGallery={landingGallery}
             hideSellingPoints={settings.hideSellingPoints}
           />
 
@@ -77,7 +88,7 @@ export async function PdpView({
           <PdpSectionNavGate product={product} hasDetails={hasDetails} />
 
           <section className="mt-6 flex flex-col gap-8">
-            <PdpDetails product={product} />
+            <PdpDetails product={product} detailsHtml={detailsHtml} />
             <PdpQuickCodOrderSlot />
             <ProductFeedback
               product={product}

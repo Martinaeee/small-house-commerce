@@ -2,9 +2,10 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LandingViewTracker } from "@/components/product/LandingViewTracker";
-import { LandingContentView } from "@/components/product/LandingContentView";
+import { PdpView } from "@/components/product/PdpView";
 import { deliveryWindows } from "@/lib/deliveryWindow";
 import { absoluteUrl, buildProductJsonLd } from "@/lib/product-jsonld";
+import { buildLandingPdpView } from "@/lib/landing-pdp";
 import { serverApiUrl, type LandingPageComposite } from "@/lib/api";
 import { STOREFRONT_TAGS } from "@/lib/cache-tags";
 import { fetchCategoryInfo, fetchRelatedProducts } from "@/lib/pdp-products";
@@ -57,17 +58,27 @@ export default async function LandingPageRoute({ params, searchParams }: {
     fetchCategoryInfo(product.categoryId),
     fetchRelatedProducts(product.categoryId, product.id, { revalidate }),
   ]);
+  const view = buildLandingPdpView(product, landingPage.content);
+  const promoSlot = view.promo ? (
+    <div className="rounded-lg bg-sale px-4 py-3 text-white">
+      <p className="text-base font-bold">{view.promo.headline}</p>
+      {view.promo.subtext ? <p className="mt-0.5 text-sm opacity-90">{view.promo.subtext}</p> : null}
+    </div>
+  ) : null;
   return <>
     <Suspense fallback={null}><LandingViewTracker landingPageId={landingPage.id} slug={landingPage.slug} /></Suspense>
-    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(buildProductJsonLd(product, category)).replace(/</g, "\\u003c") }} />
-    <LandingContentView
-      content={landingPage.content}
-      approvedContent={landingPage.content}
-      product={product}
+    {/* Real name/slug/images for structured data: the LP is a marketing duplicate. */}
+    <PdpView
+      product={view.product}
+      category={category}
       delivery={deliveryWindows()}
       related={related}
+      jsonLd={buildProductJsonLd(product, category)}
+      promoSlot={promoSlot}
       productPath={`/lp/${landingPage.slug}`}
       initialVariantId={initialVariantId}
+      landingGallery={view.galleryMedia}
+      detailsHtml={view.detailsHtml}
     />
   </>;
 }

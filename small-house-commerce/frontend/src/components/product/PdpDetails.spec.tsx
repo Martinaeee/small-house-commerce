@@ -209,6 +209,36 @@ describe("PdpDetails", () => {
     expect(container.querySelectorAll("#details")).toHaveLength(1);
   });
 
+  it("renders landing rich text as the Details body with one anchor", () => {
+    const item = {
+      ...structuredClone(product),
+      description: null,
+      features: null,
+    };
+    const { container } = render(
+      <PdpPurchaseProvider product={item}>
+        <PdpSectionNavGate product={item} hasDetails />
+        <PdpDetails
+          product={item}
+          detailsHtml="<p>Landing snapshot</p><ul><li>Folds flat</li></ul>"
+        />
+      </PdpPurchaseProvider>,
+    );
+
+    expect(screen.getByText("Landing snapshot")).toBeInTheDocument();
+    expect(screen.getByText("Folds flat")).toBeInTheDocument();
+    // The live product copy is replaced, not duplicated.
+    expect(
+      screen.queryByText("A compact table that adapts to small rooms."),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Why You’ll Love It")).not.toBeInTheDocument();
+
+    const link = screen.getByRole("link", { name: "Details" });
+    const target = container.querySelector(link.getAttribute("href")!);
+    expect(target).not.toBeNull();
+    expect(container.querySelectorAll("#details")).toHaveLength(1);
+  });
+
   it("lists ordinary and Bundle facts together with no parent-size fallback", async () => {
     const user = userEvent.setup();
     const item = structuredClone(product);
