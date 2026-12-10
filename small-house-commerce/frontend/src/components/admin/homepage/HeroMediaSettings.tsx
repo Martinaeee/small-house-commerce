@@ -46,6 +46,9 @@ type ImageSlotProps = {
   slot: HeroImage | null;
   onUrlChange: (url: string) => void;
   onAltChange: (alt: string) => void;
+  /** Warn (not block) when the uploaded master is too small for 2x screens. */
+  minWidth?: number;
+  minWidthWarning?: (width: number, minWidth: number) => string;
 };
 
 type VideoSlotProps = {
@@ -107,6 +110,8 @@ function ImageSlot({
   slot,
   onUrlChange,
   onAltChange,
+  minWidth,
+  minWidthWarning,
 }: ImageSlotProps): ReactNode {
   const { t } = useAdminI18n();
   return (
@@ -118,6 +123,8 @@ function ImageSlot({
         onChange={onUrlChange}
         labels={imageLabels(t)}
         placeholder={t("homepage_builder_media_url_placeholder")}
+        minWidth={minWidth}
+        minWidthWarning={minWidthWarning}
       />
       <label className="flex flex-col gap-1 text-xs font-medium text-ink-secondary">
         <span>{t("homepage_builder_media_alt")}</span>
@@ -608,6 +615,10 @@ function HeroMediaPanel({
           slot={imageSlotForPanel}
           onUrlChange={(url) => updateImage({ url, alt: imageSlotForPanel?.alt ?? "" })}
           onAltChange={(alt) => updateImage({ url: imageSlotForPanel?.url ?? "", alt })}
+          minWidth={2000}
+          minWidthWarning={(width) =>
+            `桌面首图只有 ${width}px 宽；建议 2560×1440 起，否则高清屏上会被放大、显得模糊。`
+          }
         />
       ) : (
         <Group title={t("homepage_builder_media_video")}>
@@ -729,6 +740,10 @@ function HeroMediaPanel({
                 slot={mobileImageSlotForPanel}
                 onUrlChange={(url) => updateMobileImage({ url, alt: mobileImageSlotForPanel?.alt ?? "" })}
                 onAltChange={(alt) => updateMobileImage({ url: mobileImageSlotForPanel?.url ?? "", alt })}
+                minWidth={1080}
+                minWidthWarning={(width) =>
+                  `手机首图只有 ${width}px 宽；建议 1080×1350（4:5）起，否则手机上会发虚。`
+                }
               />
             ) : (
               <>

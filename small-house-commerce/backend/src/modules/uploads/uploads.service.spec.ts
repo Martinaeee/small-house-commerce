@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import sharp from 'sharp';
 import type { R2Settings } from './r2-presign.js';
 import { UploadsService } from './uploads.service.js';
 
@@ -186,6 +187,22 @@ describe('UploadsService.saveMedia', () => {
     const res = await service.saveMedia(Buffer.from('fake-jpeg'), 'image/jpeg');
     expect(res.url).toMatch(/^\/uploads\/catalog\/\d{4}\/[0-9a-f-]{36}\.jpg$/);
     expect(res.key).toMatch(/^catalog\/\d{4}\/[0-9a-f-]{36}\.jpg$/);
+  });
+
+  it('reports the source pixel size for images that skip the optimizer', async () => {
+    const png = await sharp({
+      create: {
+        width: 1200,
+        height: 800,
+        channels: 3,
+        background: { r: 10, g: 20, b: 30 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const res = await service.saveMedia(png, 'image/png');
+    expect(res.width).toBe(1200);
+    expect(res.height).toBe(800);
   });
 
   it('maps png and webp extensions', async () => {

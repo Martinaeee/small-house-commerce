@@ -7,7 +7,7 @@ const OPTIMIZABLE_PREFIXES = ["/uploads/", "/about/"] as const;
 const MEDIA_BASE = (process.env.NEXT_PUBLIC_MEDIA_BASE_URL ?? "").replace(/\/+$/, "");
 
 /** Full-bleed media: hero banners, room scenes, brand story. */
-export const FULL_BLEED_IMAGE_WIDTHS = [384, 640, 750, 1080, 1440] as const;
+export const FULL_BLEED_IMAGE_WIDTHS = [384, 640, 750, 1080, 1440, 1920, 2560] as const;
 /** In-column media: product gallery, PDP detail blocks, about page. */
 export const COLUMN_IMAGE_WIDTHS = [384, 640, 750, 1080, 1280] as const;
 

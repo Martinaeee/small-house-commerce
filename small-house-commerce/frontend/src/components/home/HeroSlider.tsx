@@ -38,8 +38,12 @@ import { HeroSlideCountdown } from "./HeroSlideCountdown";
 import { sectionStylePresentation } from "./sectionShell";
 import { optimizedUploadImage, optimizedUploadImageSrcSet } from "@/lib/image-url";
 
-const MOBILE_WIDTHS = [384, 640, 750, 1080] as const;
-const DESKTOP_WIDTHS = [750, 1080, 1440] as const;
+// A Retina desktop at 1680 CSS px needs ~3360 device pixels; the old 1440
+// ceiling was enlarged 2.3x and read as blurry. The master must be uploaded
+// at 2560+ for these top rungs to return real pixels (the optimizer never
+// upscales).
+const MOBILE_WIDTHS = [384, 640, 750, 1080, 1280] as const;
+const DESKTOP_WIDTHS = [750, 1080, 1440, 1920, 2560, 3200] as const;
 
 /**
  * Storefront hero slider for the homepage document (spec §6.1 / plan Task 19).

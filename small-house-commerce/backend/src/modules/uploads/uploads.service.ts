@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import type { PresignUploadInput } from './dto/upload.dto.js';
 import { CosStorage, isCompleteCos, type CosSettings } from './cos-storage.js';
 import { buildR2PresignedPutUrl, type PresignResult, type R2Settings } from './r2-presign.js';
@@ -255,6 +256,21 @@ export class UploadsService {
       }
     }
     ext = EXTENSION_BY_TYPE[payloadType] ?? ext;
+
+    // Homepage/category uploads skip the optimizer, but the admin still needs
+    // the real pixel width to warn that a hero below 2000px will be enlarged
+    // on Retina screens. Header-only metadata read; failure keeps it unknown.
+    if (mediaType === 'IMAGE' && width === undefined) {
+      try {
+        const metadata = await sharp(payload).metadata();
+        if (metadata.width && metadata.height) {
+          width = metadata.width;
+          height = metadata.height;
+        }
+      } catch {
+        // Malformed image bytes still upload; the warning just stays silent.
+      }
+    }
 
     const year = new Date().getUTCFullYear();
     const key = `catalog/${year}/${randomUUID()}.${ext}`;

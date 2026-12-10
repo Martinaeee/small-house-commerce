@@ -40,8 +40,10 @@ const nextConfig: NextConfig = {
     minimumCacheTTL: 2592000,
     // The optimizer rejects any width outside these allowlists; storefront
     // components request 96 (thumbnails), 640 (cards), 1280 (gallery) and
-    // 1440 (heroes/content). 96 is already in the default imageSizes.
-    deviceSizes: [640, 750, 828, 1080, 1200, 1280, 1440, 1920, 2048],
+    // 1440/2560/3200 (heroes/content). The 2560/3200 rungs exist for Retina
+    // desktops: a 1680 CSS-px screen at DPR 2 needs ~3360 device pixels, and
+    // 1440 was being enlarged 2.3x. 96 is already in the default imageSizes.
+    deviceSizes: [640, 750, 828, 1080, 1200, 1280, 1440, 1920, 2048, 2560, 3200],
   },
 
   // Draft preview routes are operator-only (spec §5.2): never cached by

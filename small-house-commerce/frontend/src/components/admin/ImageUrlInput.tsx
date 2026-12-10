@@ -98,6 +98,8 @@ export function ImageUrlInput({
   kind = "image",
   problemFocus = false,
   labels,
+  minWidth,
+  minWidthWarning,
 }: {
   id?: string;
   ariaLabel?: string;
@@ -112,10 +114,19 @@ export function ImageUrlInput({
   problemFocus?: boolean;
   /** Optional localized copy for admin builder surfaces. */
   labels?: Partial<ImageUrlInputLabels>;
+  /**
+   * Warn (never block) when an uploaded image is narrower than this. The
+   * storefront enlarges hero art on 2x screens, so a small master looks soft
+   * even though the upload itself succeeded.
+   */
+  minWidth?: number;
+  /** Custom warning copy; defaults to a Chinese width message. */
+  minWidthWarning?: (width: number, minWidth: number) => string;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
 
   const isVideo = kind === "video";
   const maxBytes = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
@@ -124,6 +135,7 @@ export function ImageUrlInput({
   async function handleFile(file: File | undefined) {
     if (!file || disabled || uploading) return;
     setError(null);
+    setWarning(null);
     const contentType = resolveUploadType(file.name, file.type, kind);
     if (!contentType) {
       setError(copy.invalidType);
@@ -141,6 +153,13 @@ export function ImageUrlInput({
         const { adminApi } = await import("@/lib/admin-api");
         const res = await adminApi.uploadImage(file, contentType);
         onChange(res.url);
+        if (kind === "image" && minWidth && res.width && res.width < minWidth) {
+          setWarning(
+            minWidthWarning
+              ? minWidthWarning(res.width, minWidth)
+              : `图片宽度 ${res.width}px，低于建议的 ${minWidth}px；在 2 倍屏上会被放大、显得模糊。`,
+          );
+        }
       }
     } catch {
       setError(copy.uploadFailed);
@@ -182,6 +201,7 @@ export function ImageUrlInput({
           onChange={(e) => {
             // A failed file pick must leave no stale alert once the operator pastes a URL.
             setError(null);
+            setWarning(null);
             onChange(e.target.value);
           }}
           onBlur={onBlur}
@@ -207,6 +227,11 @@ export function ImageUrlInput({
       {error ? (
         <p className="text-xs text-red-700" role="alert">
           {error}
+        </p>
+      ) : null}
+      {warning ? (
+        <p className="text-xs text-amber-700" role="status">
+          {warning}
         </p>
       ) : null}
     </div>
