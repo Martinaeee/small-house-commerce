@@ -20,6 +20,7 @@ import { TableSkeleton } from "@/components/admin/Skeleton";
 import { useAdminAuth } from "@/components/admin/AdminAuthProvider";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
 import { deviceLabel, placementLabel } from "@/lib/placement-label";
+import { resolveOrderSort } from "@/lib/order-sort";
 import { Button } from "@/components/ui/Button";
 import { VerificationDrawer, AssignTasksDialog } from "@/components/admin/orders/VerificationPanel";
 import {
@@ -213,7 +214,7 @@ function OrdersPageContent() {
     "open",
   ]);
   const followUp = oneOf(searchParams.get("followUp"), ["overdue", "today", "week"]);
-  const sort = oneOf(searchParams.get("sort"), ["waiting", "newest", "verify"]);
+  const sort = resolveOrderSort(searchParams.get("sort"));
   const page =
     Math.max(1, Number.parseInt(searchParams.get("page") ?? "", 10)) || 1;
 
@@ -364,7 +365,7 @@ function OrdersPageContent() {
         priority: priority || undefined,
         verification: verification || undefined,
         followUp: followUp || undefined,
-        sort: sort || undefined,
+        sort,
         page,
       })
       .then((res) => {

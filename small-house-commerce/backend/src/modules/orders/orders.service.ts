@@ -2798,7 +2798,9 @@ export class OrdersService {
 
     // The indexed clock is draftStartedAt ?? createdAt. Sort in the database,
     // including a deterministic tie-breaker, before applying skip/take.
-    const direction = query.sort === 'newest' ? 'desc' as const : 'asc' as const;
+    // Newest first is the default, so a fresh look at the queue opens on the
+    // latest orders; "waiting" is the explicit oldest-first backlog view.
+    const direction = query.sort === 'waiting' ? 'asc' as const : 'desc' as const;
     const orderBy: Prisma.OrderOrderByWithRelationInput | Prisma.OrderOrderByWithRelationInput[] =
       query.sort === 'verify'
         ? { verificationAssignments: { _count: 'asc' } }

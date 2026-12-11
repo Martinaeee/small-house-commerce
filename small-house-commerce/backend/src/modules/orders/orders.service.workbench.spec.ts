@@ -84,7 +84,7 @@ const listRow = (overrides: Record<string, unknown> = {}) => ({
 
 describe('the workbench list', () => {
   it.each([
-    ['waiting', 'asc'], ['newest', 'desc'], [undefined, 'asc'],
+    ['waiting', 'asc'], ['newest', 'desc'], [undefined, 'desc'],
   ] as const)('sorts %s by the effective start clock before database pagination', async (sort, direction) => {
     const { service, prisma } = createHarness();
     await service.list({ page: 2, pageSize: 20, sort });

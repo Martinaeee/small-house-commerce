@@ -166,6 +166,56 @@ describe('OrdersService.list product photos', () => {
   });
 });
 
+describe('OrdersService.list default ordering', () => {
+  function harness() {
+    const findMany = vi.fn(async (_args: unknown) => []);
+    const prisma = {
+      order: { findMany, count: vi.fn(async () => 0) },
+      user: { findMany: vi.fn(async () => []) },
+      $transaction: vi.fn(async (operations: Array<Promise<unknown>>) =>
+        Promise.all(operations),
+      ),
+    };
+    const service = new OrdersService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const orderBy = () => {
+      const calls = findMany.mock.calls as unknown as [
+        [{ orderBy: unknown }],
+      ];
+      return calls[0][0].orderBy;
+    };
+    return { service, orderBy };
+  }
+
+  it('shows the newest orders first when no sort was chosen', async () => {
+    const { service, orderBy } = harness();
+
+    await service.list(orderQuerySchema.parse({}));
+
+    expect(orderBy()).toEqual([
+      { workbenchStartedAt: 'desc' },
+      { id: 'desc' },
+    ]);
+  });
+
+  it('keeps the waiting-longest order ascending', async () => {
+    const { service, orderBy } = harness();
+
+    await service.list(orderQuerySchema.parse({ sort: 'waiting' }));
+
+    expect(orderBy()).toEqual([
+      { workbenchStartedAt: 'asc' },
+      { id: 'asc' },
+    ]);
+  });
+});
+
 describe('OrdersService.list advertising number', () => {
   function listHarness(rows: unknown[]) {
     const prisma = {
