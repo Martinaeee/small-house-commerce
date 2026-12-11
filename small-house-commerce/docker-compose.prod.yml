@@ -77,6 +77,23 @@ services:
       PAYMENTS_PUBLIC_BASE_URL: ${PAYMENTS_PUBLIC_BASE_URL:-}
       # Online orders stay held back until Qianyi's prepaid enum is confirmed.
       QIANYI_PREPAID_VERIFIED: ${QIANYI_PREPAID_VERIFIED:-false}
+      # Which carrier's tracking numbers Qianyi outbound creates. Only set to
+      # JT_CARGO once the Qianyi channel is confirmed to issue J&T waybills;
+      # the setting controls whether new shipments are polled for traces.
+      QIANYI_TRACKING_PROVIDER: ${QIANYI_TRACKING_PROVIDER:-NONE}
+      # J&T Cargo (read-only tracking + internal cost quotes). Both switches
+      # start off; credentials and rates live only in .env.deploy. Quotes
+      # never touch checkout shipping or customer totals.
+      JT_CARGO_TRACE_ENABLED: ${JT_CARGO_TRACE_ENABLED:-false}
+      JT_CARGO_COST_ENABLED: ${JT_CARGO_COST_ENABLED:-false}
+      JT_CARGO_BASE_URL: ${JT_CARGO_BASE_URL:-https://openapi.jtcargo.com.ph}
+      JT_CARGO_API_ACCOUNT: ${JT_CARGO_API_ACCOUNT:-}
+      JT_CARGO_PRIVATE_KEY: ${JT_CARGO_PRIVATE_KEY:-}
+      JT_CARGO_CUSTOMER_CODE: ${JT_CARGO_CUSTOMER_CODE:-}
+      JT_CARGO_PASSWORD_CIPHER: ${JT_CARGO_PASSWORD_CIPHER:-}
+      JT_CARGO_FREIGHT_VAT_RATE: ${JT_CARGO_FREIGHT_VAT_RATE:-}
+      JT_CARGO_COD_FEE_RATE: ${JT_CARGO_COD_FEE_RATE:-}
+      JT_CARGO_COD_FEE_VAT_RATE: ${JT_CARGO_COD_FEE_VAT_RATE:-}
       # Local image uploads (no R2 configured): files persist in this volume
       # and are served by the backend at /uploads/* (Caddy routes it here).
       UPLOAD_DIR: /app/uploads
