@@ -15,6 +15,8 @@ const config = {
   freightVatRate: '0.12',
   codFeeRate: '0.03',
   codFeeVatRate: '0.12',
+  contractRates: null,
+  contractRatesError: null,
 };
 
 function response(body: unknown, status = 200) {

@@ -14,6 +14,8 @@ function config(costEnabled = true) {
     freightVatRate: '0.12',
     codFeeRate: '0.03',
     codFeeVatRate: '0.12',
+    contractRates: null,
+    contractRatesError: null,
   };
 }
 
@@ -106,6 +108,22 @@ describe('JtCostScheduler.tick', () => {
     await scheduler.tick(new Date());
     expect(scheduler.health().counts).toEqual({
       pending: 3, unconfigured: 1, unmapped: 2, unavailable: 4,
+    });
+  });
+
+  it('reports whether the contract rate table is configured', () => {
+    const cost = { processPending: vi.fn(async () => tickResult()) };
+    const plain = new JtCostScheduler(prismaWith() as never, cost as never, config() as never);
+    expect(plain.health().contractRates).toEqual({
+      configured: false, zones: 0, error: null,
+    });
+    const configured = {
+      ...config(),
+      contractRates: { ZONE_A: { flat: '1', tiers: [{ upto: null, rate: '1' }] } },
+    };
+    const withTable = new JtCostScheduler(prismaWith() as never, cost as never, configured as never);
+    expect(withTable.health().contractRates).toEqual({
+      configured: true, zones: 1, error: null,
     });
   });
 });

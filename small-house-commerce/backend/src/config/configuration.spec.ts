@@ -53,6 +53,7 @@ it('projects J&T Cargo cost settings into ConfigService keys', () => {
     JT_CARGO_FREIGHT_VAT_RATE: '0.12',
     JT_CARGO_COD_FEE_RATE: '0.03',
     JT_CARGO_COD_FEE_VAT_RATE: '0.12',
+    JT_CARGO_CONTRACT_RATES_B64: 'eyJaIjp7fX0=',
   });
   const tree = projectConfiguration(env);
   expect(tree.jtCargo.costEnabled).toBe('true');
@@ -61,4 +62,5 @@ it('projects J&T Cargo cost settings into ConfigService keys', () => {
   expect(tree.jtCargo.freightVatRate).toBe('0.12');
   expect(tree.jtCargo.codFeeRate).toBe('0.03');
   expect(tree.jtCargo.codFeeVatRate).toBe('0.12');
+  expect(tree.jtCargo.contractRates).toBe('eyJaIjp7fX0=');
 });

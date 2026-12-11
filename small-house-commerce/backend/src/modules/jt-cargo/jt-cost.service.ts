@@ -9,6 +9,7 @@ import {
 } from './jt-cargo.client.js';
 import type { JtCargoConfig } from './jt-cargo.config.js';
 import { computeCostBreakdown, classifyQuote } from './jt-cost-breakdown.js';
+import { contractFreightForFlat } from './jt-contract-rates.js';
 import { JtCostInputService } from './jt-cost-input.service.js';
 
 /** DI token so the worker and the HTTP client share one read config object. */
@@ -387,6 +388,73 @@ export class JtCostService {
         };
       }
 
+      // Contract mode: the system rate card matches the contract flat price
+      // for parcels billed at 5kg or less but inflates the per-kg tiers, so
+      // freight is priced from the contract table. The destination's 5kg
+      // quote (whose flat equals the contract flat) identifies the zone; the
+      // live quote above stays in the response snapshot as evidence.
+      let baseFreightPreVat = classified.baseFreightPreVat as string;
+      let probe: JtAgingCostData | null = null;
+      let contractEvidence: Prisma.InputJsonObject | null = null;
+      if (this.config.contractRates) {
+        try {
+          probe = await this.client.quote(
+            this.quoteInput(origin, candidate, '5', totalQuantity),
+          );
+        } catch (error) {
+          if (isAddressMatchFailure(error)) continue;
+          await this.fail(row.id, now, attempt, error);
+          return {
+            succeeded: false,
+            auth: isAuthFailure(error),
+            error: describeError(error),
+          };
+        }
+        const probeClassified = classifyQuote(probe);
+        const contractFreight =
+          probeClassified.status === 'SUCCESS'
+            ? contractFreightForFlat(
+                this.config.contractRates,
+                probeClassified.baseFreightPreVat as string,
+                String(submittedWeight),
+              )
+            : null;
+        if (!contractFreight) {
+          await this.prisma.shippingCostEstimate.update({
+            where: { id: row.id },
+            data: {
+              status: 'RATE_UNAVAILABLE',
+              estimateSumFreight: decimalText(data.estimateSumFreight),
+              baseFreightPreVat: null,
+              freightVat: null,
+              codFeePreVat: null,
+              codFeeVat: null,
+              insuranceFee: null,
+              estimatedTotal: null,
+              responseSnapshot: {
+                quote: quoteSnapshot(data),
+                zoneProbe: quoteSnapshot(probe),
+                contract: { zone: null, reason: 'ZONE_UNIDENTIFIED' },
+              },
+              nextAttemptAt: null,
+              completedAt: now,
+            },
+          });
+          return {
+            succeeded: false,
+            auth: false,
+            error: 'RATE_UNAVAILABLE: contract zone not identified',
+          };
+        }
+        baseFreightPreVat = contractFreight.freight;
+        contractEvidence = {
+          zone: contractFreight.zone,
+          billedWeightKg: contractFreight.billedWeightKg,
+          probeFlat: probeClassified.baseFreightPreVat as string,
+          freight: contractFreight.freight,
+        };
+      }
+
       // Only an implicit candidate may be promoted; an explicit or manual
       // mapping is authoritative and must stay untouched.
       if (!mapping) {
@@ -401,7 +469,7 @@ export class JtCostService {
 
       const breakdown = computeCostBreakdown(
         {
-          baseFreightPreVat: classified.baseFreightPreVat as string,
+          baseFreightPreVat,
           // The SLA insurance estimate is not proof the parcel was insured.
           insuranceKnowledge: 'UNKNOWN',
           insuranceFee: null,
@@ -441,6 +509,12 @@ export class JtCostService {
               area: candidate.area,
             },
             quote: quoteSnapshot(data),
+            ...(contractEvidence
+              ? {
+                  zoneProbe: quoteSnapshot(probe as JtAgingCostData),
+                  contract: contractEvidence,
+                }
+              : {}),
           },
           nextAttemptAt: null,
           completedAt: now,

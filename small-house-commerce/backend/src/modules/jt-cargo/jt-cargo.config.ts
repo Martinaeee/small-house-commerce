@@ -1,4 +1,8 @@
 import { ConfigService } from '@nestjs/config';
+import {
+  parseContractRates,
+  type JtContractRates,
+} from './jt-contract-rates.js';
 
 export interface JtCargoConfig {
   enabled: boolean;
@@ -12,6 +16,14 @@ export interface JtCargoConfig {
   freightVatRate: string;
   codFeeRate: string;
   codFeeVatRate: string;
+  /**
+   * Commercial freight table. When present, the cost worker prices freight
+   * from it instead of the system quote (kept as evidence). Commercial rates
+   * live only in the environment, never in the repository.
+   */
+  contractRates: JtContractRates | null;
+  /** Non-secret diagnostic for a malformed table; null when absent or valid. */
+  contractRatesError: string | null;
 }
 
 export function readJtCargoConfig(config: ConfigService): JtCargoConfig {
@@ -28,6 +40,9 @@ export function readJtCargoConfig(config: ConfigService): JtCargoConfig {
   const freightVatRate = config.get<string>('jtCargo.freightVatRate') ?? '';
   const codFeeRate = config.get<string>('jtCargo.codFeeRate') ?? '';
   const codFeeVatRate = config.get<string>('jtCargo.codFeeVatRate') ?? '';
+  const contract = parseContractRates(
+    config.get<string>('jtCargo.contractRates'),
+  );
   return {
     enabled:
       (flag === 'true' || flag === '1') && Boolean(apiAccount && privateKey),
@@ -53,5 +68,7 @@ export function readJtCargoConfig(config: ConfigService): JtCargoConfig {
     freightVatRate,
     codFeeRate,
     codFeeVatRate,
+    contractRates: contract.rates,
+    contractRatesError: contract.error,
   };
 }

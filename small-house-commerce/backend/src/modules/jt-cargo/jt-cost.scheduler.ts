@@ -70,6 +70,16 @@ export class JtCostScheduler implements OnModuleInit, OnApplicationShutdown {
   health() {
     return {
       enabled: this.config.costEnabled,
+      // When configured, freight follows the contract table instead of the
+      // system rate card. An invalid table is surfaced here, never silently
+      // ignored (the worker then falls back to system quotes).
+      contractRates: {
+        configured: this.config.contractRates !== null,
+        zones: this.config.contractRates
+          ? Object.keys(this.config.contractRates).length
+          : 0,
+        error: this.config.contractRatesError,
+      },
       pausedUntil: this.pausedUntil,
       lastSuccessAt: this.lastSuccessAt,
       lastError: this.lastError,

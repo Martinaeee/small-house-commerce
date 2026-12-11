@@ -16,6 +16,8 @@ function config() {
     freightVatRate: '0.12',
     codFeeRate: '0.03',
     codFeeVatRate: '0.12',
+    contractRates: null as null | Record<string, { flat: string; tiers: Array<{ upto: number | null; rate: string }> }>,
+    contractRatesError: null as string | null,
   };
 }
 
@@ -168,6 +170,118 @@ describe('JtCostService.processPending', () => {
     expect(f.prisma.jtAddressMapping.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: 'AUTO_VERIFIED' }),
     }));
+  });
+});
+
+describe('JtCostService contract rates', () => {
+  // Synthetic rates only: real contract prices never enter the repository.
+  const table = {
+    ZONE_A: {
+      flat: '50',
+      tiers: [
+        { upto: 10, rate: '10' },
+        { upto: 30, rate: '8' },
+        { upto: null, rate: '6' },
+      ],
+    },
+  };
+  const contractConfig = () => ({ ...config(), contractRates: table });
+  const service = (f: ReturnType<typeof fixture>) =>
+    new JtCostService(
+      f.prisma as never,
+      f.client as never,
+      f.mapper as never,
+      contractConfig() as never,
+    );
+
+  it('prices above-5kg freight from the contract table and keeps the system quote as evidence', async () => {
+    const f = fixture({
+      packageSnapshot: { submittedWeightKg: '6.000', totalQuantity: 1 },
+    });
+    f.client.quote = vi
+      .fn()
+      // Actual-weight quote: the inflated system amount (synthetic sample).
+      .mockResolvedValueOnce({ estimateCustomerCost: '999', estimateSumFreight: '999' })
+      // 5kg probe: the contract flat, which identifies the zone.
+      .mockResolvedValueOnce({ estimateCustomerCost: '50', estimateSumFreight: '50' });
+
+    await service(f).processPending(new Date());
+
+    expect(f.client.quote).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ weight: '6.000' }),
+    );
+    expect(f.client.quote).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ weight: '5' }),
+    );
+    const data = (f.prisma.shippingCostEstimate.update as any).mock.calls.at(-1)[0].data;
+    expect(data).toMatchObject({
+      status: 'SUCCESS',
+      baseFreightPreVat: '60.00',
+      freightVat: '7.20',
+      estimatedTotal: '67.20',
+    });
+    expect(data.responseSnapshot).toMatchObject({
+      quote: { estimateCustomerCost: '999' },
+      zoneProbe: { estimateCustomerCost: '50' },
+      contract: { zone: 'ZONE_A', billedWeightKg: 6, probeFlat: '50', freight: '60.00' },
+    });
+  });
+
+  it('uses the contract flat price for a parcel billed at 5kg or less', async () => {
+    const f = fixture();
+    f.client.quote = vi
+      .fn()
+      .mockResolvedValueOnce({ estimateCustomerCost: '50', estimateSumFreight: '50' })
+      .mockResolvedValueOnce({ estimateCustomerCost: '50', estimateSumFreight: '50' });
+
+    await service(f).processPending(new Date());
+
+    const data = (f.prisma.shippingCostEstimate.update as any).mock.calls.at(-1)[0].data;
+    expect(data).toMatchObject({ status: 'SUCCESS', baseFreightPreVat: '50.00' });
+  });
+
+  it('settles RATE_UNAVAILABLE when the probe flat identifies no zone', async () => {
+    const f = fixture({
+      packageSnapshot: { submittedWeightKg: '6.000', totalQuantity: 1 },
+    });
+    f.client.quote = vi
+      .fn()
+      .mockResolvedValueOnce({ estimateCustomerCost: '999', estimateSumFreight: '999' })
+      .mockResolvedValueOnce({ estimateCustomerCost: '51', estimateSumFreight: '51' });
+
+    await service(f).processPending(new Date());
+
+    const data = (f.prisma.shippingCostEstimate.update as any).mock.calls.at(-1)[0].data;
+    expect(data).toMatchObject({
+      status: 'RATE_UNAVAILABLE',
+      baseFreightPreVat: null,
+      estimatedTotal: null,
+    });
+    expect(data.responseSnapshot.contract).toMatchObject({
+      zone: null,
+      reason: 'ZONE_UNIDENTIFIED',
+    });
+    expect(f.prisma.jtAddressMapping.create).not.toHaveBeenCalled();
+  });
+
+  it('retries a transport failure from the zone probe', async () => {
+    const f = fixture({
+      packageSnapshot: { submittedWeightKg: '6.000', totalQuantity: 1 },
+    });
+    f.client.quote = vi
+      .fn()
+      .mockResolvedValueOnce({ estimateCustomerCost: '999', estimateSumFreight: '999' })
+      .mockRejectedValueOnce({ kind: 'TRANSPORT', retryable: true });
+
+    await service(f).processPending(new Date());
+
+    expect(f.prisma.shippingCostEstimate.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'PENDING', nextAttemptAt: expect.any(Date) }),
+      }),
+    );
   });
 });
 

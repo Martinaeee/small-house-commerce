@@ -80,4 +80,39 @@ describe('readJtCargoConfig', () => {
     expect(result.enabled).toBe(true);
     expect(result.baseUrl).toBe('https://openapi.jtcargo.com.ph');
   });
+
+  const costFields = {
+    'jtCargo.costEnabled': 'true',
+    'jtCargo.apiAccount': 'api-account-synthetic',
+    'jtCargo.privateKey': 'p'.repeat(32),
+    'jtCargo.customerCode': 'CUSTOMER-SYNTHETIC',
+    'jtCargo.passwordCipher': 'A'.repeat(32),
+    'jtCargo.freightVatRate': '0.12',
+    'jtCargo.codFeeRate': '0.03',
+    'jtCargo.codFeeVatRate': '0.12',
+  };
+
+  it('parses a base64 contract rate table', () => {
+    const encoded = Buffer.from(
+      JSON.stringify({
+        Z: { flat: '10', tiers: [{ upto: null, rate: '2' }] },
+      }),
+      'utf8',
+    ).toString('base64');
+    const result = readJtCargoConfig(
+      config({ ...costFields, 'jtCargo.contractRates': encoded }),
+    );
+    expect(result.costEnabled).toBe(true);
+    expect(result.contractRates).toMatchObject({ Z: { flat: '10' } });
+    expect(result.contractRatesError).toBeNull();
+  });
+
+  it('reports a malformed contract table without disabling costs', () => {
+    const result = readJtCargoConfig(
+      config({ ...costFields, 'jtCargo.contractRates': 'garbage' }),
+    );
+    expect(result.costEnabled).toBe(true);
+    expect(result.contractRates).toBeNull();
+    expect(result.contractRatesError).toBeTruthy();
+  });
 });

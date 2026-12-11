@@ -265,6 +265,13 @@ export const envSchema = z.object({
     blankAsUndefined,
     z.string().regex(/^0\.(?![0]+$)\d+$/, 'JT_CARGO_COD_FEE_VAT_RATE must be a decimal rate').optional(),
   ),
+  // Optional contract freight table (base64 JSON). When present, the cost
+  // worker prices freight from the signed contract instead of the system
+  // rate card. Rates are commercial data and are never committed.
+  JT_CARGO_CONTRACT_RATES_B64: z.preprocess(
+    blankAsUndefined,
+    z.string().max(8192).optional(),
+  ),
 }).superRefine((env, ctx) => {
   if (env.EMAIL_API_KEY && !env.EMAIL_FROM) {
     ctx.addIssue({
