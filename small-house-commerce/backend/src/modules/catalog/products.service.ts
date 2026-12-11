@@ -779,6 +779,7 @@ export class ProductsService {
             metaDescription: input.metaDescription ?? null,
             categoryId: input.categoryId,
             status: input.status,
+            firstPublishedAt: input.status === 'ACTIVE' ? new Date() : null,
             room: input.room ?? null,
             internalRole: input.internalRole ?? null,
             solutions: input.solutions,
@@ -856,7 +857,12 @@ export class ProductsService {
   async update(id: string, input: UpdateProductInput) {
     const existing = await this.prisma.product.findUnique({
       where: { id },
-      select: { id: true, catalogGraphVersion: true },
+      select: {
+        id: true,
+        catalogGraphVersion: true,
+        status: true,
+        firstPublishedAt: true,
+      },
     });
 
     if (!existing) {
@@ -895,6 +901,15 @@ export class ProductsService {
     if (input.categoryId !== undefined)
       data.category = { connect: { id: input.categoryId } };
     if (input.status !== undefined) data.status = input.status;
+    // Stamp only the first real publish. Re-enabling an old product or editing
+    // an already-ACTIVE product must not make it look new again.
+    if (
+      input.status === 'ACTIVE' &&
+      existing.status !== 'ACTIVE' &&
+      existing.firstPublishedAt == null
+    ) {
+      data.firstPublishedAt = new Date();
+    }
     if (input.room !== undefined) data.room = input.room;
     if (input.internalRole !== undefined)
       data.internalRole = input.internalRole;
@@ -1275,6 +1290,20 @@ export class ProductsService {
       try {
         if (status === 'ACTIVE') {
           await this.prisma.$transaction(async tx => {
+            const firstPublishes = await tx.product.findMany({
+              where: {
+                id: { in: foundIds },
+                status: { not: 'ACTIVE' },
+                firstPublishedAt: null,
+              },
+              select: { id: true },
+            });
+            if (firstPublishes.length > 0) {
+              await tx.product.updateMany({
+                where: { id: { in: firstPublishes.map((row) => row.id) } },
+                data: { firstPublishedAt: new Date() },
+              });
+            }
             await tx.product.updateMany({ where: { id: { in: foundIds } }, data: { status } });
             await validateProductCardReadiness(tx, foundIds);
             await validateBundlePublishReadiness(tx, foundIds);
@@ -1959,11 +1988,16 @@ export class ProductsService {
   private async ensureCategory(categoryId: string) {
     const category = await this.prisma.category.findUnique({
       where: { id: categoryId },
-      select: { id: true },
+      select: { id: true, _count: { select: { children: true } } },
     });
 
     if (!category) {
       throw new BadRequestException('Category does not exist');
+    }
+    if ((category._count?.children ?? 0) > 0) {
+      throw new BadRequestException(
+        'Products can only be assigned to a leaf category (one with no subcategories)',
+      );
     }
   }
 

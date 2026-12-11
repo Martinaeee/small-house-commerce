@@ -11,7 +11,12 @@ import type { CreateCategoryInput, UpdateCategoryInput } from './dto/category.dt
 import { loadHeroStyles, saveHeroStyle } from './hero-style.util.js';
 
 /** `heroStyle` is a separate table, so tree nodes carry it alongside. */
-type CategoryNode = Category & { children: CategoryNode[]; heroStyle: HeroStyle | null };
+type CategoryNode = Category & {
+  children: CategoryNode[];
+  heroStyle: HeroStyle | null;
+  /** ACTIVE products in this node and all of its descendants. */
+  activeProductCount?: number;
+};
 
 @Injectable()
 export class CategoriesService {
@@ -25,13 +30,30 @@ export class CategoriesService {
     return this.withHeroStyles(categories);
   }
 
-  /** Storefront view: only ACTIVE categories. */
+  /**
+   * Storefront view: only ACTIVE categories, plus the ACTIVE product count of
+   * each subtree. The navigation uses the count to hide empty categories while
+   * the category pages themselves stay reachable (an empty page is still 200).
+   */
   async storefrontTree() {
-    const categories = await this.prisma.category.findMany({
-      where: { status: 'ACTIVE' },
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    });
-    return this.withHeroStyles(categories);
+    const [categories, counts] = await Promise.all([
+      this.prisma.category.findMany({
+        where: { status: 'ACTIVE' },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      }),
+      this.prisma.product.groupBy({
+        by: ['categoryId'],
+        where: { status: 'ACTIVE' },
+        _count: { _all: true },
+      }),
+    ]);
+    const directCounts = new Map(
+      counts.map((row) => [row.categoryId, row._count._all]),
+    );
+    return annotateActiveProductCounts(
+      await this.withHeroStyles(categories),
+      directCounts,
+    );
   }
 
   private async withHeroStyles(categories: Category[]): Promise<CategoryNode[]> {
@@ -49,6 +71,9 @@ export class CategoriesService {
     const { heroStyle, ...data } = input;
     if (data.parentId === null) {
       data.parentId = undefined;
+    }
+    if (data.parentId) {
+      await this.ensureRootParent(data.parentId);
     }
 
     try {
@@ -74,6 +99,18 @@ export class CategoriesService {
     }
 
     await this.ensureExists(id);
+    if (data.parentId) {
+      await this.ensureRootParent(data.parentId);
+      const current = await this.prisma.category.findUnique({
+        where: { id },
+        select: { _count: { select: { children: true } } },
+      });
+      if ((current?._count.children ?? 0) > 0) {
+        throw new BadRequestException(
+          'A category with subcategories cannot be moved under another category',
+        );
+      }
+    }
 
     try {
       const category = await this.prisma.$transaction(async (tx) => {
@@ -101,6 +138,21 @@ export class CategoriesService {
         throw new BadRequestException('Category still has products');
       }
       throw error;
+    }
+  }
+
+  private async ensureRootParent(parentId: string) {
+    const parent = await this.prisma.category.findUnique({
+      where: { id: parentId },
+      select: { id: true, parentId: true },
+    });
+    if (!parent) {
+      throw new BadRequestException('Parent category does not exist');
+    }
+    if (parent.parentId !== null) {
+      throw new BadRequestException(
+        'Categories can only have two levels (root and leaf)',
+      );
     }
   }
 
@@ -154,4 +206,28 @@ function buildTree(
   }
 
   return roots;
+}
+
+/**
+ * Rolls direct ACTIVE-product counts up the tree. Categories that are not in
+ * `nodes` (for example a DISABLED category) are not counted, because their
+ * pages are not part of the storefront tree either.
+ */
+function annotateActiveProductCounts(
+  nodes: CategoryNode[],
+  directCounts: ReadonlyMap<string, number>,
+): CategoryNode[] {
+  return nodes.map((node) => {
+    const children = annotateActiveProductCounts(node.children, directCounts);
+    return {
+      ...node,
+      children,
+      activeProductCount:
+        (directCounts.get(node.id) ?? 0) +
+        children.reduce(
+          (total, child) => total + (child.activeProductCount ?? 0),
+          0,
+        ),
+    };
+  });
 }

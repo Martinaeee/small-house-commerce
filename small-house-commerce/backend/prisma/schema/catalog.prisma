@@ -140,6 +140,10 @@ model Product {
   metaDescription         String?                 @map("meta_description")
   categoryId              String                  @map("category_id") @db.Uuid
   status                  ProductStatus           @default(DRAFT)
+  /// First time this product became ACTIVE. New Arrivals uses this timestamp
+  /// (not createdAt, which records when the draft row was created). Null means
+  /// the product has never been published.
+  firstPublishedAt        DateTime?               @map("first_published_at") @db.Timestamptz(3)
   room                    Room?
   internalRole            InternalProductRole?    @map("internal_role")
   solutions               Solution[]
@@ -181,10 +185,30 @@ model Product {
   skus                  Sku[]
   collections           CollectionProduct[]
   homepageSections      HomepageSectionProduct[]
+  orderRanking          ProductOrderRanking?
 
   @@index([categoryId])
   @@index([status])
+  @@index([status, firstPublishedAt])
   @@map("products")
+}
+
+/// Daily top-order-count snapshot for the automatic Best Sellers collection.
+/// Counts distinct orders created in the rolling 90-day window; status and
+/// fulfilment do not matter, so this is order heat, not fulfilled units.
+/// The ranking job replaces this table in one transaction.
+model ProductOrderRanking {
+  productId   String   @id @map("product_id") @db.Uuid
+  orderCount  Int      @map("order_count")
+  rank        Int
+  windowStart DateTime @map("window_start") @db.Timestamptz(3)
+  windowEnd   DateTime @map("window_end") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([rank])
+  @@map("product_order_rankings")
 }
 
 /// §20 "Media". Gallery entries are media, not just photos: `type` lets the

@@ -9,8 +9,9 @@ import type { SectionProduct } from "@/lib/homepage-document";
 
 const listProducts = vi.hoisted(() => vi.fn());
 const getProduct = vi.hoisted(() => vi.fn());
+const listCategories = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/admin-api", () => ({
-  adminApi: { listProducts, getProduct },
+  adminApi: { listProducts, getProduct, listCategories },
 }));
 
 const PRODUCT_GRID_ID = "00000000-0000-7000-8000-000000000103";
@@ -84,6 +85,32 @@ const productRows = [
   },
 ];
 
+const categoryTree = [
+  {
+    id: "c1",
+    parentId: null,
+    name: "Storage",
+    slug: "storage",
+    sortOrder: 0,
+    imageUrl: null,
+    status: "ACTIVE" as const,
+    heroStyle: null,
+    children: [
+      {
+        id: "c1a",
+        parentId: "c1",
+        name: "Cabinets",
+        slug: "cabinets",
+        sortOrder: 0,
+        imageUrl: null,
+        status: "ACTIVE" as const,
+        heroStyle: null,
+        children: [],
+      },
+    ],
+  },
+];
+
 describe("ProductGridSectionEditor", () => {
   beforeEach(() => {
     listProducts.mockReset().mockResolvedValue({
@@ -93,6 +120,7 @@ describe("ProductGridSectionEditor", () => {
       pageSize: 20,
     });
     getProduct.mockReset().mockRejectedValue(new Error("not linked"));
+    listCategories.mockReset().mockResolvedValue(categoryTree);
   });
 
   it("leaves layout to the single responsive panel and edits product badges through product-id rows", async () => {
@@ -213,5 +241,86 @@ describe("ProductGridSectionEditor", () => {
 
     expect(await screen.findByText("No products selected yet.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Add product" })).toBeEnabled();
+  });
+
+  it("switches to an automatic source and hides the manual product list", async () => {
+    setAdminLang("en");
+    render(
+      <AdminI18nProvider>
+        <Harness
+          products={[{ productId: productRows[0].id, sortOrder: 0, badge: null }]}
+        />
+      </AdminI18nProvider>,
+    );
+
+    expect(
+      await screen.findByTestId(`product-grid-row-${productRows[0].id}`),
+    ).toBeVisible();
+
+    const source = screen.getByRole("combobox", { name: "Product source" });
+    expect(source).toHaveValue("MANUAL");
+    fireEvent.change(source, { target: { value: "NEW_ARRIVALS" } });
+
+    expect(source).toHaveValue("NEW_ARRIVALS");
+    expect(screen.getByText(/automatically lists ACTIVE products first published/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Add product" })).toBeNull();
+    expect(
+      screen.queryByTestId(`product-grid-row-${productRows[0].id}`),
+    ).toBeNull();
+
+    fireEvent.change(source, { target: { value: "MANUAL" } });
+    expect(screen.getByRole("button", { name: "Add product" })).toBeEnabled();
+    expect(
+      screen.getByTestId(`product-grid-row-${productRows[0].id}`),
+    ).toBeVisible();
+  });
+
+  it("loads the category tree and stores the chosen category source", async () => {
+    setAdminLang("en");
+    render(
+      <AdminI18nProvider>
+        <Harness />
+      </AdminI18nProvider>,
+    );
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Product source" }), {
+      target: { value: "CATEGORY" },
+    });
+
+    const categorySelect = await screen.findByRole("combobox", {
+      name: "Category to show",
+    });
+    await waitFor(() =>
+      expect(
+        within(categorySelect).getByRole("option", { name: /Cabinets/ }),
+      ).toBeInTheDocument(),
+    );
+    fireEvent.change(categorySelect, { target: { value: "c1a" } });
+
+    expect(categorySelect).toHaveValue("c1a");
+    expect(screen.getByText(/including its subcategories/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Add product" })).toBeNull();
+    expect(listCategories).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens an existing automatic source with its hint instead of manual rows", async () => {
+    setAdminLang("en");
+    render(
+      <AdminI18nProvider>
+        <Harness
+          initial={{ source: { type: "BEST_SELLERS" } }}
+          products={[{ productId: productRows[0].id, sortOrder: 0, badge: null }]}
+        />
+      </AdminI18nProvider>,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Product source" })).toHaveValue(
+      "BEST_SELLERS",
+    );
+    expect(screen.getByText(/top 8 products by distinct orders/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Add product" })).toBeNull();
+    expect(
+      screen.queryByTestId(`product-grid-row-${productRows[0].id}`),
+    ).toBeNull();
   });
 });

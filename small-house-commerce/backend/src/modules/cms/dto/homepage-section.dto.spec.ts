@@ -35,6 +35,27 @@ describe('homepage payload schemas', () => {
     expect(schema.safeParse({ linkUrl: 'javascript:alert(1)' }).success).toBe(false);
   });
 
+  it('accepts automatic product grid sources and requires a category uuid', () => {
+    const schema = homepagePayloadSchemas[HomepageSectionType.PRODUCT_GRID];
+    const categoryId = crypto.randomUUID();
+    for (const source of [
+      { type: 'MANUAL' },
+      { type: 'NEW_ARRIVALS' },
+      { type: 'BEST_SELLERS' },
+      { type: 'ALL_PRODUCTS' },
+      { type: 'CATEGORY', categoryId },
+    ]) {
+      expect(schema.parse({ source })).toEqual({ source });
+    }
+    expect(
+      schema.safeParse({ source: { type: 'CATEGORY', categoryId: '' } }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({ source: { type: 'CATEGORY', categoryId: 'nope' } }).success,
+    ).toBe(false);
+    expect(schema.safeParse({ source: { type: 'RANDOM' } }).success).toBe(false);
+  });
+
   it('accepts a valid payload for every section type', () => {
     const cases: Array<[HomepageSectionType, unknown]> = [
       [

@@ -98,6 +98,8 @@ export interface Category {
   slug: string;
   imageUrl: string | null;
   heroStyle?: HeroStyle | null;
+  /** ACTIVE products in this category and all of its descendants. */
+  activeProductCount?: number;
   children: Category[];
 }
 

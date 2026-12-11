@@ -1,8 +1,12 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAdminI18n } from "@/lib/admin-i18n";
-import type { ProductGridPayload } from "@/lib/homepage-section-payloads";
+import { adminApi, type AdminCategoryNode } from "@/lib/admin-api";
+import type {
+  ProductGridPayload,
+  ProductGridSource,
+} from "@/lib/homepage-section-payloads";
 import type { SectionProduct } from "@/lib/homepage-document";
 import type { SectionPayloadEditorProps } from "@/components/admin/homepage/section-editor-registry";
 import {
@@ -15,13 +19,50 @@ import { isBannerHref } from "@/lib/banner-href";
 
 const MAX_PRODUCTS = 24;
 
+type CategoryOption = { id: string; name: string; depth: number };
+
+function flattenCategories(
+  nodes: AdminCategoryNode[],
+  depth = 0,
+  result: CategoryOption[] = [],
+): CategoryOption[] {
+  for (const node of nodes) {
+    result.push({ id: node.id, name: node.name, depth });
+    flattenCategories(node.children ?? [], depth + 1, result);
+  }
+  return result;
+}
+
+function safeSource(value: unknown): ProductGridSource | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const source = value as Record<string, unknown>;
+  switch (source.type) {
+    case "NEW_ARRIVALS":
+      return { type: "NEW_ARRIVALS" };
+    case "BEST_SELLERS":
+      return { type: "BEST_SELLERS" };
+    case "ALL_PRODUCTS":
+      return { type: "ALL_PRODUCTS" };
+    case "CATEGORY":
+      return typeof source.categoryId === "string"
+        ? { type: "CATEGORY", categoryId: source.categoryId }
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
 function safePayload(value: unknown): ProductGridPayload {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
   const payload = value as Record<string, unknown>;
+  const source = safeSource(payload.source);
   return {
     ...(typeof payload.linkLabel === "string" ? { linkLabel: payload.linkLabel.slice(0, 40) } : {}),
     ...(isBannerHref(payload.linkUrl) ? { linkUrl: payload.linkUrl } : {}),
     ...(payload.sortMode === "MANUAL" || payload.sortMode === "SALES" ? { sortMode: payload.sortMode } : {}),
+    ...(source ? { source } : {}),
   };
 }
 
@@ -40,6 +81,25 @@ export function ProductGridSectionEditor({
   const [pickerOpen, setPickerOpen] = useState(false);
   const payload = safePayload(section.payload);
   const sortMode = payload.sortMode ?? "MANUAL";
+  const source = payload.source ?? { type: "MANUAL" as const };
+  const automatic = source.type !== "MANUAL";
+  const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([]);
+
+  useEffect(() => {
+    if (source.type !== "CATEGORY") return;
+    let active = true;
+    adminApi
+      .listCategories()
+      .then((nodes) => {
+        if (active) setCategoryOptions(flattenCategories(nodes));
+      })
+      .catch(() => {
+        if (active) setCategoryOptions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [source.type]);
   const updateField = (
     field: "linkLabel" | "linkUrl" | "sortMode",
     value: string | undefined,
@@ -50,6 +110,31 @@ export function ProductGridSectionEditor({
       else next[field] = value;
       return next as ProductGridPayload;
     });
+  };
+  const updateSource = (value: string): void => {
+    onPayloadChange((current) => {
+      const next = { ...current } as Record<string, unknown>;
+      if (value === "MANUAL") {
+        delete next.source;
+      } else if (value === "CATEGORY") {
+        next.source = {
+          type: "CATEGORY",
+          categoryId: source.type === "CATEGORY" ? source.categoryId : "",
+        };
+      } else {
+        next.source = { type: value };
+      }
+      return next as ProductGridPayload;
+    });
+  };
+  const updateCategory = (categoryId: string): void => {
+    onPayloadChange(
+      (current) =>
+        ({
+          ...current,
+          source: { type: "CATEGORY", categoryId },
+        }) as ProductGridPayload,
+    );
   };
   const products = [...(section.products ?? [])].sort(
     (left, right) => left.sortOrder - right.sortOrder,
@@ -140,23 +225,76 @@ export function ProductGridSectionEditor({
         </label>
       </div>
       <label className="flex flex-col gap-1 text-xs font-medium text-ink-secondary">
-        {t("homepage_builder_product_grid_order")}
+        {t("homepage_builder_product_grid_source")}
         <select
           className="rounded-lg border border-border bg-card px-2 py-1.5 text-sm text-ink"
-          aria-label={t("homepage_builder_product_grid_order")}
-          value={sortMode}
+          aria-label={t("homepage_builder_product_grid_source")}
+          value={source.type}
           disabled={!onPayloadChange}
-          onChange={(event) => updateField("sortMode", event.target.value)}
+          onChange={(event) => updateSource(event.target.value)}
         >
-          <option value="MANUAL">{t("homepage_builder_product_grid_order_manual")}</option>
-          <option value="SALES">{t("homepage_builder_product_grid_order_sales")}</option>
+          <option value="MANUAL">{t("homepage_builder_product_grid_source_manual")}</option>
+          <option value="NEW_ARRIVALS">{t("homepage_builder_product_grid_source_new")}</option>
+          <option value="BEST_SELLERS">{t("homepage_builder_product_grid_source_best")}</option>
+          <option value="ALL_PRODUCTS">{t("homepage_builder_product_grid_source_all")}</option>
+          <option value="CATEGORY">{t("homepage_builder_product_grid_source_category")}</option>
         </select>
       </label>
-      {sortMode === "SALES" ? (
-        <p className="text-xs text-ink-muted">
-          {t("homepage_builder_product_grid_order_sales_hint")}
-        </p>
+      {source.type === "CATEGORY" ? (
+        <label className="flex flex-col gap-1 text-xs font-medium text-ink-secondary">
+          {t("homepage_builder_product_grid_source_category_label")}
+          <select
+            className="rounded-lg border border-border bg-card px-2 py-1.5 text-sm text-ink"
+            aria-label={t("homepage_builder_product_grid_source_category_label")}
+            value={source.categoryId}
+            disabled={!onPayloadChange}
+            onChange={(event) => updateCategory(event.target.value)}
+          >
+            <option value="">{t("homepage_builder_product_grid_source_category_placeholder")}</option>
+            {categoryOptions.map((category) => (
+              <option key={category.id} value={category.id}>
+                {"  ".repeat(category.depth)}
+                {category.depth > 0 ? "– " : ""}
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </label>
       ) : null}
+      {!automatic ? (
+        <>
+          <label className="flex flex-col gap-1 text-xs font-medium text-ink-secondary">
+            {t("homepage_builder_product_grid_order")}
+            <select
+              className="rounded-lg border border-border bg-card px-2 py-1.5 text-sm text-ink"
+              aria-label={t("homepage_builder_product_grid_order")}
+              value={sortMode}
+              disabled={!onPayloadChange}
+              onChange={(event) => updateField("sortMode", event.target.value)}
+            >
+              <option value="MANUAL">{t("homepage_builder_product_grid_order_manual")}</option>
+              <option value="SALES">{t("homepage_builder_product_grid_order_sales")}</option>
+            </select>
+          </label>
+          {sortMode === "SALES" ? (
+            <p className="text-xs text-ink-muted">
+              {t("homepage_builder_product_grid_order_sales_hint")}
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <p className="rounded-lg bg-primary-light/40 px-3 py-2 text-xs leading-relaxed text-ink-secondary">
+          {source.type === "NEW_ARRIVALS"
+            ? t("homepage_builder_product_grid_source_new_hint")
+            : source.type === "BEST_SELLERS"
+              ? t("homepage_builder_product_grid_source_best_hint")
+              : source.type === "ALL_PRODUCTS"
+                ? t("homepage_builder_product_grid_source_all_hint")
+                : t("homepage_builder_product_grid_source_category_hint")}
+        </p>
+      )}
+      {!automatic ? (
+        <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-ink">
@@ -259,6 +397,8 @@ export function ProductGridSectionEditor({
           })}
         </div>
       )}
+        </>
+      ) : null}
 
       <ProductPickerDialog
         open={pickerOpen}

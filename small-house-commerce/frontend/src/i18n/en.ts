@@ -1870,10 +1870,11 @@ export const en: Record<ZhKey, string> = {
   product_basic_description_tooltip:
     "English description visible to customers, line breaks supported, max 5,000 characters. It only shows in the Product Details area — put materials and features in the Specifications section instead.",
   product_basic_category_label: "Category *",
-  product_basic_category_hint: "Sets the category page and breadcrumb",
+  product_basic_category_hint: "Choose a leaf category; it sets the category page and breadcrumb",
   product_basic_category_tooltip:
-    "The product's fixed category: it decides which category page and breadcrumb the product appears in. One category per product; marketing groups (New/Bestseller) are managed on the Groupings page.",
+    "The product's fixed category: it decides which category page and breadcrumb the product appears in. Choose a leaf category (one with no subcategories); one category per product. Marketing groups (New/Bestseller) are managed on the Groupings page.",
   product_basic_category_placeholder: "Select a category…",
+  product_basic_category_not_leaf: "Choose a leaf category",
   product_basic_room_label: "Room",
   product_basic_room_hint: "Drives the storefront Room filter",
   product_basic_room_tooltip:
@@ -2326,6 +2327,7 @@ export const en: Record<ZhKey, string> = {
   product_err_features_max: "Features must be 2,000 characters or fewer.",
   product_err_category_required: "Category is required.",
   product_err_category_invalid: "Choose a valid category.",
+  product_err_category_not_leaf: "Choose a leaf category (one with no subcategories).",
   product_err_not_number: "{label} must be a number.",
   product_err_negative: "{label} must be 0 or greater.",
   product_err_not_integer: "{label} must be a whole number.",
@@ -3008,6 +3010,22 @@ export const en: Record<ZhKey, string> = {
   homepage_builder_product_grid_order_sales: "Best selling first (last 90 days)",
   homepage_builder_product_grid_order_sales_hint:
     "The storefront ranks these selected products by units sold in the last 90 days; the editor preview keeps the manual order. Products without recent sales stay after the ranked ones in manual order.",
+  homepage_builder_product_grid_source: "Product source",
+  homepage_builder_product_grid_source_manual: "Manual selection",
+  homepage_builder_product_grid_source_new: "New Arrivals (last 30 days)",
+  homepage_builder_product_grid_source_best: "Best Sellers (90-day order count)",
+  homepage_builder_product_grid_source_all: "All active products",
+  homepage_builder_product_grid_source_category: "Category",
+  homepage_builder_product_grid_source_category_label: "Category to show",
+  homepage_builder_product_grid_source_category_placeholder: "Select a category…",
+  homepage_builder_product_grid_source_new_hint:
+    "The live section automatically lists ACTIVE products first published in the last 30 days, newest first. The manual list below is kept but ignored while this source is active.",
+  homepage_builder_product_grid_source_best_hint:
+    "The live section automatically lists the top 8 products by distinct orders created in the last 90 days (variants merged; all order statuses count). The manual list below is kept but ignored while this source is active.",
+  homepage_builder_product_grid_source_all_hint:
+    "The live section automatically lists every ACTIVE product, newest first. The manual list below is kept but ignored while this source is active.",
+  homepage_builder_product_grid_source_category_hint:
+    "The live section automatically lists ACTIVE products in this category (including its subcategories). The manual list below is kept but ignored while this source is active.",
 
   // --- Homepage builder: remaining section editors ---
   homepage_builder_solutions_items: "Solutions",

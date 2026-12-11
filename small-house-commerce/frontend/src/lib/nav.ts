@@ -22,6 +22,24 @@ export interface NavTree {
 
 export type NavItem = NavLink | NavTree;
 
+/**
+ * A category with no ACTIVE products (in its own subtree) is hidden from the
+ * navigation only. Its page and URL stay live, so old links still render the
+ * normal empty category page. Older API responses omit the count; those keep
+ * their previous always-visible behaviour.
+ */
+function hasActiveProducts(category: Category): boolean {
+  return category.activeProductCount === undefined || category.activeProductCount > 0;
+}
+
+/** Drop empty descendants so the mega menu only lists categories with stock. */
+function navigationCategory(category: Category): Category {
+  return {
+    ...category,
+    children: category.children.filter(hasActiveProducts).map(navigationCategory),
+  };
+}
+
 /** Flat links render only when their backing collection actually exists. */
 const FLAT_LINKS = [
   {
@@ -50,7 +68,12 @@ export function buildNav(
   configuredItems: PublicStorefrontShell["header"]["items"] | null = null,
 ): NavItem[] {
   if (configuredItems !== null) {
-    const rootsById = new Map(roots.map((root) => [root.id, root]));
+    const rootsById = new Map(
+      roots
+        .filter(hasActiveProducts)
+        .map((root) => navigationCategory(root))
+        .map((root) => [root.id, root] as const),
+    );
     return configuredItems.flatMap<NavItem>((item, position) => {
       if (item.kind === "LINK") {
         return [{ kind: "link", label: item.label, href: item.href, position }];
@@ -66,14 +89,17 @@ export function buildNav(
   const items: NavItem[] = FLAT_LINKS.filter((f) => available.has(f.collectionSlug)).map(
     (f) => ({ kind: "link", label: f.label, href: f.href, position: f.position }),
   );
-  roots.forEach((root, i) => {
-    items.push({
-      kind: "tree",
-      root,
-      label: root.name,
-      position: (i + 1) * 10,
+  roots
+    .filter(hasActiveProducts)
+    .map(navigationCategory)
+    .forEach((root, i) => {
+      items.push({
+        kind: "tree",
+        root,
+        label: root.name,
+        position: (i + 1) * 10,
+      });
     });
-  });
   return items.sort((a, b) => a.position - b.position);
 }
 

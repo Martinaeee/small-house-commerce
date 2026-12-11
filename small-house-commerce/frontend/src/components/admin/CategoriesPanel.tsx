@@ -191,12 +191,11 @@ export function CategoriesPanel() {
   const [formError, setFormError] = useState<string | null>(null);
   const [formPending, setFormPending] = useState(false);
 
-  // Parent options: every category, depth indented. In EDIT mode exclude the
-  // edited node's ENTIRE subtree (itself + all descendants). The backend only
-  // guards self-parent (400); picking a descendant returns 200 and creates a
-  // cycle that buildTree() silently drops from the admin tree and storefront
-  // mega menu, so the cycle has to be prevented client-side. CREATE mode
-  // excludes nothing.
+  // In EDIT mode exclude the edited node's ENTIRE subtree (itself + all
+  // descendants). The backend only guards self-parent (400); picking a
+  // descendant returns 200 and creates a cycle that buildTree() silently drops
+  // from the admin tree and storefront mega menu, so the cycle has to be
+  // prevented client-side.
   const subtreeExcludeIds = useMemo(() => {
     if (form.mode !== "edit" || !form.id) return null;
     const target = findNode(sortedTree, form.id);
@@ -206,10 +205,13 @@ export function CategoriesPanel() {
     return ids;
   }, [form.mode, form.id, sortedTree]);
 
+  // Parent options: roots only. The storefront navigation renders exactly two
+  // levels (root + leaf), so allowing a leaf as a parent would create a
+  // category that can never appear in the mega menu.
   const parentOptions = useMemo(
     () =>
       rows.filter(
-        (row) => !subtreeExcludeIds?.has(row.node.id),
+        (row) => row.depth === 0 && !subtreeExcludeIds?.has(row.node.id),
       ),
     [rows, subtreeExcludeIds],
   );
@@ -610,7 +612,7 @@ export function CategoriesPanel() {
               label="Parent"
               htmlFor="cat-parent"
               error={errors.parentId}
-              hint="上级分类：不选就是一级大类；选了上级则成为它的子分类。"
+              hint="上级分类：不选就是一级大类；选了上级则成为它的子分类（只有两级，子分类不能再挂子分类）。"
             >
               <Select
                 id="cat-parent"

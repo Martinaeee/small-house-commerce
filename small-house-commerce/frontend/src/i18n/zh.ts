@@ -1852,10 +1852,11 @@ export const zh = {
   product_basic_description_tooltip:
     "英文详情描述（顾客可见），支持换行，最多 5,000 字符。只显示在商品详情区——材质、功能等规格请填到「商品规格」页，不要写在这里。",
   product_basic_category_label: "分类 *",
-  product_basic_category_hint: "归属分类，决定分类页与面包屑",
+  product_basic_category_hint: "选择末级分类，决定分类页与面包屑",
   product_basic_category_tooltip:
-    "商品的固定归属，决定它出现在哪个分类页与面包屑。一个商品只能选一个分类；营销分组（新品/热销）在「商品分组」页管理。",
+    "商品的固定归属，决定它出现在哪个分类页与面包屑。只能选择末级分类（没有子分类的分类）；一个商品只能选一个分类。营销分组（新品/热销）在「商品分组」页管理。",
   product_basic_category_placeholder: "选择分类…",
+  product_basic_category_not_leaf: "请改选末级分类",
   product_basic_room_label: "使用空间",
   product_basic_room_hint: "前台 Room 筛选用",
   product_basic_room_tooltip:
@@ -2278,6 +2279,7 @@ export const zh = {
   product_err_features_max: "功能点总共不能超过 2,000 个字符。",
   product_err_category_required: "分类必填。",
   product_err_category_invalid: "请选择有效分类。",
+  product_err_category_not_leaf: "请选择末级分类（没有子分类的分类）。",
   product_err_not_number: "{label} 必须是数字。",
   product_err_negative: "{label} 不能为负数。",
   product_err_not_integer: "{label} 必须是整数。",
@@ -2945,6 +2947,22 @@ export const zh = {
   homepage_builder_product_grid_order_sales: "按最近 90 天销量优先",
   homepage_builder_product_grid_order_sales_hint:
     "线上按最近 90 天售出件数排序；编辑画布预览仍显示手动顺序。没有近期销量的商品排在后面，并保持手动顺序。",
+  homepage_builder_product_grid_source: "商品来源",
+  homepage_builder_product_grid_source_manual: "手动选择",
+  homepage_builder_product_grid_source_new: "新品（最近 30 天）",
+  homepage_builder_product_grid_source_best: "热销（90 天订单数）",
+  homepage_builder_product_grid_source_all: "全部在售商品",
+  homepage_builder_product_grid_source_category: "按分类",
+  homepage_builder_product_grid_source_category_label: "显示哪个分类",
+  homepage_builder_product_grid_source_category_placeholder: "选择分类…",
+  homepage_builder_product_grid_source_new_hint:
+    "线上自动列出最近 30 天内首次上架的在售商品，按首次上架时间倒序；下方手动名单会保留但暂时不生效。",
+  homepage_builder_product_grid_source_best_hint:
+    "线上自动列出最近 90 天创建订单数前 8 款（同商品多规格合并、所有订单状态都计入）；下方手动名单会保留但暂时不生效。",
+  homepage_builder_product_grid_source_all_hint:
+    "线上自动列出全部在售商品，最新上架优先；下方手动名单会保留但暂时不生效。",
+  homepage_builder_product_grid_source_category_hint:
+    "线上自动列出该分类（含子分类）下的在售商品；下方手动名单会保留但暂时不生效。",
 
   // --- Homepage builder: remaining section editors ---
   homepage_builder_solutions_items: "解决方案",

@@ -40,6 +40,20 @@ const BESTSELLER_BADGE_SLUG = "best-sellers";
  */
 const ALL_PRODUCTS_SLUG = "all-products";
 
+/**
+ * Collections whose product list is derived by the backend. Their membership
+ * rows are ignored, so the editor shows a rule note instead of a picker.
+ */
+const AUTOMATIC_PRODUCT_SLUGS = new Set([
+  ALL_PRODUCTS_SLUG,
+  NEW_BADGE_SLUG,
+  BESTSELLER_BADGE_SLUG,
+]);
+
+function hasAutomaticProducts(slug: string): boolean {
+  return AUTOMATIC_PRODUCT_SLUGS.has(slug);
+}
+
 /** Admin product list caps pageSize at 100; the picker pages until it has them all. */
 const CANDIDATE_PAGE_SIZE = 100;
 
@@ -117,10 +131,10 @@ async function fetchAllMembers(slug: string): Promise<MemberItem[]> {
 
 function badgeRoleFor(slug: string): string | null {
   if (slug === NEW_BADGE_SLUG) {
-    return "前台商品卡「New」角标来源：新品上架后加入此集合。";
+    return "前台商品卡「New」角标来源：自动取最近 30 天首次上架的在售商品，无需维护名单。";
   }
   if (slug === BESTSELLER_BADGE_SLUG) {
-    return "前台商品卡「Bestseller」角标来源：只放真实热销款，新品不要挂。";
+    return "前台商品卡「Bestseller」角标来源：每天按最近 90 天创建订单数自动取前 8 款，无需维护名单。";
   }
   return null;
 }
@@ -257,7 +271,7 @@ function CollectionsPageContent() {
     setSearchInput("");
     setAppliedSearch("");
     setCandidates(null);
-    if (collection.slug === ALL_PRODUCTS_SLUG) {
+    if (hasAutomaticProducts(collection.slug)) {
       // Automatic membership: nothing to read, and the save path never
       // touches the list.
       setMembersLoading(false);
@@ -358,7 +372,7 @@ function CollectionsPageContent() {
       if (!mountedRef.current) return;
 
       let memberNote = "";
-      if (editor.collection.slug === ALL_PRODUCTS_SLUG) {
+      if (hasAutomaticProducts(editor.collection.slug)) {
         // Automatic membership: the storefront ignores the list, so there is
         // nothing to write and nothing that can be wiped by a save.
       } else if (membersLoadError) {
@@ -388,7 +402,7 @@ function CollectionsPageContent() {
                       ? { ...editor.collection.heroStyle, ...heroStyleFromForm(editor.hero) }
                       : (heroStyleFromForm(editor.hero) as AdminCollectionRow["heroStyle"]),
                     _count:
-                      row.slug === ALL_PRODUCTS_SLUG ||
+                      hasAutomaticProducts(row.slug) ||
                       membersLoadError ||
                       membersLoading
                         ? row._count
@@ -575,7 +589,11 @@ function CollectionsPageContent() {
                 <Field
                   label="Slug *"
                   htmlFor="col-slug"
-                  hint="前台网址 /collections/ 后面那段。改动后旧链接失效，谨慎修改。"
+                  hint={
+                    hasAutomaticProducts(editor.collection.slug)
+                      ? "自动集合的网址固定，不能修改，避免前台导航和旧链接失效。"
+                      : "前台网址 /collections/ 后面那段。改动后旧链接失效，谨慎修改。"
+                  }
                 >
                   <TextInput
                     id="col-slug"
@@ -585,7 +603,7 @@ function CollectionsPageContent() {
                         prev ? { ...prev, form: { ...prev.form, slug: e.target.value } } : prev,
                       )
                     }
-                    disabled={editorPending}
+                    disabled={editorPending || hasAutomaticProducts(editor.collection.slug)}
                     autoComplete="off"
                   />
                 </Field>
@@ -715,12 +733,30 @@ function CollectionsPageContent() {
             ) : null}
 
             {editorSection === "products" ? (
-              editor.collection.slug === ALL_PRODUCTS_SLUG ? (
+              hasAutomaticProducts(editor.collection.slug) ? (
                 <p
-                  data-testid="all-products-automatic"
+                  data-testid={
+                    editor.collection.slug === ALL_PRODUCTS_SLUG
+                      ? "all-products-automatic"
+                      : editor.collection.slug === NEW_BADGE_SLUG
+                        ? "new-arrivals-automatic"
+                        : "best-sellers-automatic"
+                  }
                   className="rounded-lg bg-primary-light/40 px-3 py-2.5 text-sm leading-relaxed text-ink-secondary"
                 >
-                  这是自动集合：前台始终列出<strong className="font-semibold text-ink">全部在售商品</strong>（最新上架的在最前面），新商品上架后会自动出现，不需要维护商品名单。
+                  {editor.collection.slug === ALL_PRODUCTS_SLUG ? (
+                    <>
+                      这是自动集合：前台始终列出<strong className="font-semibold text-ink">全部在售商品</strong>（最新上架的在最前面），新商品上架后会自动出现，不需要维护商品名单。
+                    </>
+                  ) : editor.collection.slug === NEW_BADGE_SLUG ? (
+                    <>
+                      这是自动集合：前台自动列出<strong className="font-semibold text-ink">最近 30 天内首次上架的在售商品</strong>（按首次上架时间倒序），超过 30 天自动退出，不需要维护商品名单。
+                    </>
+                  ) : (
+                    <>
+                      这是自动集合：每天按<strong className="font-semibold text-ink">最近 90 天创建订单数</strong>取前 8 款（同一订单同一商品只算 1 次；待确认、已发货、已取消、拒收等都计入下单热度），不需要维护商品名单。
+                    </>
+                  )}
                 </p>
               ) : (
               <div className="flex flex-col gap-5">

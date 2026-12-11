@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { HomepageSectionType, Prisma, type OrderStatus } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ProductsService } from '../catalog/products.service.js';
+import { expandCategoryIds } from '../catalog/category-tree.js';
 import {
   isScheduleActive,
   normalizeLegacyDocument,
@@ -29,6 +30,16 @@ const NON_SALE_ORDER_STATUSES: OrderStatus[] = [
 ];
 /** Recent sales window used when a product grid is ranked by sales. */
 const SALES_RANK_WINDOW_DAYS = 90;
+/** Automatic homepage grids stay a single light section, not a catalog page. */
+const AUTOMATIC_GRID_LIMIT = 12;
+const NEW_ARRIVALS_WINDOW_DAYS = 30;
+
+type ProductGridSource =
+  | { type: 'MANUAL' }
+  | { type: 'NEW_ARRIVALS' }
+  | { type: 'BEST_SELLERS' }
+  | { type: 'ALL_PRODUCTS' }
+  | { type: 'CATEGORY'; categoryId: string };
 
 type HydratedProduct = Awaited<
   ReturnType<ProductsService['storefrontByIds']>
@@ -124,7 +135,8 @@ export class HomepageService {
     const now = new Date();
     const source = await this.selectSource(opts?.previewToken, now);
     const sections = this.activeSections(source.sections, now);
-    const productById = await this.hydrateProducts(sections);
+    const automaticProductIds = await this.resolveAutomaticProductIds(sections);
+    const productById = await this.hydrateProducts(sections, automaticProductIds);
     const heroLinks = await this.resolveHeroLinks(sections, now);
     const navigationTargets = await this.resolveNavigationTargets(sections);
 
@@ -132,7 +144,14 @@ export class HomepageService {
       ...(source.document?.appearance === 'STUDIO_V3' ? { appearance: 'STUDIO_V3' as const } : {}),
       sections: await Promise.all(
         sections.map((section) =>
-          this.presentSection(section, productById, heroLinks, navigationTargets, now),
+          this.presentSection(
+            section,
+            productById,
+            heroLinks,
+            navigationTargets,
+            now,
+            automaticProductIds,
+          ),
         ),
       ),
     };
@@ -301,12 +320,160 @@ export class HomepageService {
     return Number.isFinite(endsAt) && endsAt > now.getTime();
   }
 
+  /**
+   * Resolves every automatic PRODUCT_GRID source into an ordered product-id
+   * list. Manual grids are left untouched. Kept before hydration so the whole
+   * page still costs one `storefrontByIds` pass.
+   */
+  private async resolveAutomaticProductIds(
+    sections: StorefrontSection[],
+  ): Promise<Map<string, string[]>> {
+    const result = new Map<string, string[]>();
+    const grids = sections.filter(
+      (section) => section.type === HomepageSectionType.PRODUCT_GRID,
+    );
+    if (grids.length === 0) return result;
+
+    const sourceFor = (section: StorefrontSection): ProductGridSource =>
+      this.productGridSource(this.payloadObject(section));
+    const needsNew = grids.some((section) => sourceFor(section).type === 'NEW_ARRIVALS');
+    const needsBest = grids.some((section) => sourceFor(section).type === 'BEST_SELLERS');
+    const needsAll = grids.some((section) => sourceFor(section).type === 'ALL_PRODUCTS');
+    const categoryIds = new Set<string>();
+    for (const section of grids) {
+      const source = sourceFor(section);
+      if (source.type === 'CATEGORY') categoryIds.add(source.categoryId);
+    }
+
+    const [newIds, bestIds, allIds, activeCategories] = await Promise.all([
+      needsNew ? this.newArrivalIds() : Promise.resolve([] as string[]),
+      needsBest ? this.bestSellerIds() : Promise.resolve([] as string[]),
+      needsAll ? this.allProductIds() : Promise.resolve([] as string[]),
+      categoryIds.size > 0
+        ? this.prisma.category.findMany({
+            where: { status: 'ACTIVE' },
+            select: { id: true, parentId: true },
+          })
+        : Promise.resolve([] as Array<{ id: string; parentId: string | null }>),
+    ]);
+
+    const activeCategoryIds = new Set(activeCategories.map((category) => category.id));
+    const byCategory = new Map<string, string[]>();
+    if (categoryIds.size > 0) {
+      const resolved = await Promise.all(
+        [...categoryIds].map(async (categoryId) => {
+          if (!activeCategoryIds.has(categoryId)) {
+            return [categoryId, [] as string[]] as const;
+          }
+          const ids = expandCategoryIds(activeCategories, categoryId);
+          const rows = await this.prisma.product.findMany({
+            where: { status: 'ACTIVE', categoryId: { in: ids } },
+            select: { id: true },
+            orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+            take: AUTOMATIC_GRID_LIMIT,
+          });
+          return [categoryId, rows.map((row) => row.id)] as const;
+        }),
+      );
+      for (const [categoryId, ids] of resolved) byCategory.set(categoryId, ids);
+    }
+
+    for (const section of grids) {
+      const source = sourceFor(section);
+      if (source.type === 'MANUAL') continue;
+      const ids =
+        source.type === 'NEW_ARRIVALS'
+          ? newIds
+          : source.type === 'BEST_SELLERS'
+            ? bestIds
+            : source.type === 'ALL_PRODUCTS'
+              ? allIds
+              : byCategory.get(source.categoryId) ?? [];
+      result.set(section.id, ids);
+    }
+    return result;
+  }
+
+  private async newArrivalIds(): Promise<string[]> {
+    const cutoff = new Date(
+      Date.now() - NEW_ARRIVALS_WINDOW_DAYS * 86_400_000,
+    );
+    const rows = await this.prisma.product.findMany({
+      where: { status: 'ACTIVE', firstPublishedAt: { gte: cutoff } },
+      select: { id: true },
+      orderBy: [{ firstPublishedAt: 'desc' }, { id: 'asc' }],
+      take: AUTOMATIC_GRID_LIMIT,
+    });
+    return rows.map((row) => row.id);
+  }
+
+  private async allProductIds(): Promise<string[]> {
+    const rows = await this.prisma.product.findMany({
+      where: { status: 'ACTIVE' },
+      select: { id: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: AUTOMATIC_GRID_LIMIT,
+    });
+    return rows.map((row) => row.id);
+  }
+
+  private async bestSellerIds(): Promise<string[]> {
+    const ranked = await this.prisma.productOrderRanking.findMany({
+      where: { product: { status: 'ACTIVE' } },
+      select: { productId: true },
+      orderBy: { rank: 'asc' },
+      take: AUTOMATIC_GRID_LIMIT,
+    });
+    if (ranked.length > 0) return ranked.map((row) => row.productId);
+
+    // Same rollout fallback as the collection page: keep the manual list
+    // until the daily ranking snapshot has been built.
+    const collection = await this.prisma.collection.findFirst({
+      where: { slug: 'best-sellers', status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!collection) return [];
+    const members = await this.prisma.collectionProduct.findMany({
+      where: {
+        collectionId: collection.id,
+        product: { status: 'ACTIVE' },
+      },
+      select: { productId: true },
+      orderBy: { sortOrder: 'asc' },
+      take: AUTOMATIC_GRID_LIMIT,
+    });
+    return members.map((row) => row.productId);
+  }
+
+  private productGridSource(payload: Record<string, unknown>): ProductGridSource {
+    const raw = payload.source;
+    if (!this.isRecord(raw)) return { type: 'MANUAL' };
+    switch (raw.type) {
+      case 'NEW_ARRIVALS':
+        return { type: 'NEW_ARRIVALS' };
+      case 'BEST_SELLERS':
+        return { type: 'BEST_SELLERS' };
+      case 'ALL_PRODUCTS':
+        return { type: 'ALL_PRODUCTS' };
+      case 'CATEGORY':
+        return typeof raw.categoryId === 'string' && raw.categoryId.length > 0
+          ? { type: 'CATEGORY', categoryId: raw.categoryId }
+          : { type: 'MANUAL' };
+      default:
+        return { type: 'MANUAL' };
+    }
+  }
+
   private async hydrateProducts(
     sections: StorefrontSection[],
+    automaticProductIds?: ReadonlyMap<string, readonly string[]>,
   ): Promise<Map<string, HydratedProduct>> {
     const productIds = new Set<string>();
     for (const section of sections) {
       for (const joinRow of section.products) productIds.add(joinRow.productId);
+      for (const id of automaticProductIds?.get(section.id) ?? []) {
+        productIds.add(id);
+      }
       const payload = this.payloadObject(section);
       if (
         section.type === HomepageSectionType.PRODUCT_STORY &&
@@ -388,6 +555,7 @@ export class HomepageService {
     heroLinks: LinkHrefs,
     navigationTargets: Map<string, NavigationTarget>,
     now: Date,
+    automaticProductIds?: ReadonlyMap<string, readonly string[]>,
   ) {
     const payload = this.payloadObject(section);
     const base = {
@@ -436,19 +604,27 @@ export class HomepageService {
     if (section.type === HomepageSectionType.PRODUCT_GRID) {
       // Only ACTIVE products with a priced, in-stock SKU appear. Empty grids
       // still come back so the frontend can render its empty state.
-      let products = section.products
-        .map((joinRow) => productById.get(joinRow.productId))
-        .filter(
-          (product): product is HydratedProduct =>
-            !!product && this.isSellable(product),
-        )
-        .map((product) => ({
-          ...product,
-          badge:
-            section.products.find((j) => j.productId === product.id)?.badge ??
-            null,
-        }));
-      if (payload.sortMode === 'SALES' && products.length > 1) {
+      const automaticIds = automaticProductIds?.get(section.id);
+      let products = automaticIds
+        ? automaticIds.flatMap((id) => {
+            const product = productById.get(id);
+            return product && this.isSellable(product)
+              ? [{ ...product, badge: null as string | null }]
+              : [];
+          })
+        : section.products
+            .map((joinRow) => productById.get(joinRow.productId))
+            .filter(
+              (product): product is HydratedProduct =>
+                !!product && this.isSellable(product),
+            )
+            .map((product) => ({
+              ...product,
+              badge:
+                section.products.find((j) => j.productId === product.id)?.badge ??
+                null,
+            }));
+      if (!automaticIds && payload.sortMode === 'SALES' && products.length > 1) {
         const units = await this.salesUnits(products.map((product) => product.id));
         // Array#sort is stable, so equal sales keep the operator's manual order.
         products = products
