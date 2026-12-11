@@ -2814,6 +2814,7 @@ export class OrdersService {
           items: {
             select: {
               id: true,
+              productId: true,
               skuCodeSnapshot: true,
               productNameSnapshot: true,
               variantSnapshot: true,
@@ -2828,6 +2829,8 @@ export class OrdersService {
                 select: {
                   product: {
                     select: {
+                      id: true,
+                      slug: true,
                       images: {
                         where: { type: 'IMAGE' as const },
                         orderBy: { sortOrder: 'asc' as const },
@@ -2853,6 +2856,7 @@ export class OrdersService {
               adid: true, adId: true, aidSnapshot: true, campaignId: true, adsetId: true,
               fbclid: true, sourceType: true, touchedAt: true,
               placement: true, utmSource: true,
+              landingPageId: true,
               firstTouch: true, lastPaidTouch: true,
               attributionModel: true, attributionCapturedAt: true, attributionTouchId: true,
             },
@@ -2934,6 +2938,28 @@ export class OrdersService {
       if (row.orderId && row.deviceType) deviceByOrder.set(row.orderId, row.deviceType);
     }
 
+    // The storefront page the shopper bought from, as a current slug the
+    // admin can link to. Product landing pages are per product, so the line
+    // decides whether the page applies to it.
+    const landingPageIds = [
+      ...new Set(
+        items
+          .map((o) => o.attribution?.landingPageId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const landingPages = landingPageIds.length
+      ? await this.prisma.productLandingPage.findMany({
+          where: { id: { in: landingPageIds } },
+          select: { id: true, slug: true, productId: true },
+        })
+      : [];
+    const landingPageById = new Map(landingPages.map((page) => [page.id, page]));
+    const landingPageOf = (landingPageId: string | null | undefined) => {
+      const page = landingPageId ? landingPageById.get(landingPageId) : undefined;
+      return page ? { slug: page.slug, productId: page.productId } : null;
+    };
+
     const enriched = items.map((o) => {
       const { attribution, ...rest } = o;
       return {
@@ -2950,11 +2976,16 @@ export class OrdersService {
           placementFromSignals(attribution?.utmSource, null),
         campaignId: attribution?.campaignId ?? null,
         attributionDetail: attribution,
+        landingPage: landingPageOf(attribution?.landingPageId),
         // The table shows a photo per line; the nested product rows never leave
-        // the admin API, only the flat URL below does.
+        // the admin API, only the flat URL and slug below do.
         items: rest.items.map((item) => {
-          const { sku: _sku, ...line } = item;
-          return { ...line, thumbnailUrl: guestThumbnail(item) };
+          const { sku, ...line } = item;
+          return {
+            ...line,
+            thumbnailUrl: guestThumbnail(item),
+            productSlug: sku?.product?.slug ?? null,
+          };
         }),
         // The payment method (COD / online) the table filters on.
         paymentMethod: rest.payments?.[0]?.method ?? null,
@@ -3242,6 +3273,32 @@ export class OrdersService {
       ? { id: order.assignedBy, name: nameById.get(order.assignedBy) ?? null }
       : null;
 
+    // Storefront links: the product slug of each line and the landing page
+    // the order was placed on, so the admin can open the shopper's page.
+    const items = order.items ?? [];
+    const productIds = [
+      ...new Set(
+        items
+          .map((item) => item.productId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const [products, landingPage] = await Promise.all([
+      productIds.length
+        ? this.prisma.product.findMany({
+            where: { id: { in: productIds } },
+            select: { id: true, slug: true },
+          })
+        : [],
+      order.attribution?.landingPageId
+        ? this.prisma.productLandingPage.findUnique({
+            where: { id: order.attribution.landingPageId },
+            select: { slug: true, productId: true },
+          })
+        : null,
+    ]);
+    const productSlugById = new Map(products.map((product) => [product.id, product.slug]));
+
     const costEstimates = includeCost
       ? await this.prisma.shippingCostEstimate.findMany({
           where: { orderId },
@@ -3252,6 +3309,15 @@ export class OrdersService {
 
     const result = {
       ...order,
+      items: items.map((item) => ({
+        ...item,
+        productSlug: item.productId
+          ? (productSlugById.get(item.productId) ?? null)
+          : null,
+      })),
+      landingPage: landingPage
+        ? { slug: landingPage.slug, productId: landingPage.productId }
+        : null,
       adid: order.attribution?.adid ?? null,
       assignedTo: assignee,
       assignedBy: assigner,

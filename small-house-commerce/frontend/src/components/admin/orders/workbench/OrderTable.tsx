@@ -7,12 +7,14 @@ import {
   useRef,
   type MouseEvent as ReactMouseEvent,
 } from "react";
+import Link from "next/link";
 import { Badge } from "@/components/admin/Badge";
 import {
   type AdminOrderListRow,
 } from "@/lib/admin-api";
 import { useAdminI18n } from "@/lib/admin-i18n";
 import { deviceLabel, placementLabel } from "@/lib/placement-label";
+import { orderItemStorefrontHref } from "@/lib/storefront-order-link";
 import {
   MIN_COLUMN_WIDTH,
   paymentMethodLabel,
@@ -415,17 +417,32 @@ export function OrderTable({
                           <span className="text-ink-muted">—</span>
                         );
                         break;
-                      case "product":
+                      case "product": {
+                        const href = first
+                          ? orderItemStorefrontHref(first, row.landingPage)
+                          : null;
                         content = (
                           <div className="flex items-center gap-2">
                             <ProductThumb src={first?.thumbnailUrl} />
                             <div className="min-w-0">
-                              <div
-                                className="truncate text-[13px] font-medium text-ink"
-                                title={first?.productNameSnapshot ?? ""}
-                              >
-                                {first?.productNameSnapshot ?? "—"}
-                              </div>
+                              {href ? (
+                                <Link
+                                  href={href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={first?.productNameSnapshot ?? ""}
+                                  className="block truncate text-[13px] font-medium text-ink hover:text-cta hover:underline"
+                                >
+                                  {first?.productNameSnapshot ?? "—"}
+                                </Link>
+                              ) : (
+                                <div
+                                  className="truncate text-[13px] font-medium text-ink"
+                                  title={first?.productNameSnapshot ?? ""}
+                                >
+                                  {first?.productNameSnapshot ?? "—"}
+                                </div>
+                              )}
                               {row.items.length > 1 ? (
                                 <button
                                   type="button"
@@ -441,6 +458,7 @@ export function OrderTable({
                           </div>
                         );
                         break;
+                      }
                       case "sku":
                         content =
                           row.items.length > 1 ? (
@@ -695,24 +713,42 @@ export function OrderTable({
                         style={{ paddingLeft: frozenWidth }}
                       >
                         <div className="w-[560px] max-w-full space-y-3">
-                          {row.items.map((item) => (
-                            <div key={item.id} className="flex items-start gap-2">
-                              <ProductThumb src={item.thumbnailUrl} />
-                              <div className="min-w-0">
-                                <div className="truncate text-[13px] font-medium text-ink" title={item.productNameSnapshot}>
-                                  {item.productNameSnapshot}
-                                </div>
-                                <div className="text-[11.5px] text-ink-muted">
-                                  <span className="font-mono">{item.skuCodeSnapshot}</span>
-                                  {item.variantSnapshot ? ` · ${item.variantSnapshot}` : ""}
-                                </div>
-                                <div className="text-[11.5px] tabular-nums text-ink-secondary">
-                                  {peso(item.unitPrice)} × {item.quantity} ={" "}
-                                  <b>{peso(item.lineTotal)}</b>
+                          {row.items.map((item) => {
+                            const href = orderItemStorefrontHref(
+                              item,
+                              row.landingPage,
+                            );
+                            return (
+                              <div key={item.id} className="flex items-start gap-2">
+                                <ProductThumb src={item.thumbnailUrl} />
+                                <div className="min-w-0">
+                                  {href ? (
+                                    <Link
+                                      href={href}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title={item.productNameSnapshot}
+                                      className="block truncate text-[13px] font-medium text-ink hover:text-cta hover:underline"
+                                    >
+                                      {item.productNameSnapshot}
+                                    </Link>
+                                  ) : (
+                                    <div className="truncate text-[13px] font-medium text-ink" title={item.productNameSnapshot}>
+                                      {item.productNameSnapshot}
+                                    </div>
+                                  )}
+                                  <div className="text-[11.5px] text-ink-muted">
+                                    <span className="font-mono">{item.skuCodeSnapshot}</span>
+                                    {item.variantSnapshot ? ` · ${item.variantSnapshot}` : ""}
+                                  </div>
+                                  <div className="text-[11.5px] tabular-nums text-ink-secondary">
+                                    {peso(item.unitPrice)} × {item.quantity} ={" "}
+                                    <b>{peso(item.lineTotal)}</b>
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                         <div className="w-64 shrink-0 rounded-lg border border-border bg-card p-3 text-[12.5px]">
                           <div className="flex items-center justify-between py-1">

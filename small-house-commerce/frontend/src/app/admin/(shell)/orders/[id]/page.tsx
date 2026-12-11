@@ -35,6 +35,7 @@ import {
 import { errorStatus } from "@/lib/admin-auth";
 import { useAdminI18n } from "@/lib/admin-i18n";
 import { formatOrderOptionsFromSnapshot } from "@/lib/order-options";
+import { orderItemStorefrontHref } from "@/lib/storefront-order-link";
 
 // Eligibility sets mirrored verbatim from the Task 5 orders list page.
 const CONFIRM_BLOCKED = new Set<OrderStatus>([
@@ -1036,13 +1037,29 @@ function OrderDetailPage(): ReactNode {
                   </tr>
                 </thead>
                 <tbody>
-                  {order.items.map((item) => (
+                  {order.items.map((item) => {
+                    const storefrontHref = orderItemStorefrontHref(
+                      item,
+                      order.landingPage,
+                    );
+                    return (
                     <tr
                       key={item.id}
                       className="border-b border-border last:border-0"
                     >
                       <td className="px-3 py-2 text-ink">
-                        {textOrDash(item.productNameSnapshot)}
+                        {storefrontHref ? (
+                          <Link
+                            href={storefrontHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="hover:text-cta hover:underline"
+                          >
+                            {textOrDash(item.productNameSnapshot)}
+                          </Link>
+                        ) : (
+                          textOrDash(item.productNameSnapshot)
+                        )}
                       </td>
                       <td className="px-3 py-2 text-ink-secondary">
                         {/* Order-time snapshot ("Color: Red · Size: Small"),
@@ -1075,7 +1092,8 @@ function OrderDetailPage(): ReactNode {
                         {formatAmount(item.lineTotal, currency)}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
                 <tfoot>
                   <tr>

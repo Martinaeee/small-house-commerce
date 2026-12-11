@@ -563,8 +563,16 @@ export interface AdminOrderListRow extends AdminOrderRow {
   deviceType: string | null;
   campaignId: string | null;
   attributionDetail: AdminOrderAttributionSummary | null;
+  /** The storefront page the order was placed on, when it was a landing page. */
+  landingPage?: { slug: string; productId: string } | null;
   items: {
     id: string;
+    /** The catalogue product of the line; null when it was deleted. */
+    productId?: string | null;
+    /** The product's current storefront slug, for the admin's back-link. */
+    productSlug?: string | null;
+    /** The ordered variant, preselected when the PDP is opened. */
+    variantId?: string | null;
     skuCodeSnapshot: string;
     productNameSnapshot: string;
     /** The variant text the customer picked (colour, size, ...). */
@@ -798,6 +806,12 @@ export interface AdminRiskLog {
 
 export interface AdminOrderItem {
   id: string;
+  /** The catalogue product of the line; null when it was deleted. */
+  productId?: string | null;
+  /** The product's current storefront slug, resolved by the admin API. */
+  productSlug?: string | null;
+  /** The ordered variant, preselected when the PDP is opened. */
+  variantId?: string | null;
   productNameSnapshot: string;
   skuCodeSnapshot: string;
   variantSnapshot: string;
