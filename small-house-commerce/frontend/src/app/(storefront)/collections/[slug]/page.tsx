@@ -93,16 +93,18 @@ export default async function CollectionPage({
 
   return (
     <div>
-      {/* Full-bleed collection hero: admin-configurable background and centered
-          title (HeroStyle) — same component as the category pages. The filter
-          bar and grid directly follow the hero. */}
-      <HeroBanner
-        name={collection.name}
-        style={collection.heroStyle}
-        fallbackImage={collection.heroImage}
-        fullBleed
-        breadcrumb={breadcrumb}
-      />
+      {/* Hero sits in the same 1200px content column as the header and grid:
+          the artwork stays flush without the card frame, but no longer spans
+          the whole viewport. */}
+      <div className="mx-auto mt-4 max-w-[1200px] px-4 sm:px-6">
+        <HeroBanner
+          name={collection.name}
+          style={collection.heroStyle}
+          fallbackImage={collection.heroImage}
+          fullBleed
+          breadcrumb={breadcrumb}
+        />
+      </div>
 
       <div className="mx-auto max-w-[1200px] px-4 pb-8 sm:px-6">
         {collection.description ? (
@@ -112,17 +114,7 @@ export default async function CollectionPage({
         ) : null}
 
         {/* §10 Product Grid: 2 cols mobile, 3-4 desktop */}
-        <section id="products" className="mt-8 scroll-mt-20">
-          <h2 className="mb-6 text-2xl font-semibold text-ink">
-            {collection.name} Products
-            {products && (
-              <span className="ml-2 text-base font-normal text-ink-muted">
-                ({products.total}
-                {activeFilterCount > 0 ? " filtered" : ""})
-              </span>
-            )}
-          </h2>
-
+        <section id="products" className="mt-6 scroll-mt-20">
           {items.length === 0 ? (
             <div className="rounded-lg border border-border bg-card p-8 text-center">
               <p className="text-ink-secondary">No products match these filters.</p>

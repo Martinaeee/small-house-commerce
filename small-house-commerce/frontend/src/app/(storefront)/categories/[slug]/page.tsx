@@ -115,13 +115,18 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
         />
       ))}
 
-      <HeroBanner
-        name={node.name}
-        style={node.heroStyle}
-        fallbackImage={node.imageUrl}
-        fullBleed
-        breadcrumb={breadcrumb}
-      />
+      {/* Hero sits in the same 1200px content column as the header and grid:
+          the artwork stays flush without the card frame, but no longer spans
+          the whole viewport. */}
+      <div className="mx-auto mt-4 max-w-[1200px] px-4 sm:px-6">
+        <HeroBanner
+          name={node.name}
+          style={node.heroStyle}
+          fallbackImage={node.imageUrl}
+          fullBleed
+          breadcrumb={breadcrumb}
+        />
+      </div>
 
       <div className="mx-auto max-w-[1200px] px-4 pb-8 sm:px-6">
         {/* Image-backed sub-categories keep their card grid. Text-only
