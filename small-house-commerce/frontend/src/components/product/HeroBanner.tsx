@@ -99,7 +99,7 @@ export function HeroBanner({
               : "text-ink-muted"
           }`}
         >
-          <div className="mx-auto max-w-[1200px] px-4 pt-4 sm:px-6">
+          <div className="mx-auto max-w-[1200px] px-4 pt-2 sm:px-6">
             {breadcrumb}
           </div>
         </div>
@@ -134,8 +134,8 @@ export function HeroBanner({
         className={`relative flex items-center justify-center px-4 ${
           fullBleed
             ? image
-              ? "min-h-[180px] py-8 sm:min-h-[240px]"
-              : "min-h-[150px] py-8 sm:min-h-[200px]"
+              ? "min-h-[90px] py-4 sm:min-h-[120px]"
+              : "min-h-[75px] py-3 sm:min-h-[100px]"
             : image
               ? "min-h-[180px] py-10 sm:min-h-[220px]"
               : "py-7"
