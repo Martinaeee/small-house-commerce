@@ -85,8 +85,26 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
 
   const jsonLdBlocks = buildCategoryJsonLd(node, parent, items);
 
+  const breadcrumb = (
+    <nav aria-label="Breadcrumb" className="text-xs">
+      <Link href="/" className="hover:text-white">
+        Home
+      </Link>
+      {parent && (
+        <>
+          {" › "}
+          <Link href={`/categories/${parent.slug}`} className="hover:text-white">
+            {parent.name}
+          </Link>
+        </>
+      )}
+      {" › "}
+      <span className="text-white">{node.name}</span>
+    </nav>
+  );
+
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
+    <div>
       {jsonLdBlocks.map((block, index) => (
         <script
           key={index}
@@ -96,71 +114,56 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
           }}
         />
       ))}
-      {/* Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="text-xs text-ink-muted">
-        <Link href="/" className="hover:text-cta">
-          Home
-        </Link>
-        {parent && (
-          <>
-            {" › "}
-            <Link href={`/categories/${parent.slug}`} className="hover:text-cta">
-              {parent.name}
-            </Link>
-          </>
-        )}
-        {" › "}
-        <span className="text-ink-secondary">{node.name}</span>
-      </nav>
 
-      {/* Image-backed sub-categories keep their card grid. Text-only
-          sub-category pills are intentionally not rendered above the hero. */}
-      {node.children.some((leaf) => leaf.imageUrl) && (
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {node.children
-            .filter((leaf) => leaf.imageUrl)
-            .map((leaf) => (
-              <Link
-                key={leaf.id}
-                href={`/categories/${leaf.slug}`}
-                className="group relative block aspect-[4/3] overflow-hidden rounded-lg border border-border"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={optimizedUploadImage(leaf.imageUrl ?? "", 640)}
-                  alt={leaf.name}
-                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                  loading="lazy"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/10 to-transparent" />
-                <span className="absolute bottom-2 left-3 right-3 text-sm font-semibold text-white">
-                  {leaf.name}
-                </span>
-              </Link>
-            ))}
-        </div>
-      )}
-
-      {/* Category hero: centered name plus whatever background/appearance the
-          admin configured (HeroStyle). With no configuration this is the plain
-          centered title, and Category.imageUrl still backs it when present. */}
       <HeroBanner
         name={node.name}
         style={node.heroStyle}
         fallbackImage={node.imageUrl}
+        fullBleed
+        breadcrumb={breadcrumb}
       />
 
-      {/* router.refresh() preserves Client Component state, so the key flips
-          failed -> ready after a successful retry to force a clean remount
-          seeded from the new server-rendered first page. The node.id prefix
-          also forces a clean mount per category on soft client navigation. */}
-      <CategoryPlpClient
-        key={`${node.id}-${initialLoadFailed ? "load-failed" : "load-ok"}`}
-        categoryId={node.id}
-        initialProducts={items}
-        initialTotal={total}
-        initialLoadFailed={initialLoadFailed}
-      />
+      <div className="mx-auto max-w-[1200px] px-4 pb-8 sm:px-6">
+        {/* Image-backed sub-categories keep their card grid. Text-only
+            sub-category pills are intentionally not rendered above the hero. */}
+        {node.children.some((leaf) => leaf.imageUrl) && (
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {node.children
+              .filter((leaf) => leaf.imageUrl)
+              .map((leaf) => (
+                <Link
+                  key={leaf.id}
+                  href={`/categories/${leaf.slug}`}
+                  className="group relative block aspect-[4/3] overflow-hidden rounded-lg border border-border"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={optimizedUploadImage(leaf.imageUrl ?? "", 640)}
+                    alt={leaf.name}
+                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    loading="lazy"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/10 to-transparent" />
+                  <span className="absolute bottom-2 left-3 right-3 text-sm font-semibold text-white">
+                    {leaf.name}
+                  </span>
+                </Link>
+              ))}
+          </div>
+        )}
+
+        {/* router.refresh() preserves Client Component state, so the key flips
+            failed -> ready after a successful retry to force a clean remount
+            seeded from the new server-rendered first page. The node.id prefix
+            also forces a clean mount per category on soft client navigation. */}
+        <CategoryPlpClient
+          key={`${node.id}-${initialLoadFailed ? "load-failed" : "load-ok"}`}
+          categoryId={node.id}
+          initialProducts={items}
+          initialTotal={total}
+          initialLoadFailed={initialLoadFailed}
+        />
+      </div>
     </div>
   );
 }

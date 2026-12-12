@@ -81,80 +81,94 @@ export default async function CollectionPage({
   const activeFilterCount =
     (filters.room ? 1 : 0) + (filters.solution ? 1 : 0) + (filters.minPrice !== undefined ? 1 : 0);
 
+  const breadcrumb = (
+    <nav aria-label="Breadcrumb" className="text-xs">
+      <Link href="/" className="hover:text-white">
+        Home
+      </Link>
+      {" › "}
+      <span className="text-white">{collection.name}</span>
+    </nav>
+  );
+
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
-      {/* §7 Collection Hero: admin-configurable background and centered title
-          (HeroStyle) — same component as the category pages. The old
-          "Shop this collection" card beneath is gone (the filter bar and grid
-          directly follow the hero). */}
+    <div>
+      {/* Full-bleed collection hero: admin-configurable background and centered
+          title (HeroStyle) — same component as the category pages. The filter
+          bar and grid directly follow the hero. */}
       <HeroBanner
         name={collection.name}
         style={collection.heroStyle}
         fallbackImage={collection.heroImage}
+        fullBleed
+        breadcrumb={breadcrumb}
       />
-      {collection.description ? (
-        <p className="mt-4 max-w-2xl text-center text-base text-ink-secondary">
-          {collection.description}
-        </p>
-      ) : null}
 
-      {/* §10 Product Grid: 2 cols mobile, 3-4 desktop */}
-      <section id="products" className="mt-8 scroll-mt-20">
-        <h2 className="mb-6 text-2xl font-semibold text-ink">
-          {collection.name} Products
-          {products && (
-            <span className="ml-2 text-base font-normal text-ink-muted">
-              ({products.total}
-              {activeFilterCount > 0 ? " filtered" : ""})
-            </span>
-          )}
-        </h2>
+      <div className="mx-auto max-w-[1200px] px-4 pb-8 sm:px-6">
+        {collection.description ? (
+          <p className="mt-6 max-w-2xl text-center text-base text-ink-secondary">
+            {collection.description}
+          </p>
+        ) : null}
 
-        {items.length === 0 ? (
-          <div className="rounded-lg border border-border bg-card p-8 text-center">
-            <p className="text-ink-secondary">No products match these filters.</p>
-            {activeFilterCount > 0 && (
-              <Link
-                href={`/collections/${slug}`}
-                className="mt-3 inline-block text-sm text-cta hover:underline"
-              >
-                Clear all filters
-              </Link>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
-              {items.map((product) => (
-                <ProductCard key={product.id} product={product} />
-              ))}
-            </div>
-
-            {/* Pagination */}
-            <nav aria-label="Collection pages" className="mt-8 flex items-center justify-center gap-4">
-              {page > 1 && (
-                <Link
-                  href={`/collections/${slug}?page=${page - 1}`}
-                  className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-ink hover:border-primary"
-                >
-                  Previous
-                </Link>
-              )}
-              <span className="text-sm text-ink-muted">
-                Page {page} of {totalPages}
+        {/* §10 Product Grid: 2 cols mobile, 3-4 desktop */}
+        <section id="products" className="mt-8 scroll-mt-20">
+          <h2 className="mb-6 text-2xl font-semibold text-ink">
+            {collection.name} Products
+            {products && (
+              <span className="ml-2 text-base font-normal text-ink-muted">
+                ({products.total}
+                {activeFilterCount > 0 ? " filtered" : ""})
               </span>
-              {page < totalPages && (
+            )}
+          </h2>
+
+          {items.length === 0 ? (
+            <div className="rounded-lg border border-border bg-card p-8 text-center">
+              <p className="text-ink-secondary">No products match these filters.</p>
+              {activeFilterCount > 0 && (
                 <Link
-                  href={`/collections/${slug}?page=${page + 1}`}
-                  className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-ink hover:border-primary"
+                  href={`/collections/${slug}`}
+                  className="mt-3 inline-block text-sm text-cta hover:underline"
                 >
-                  Load more
+                  Clear all filters
                 </Link>
               )}
-            </nav>
-          </>
-        )}
-      </section>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+                {items.map((product) => (
+                  <ProductCard key={product.id} product={product} />
+                ))}
+              </div>
+
+              {/* Pagination */}
+              <nav aria-label="Collection pages" className="mt-8 flex items-center justify-center gap-4">
+                {page > 1 && (
+                  <Link
+                    href={`/collections/${slug}?page=${page - 1}`}
+                    className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-ink hover:border-primary"
+                  >
+                    Previous
+                  </Link>
+                )}
+                <span className="text-sm text-ink-muted">
+                  Page {page} of {totalPages}
+                </span>
+                {page < totalPages && (
+                  <Link
+                    href={`/collections/${slug}?page=${page + 1}`}
+                    className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-ink hover:border-primary"
+                  >
+                    Load more
+                  </Link>
+                )}
+              </nav>
+            </>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

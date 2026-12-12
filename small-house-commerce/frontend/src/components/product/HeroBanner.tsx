@@ -35,6 +35,8 @@ export function HeroBanner({
   name,
   style,
   fallbackImage,
+  fullBleed = false,
+  breadcrumb,
 }: {
   name: string;
   style?: HeroStyle | null;
@@ -44,6 +46,10 @@ export function HeroBanner({
    * categories keep their picture instead of silently losing it.
    */
   fallbackImage?: string | null;
+  /** Storefront pages run the hero edge-to-edge; admin previews stay carded. */
+  fullBleed?: boolean;
+  /** Optional breadcrumb rendered over the top-left of a full-bleed hero. */
+  breadcrumb?: ReactNode;
 }): ReactNode {
   const title = style?.titleOverride?.trim() || name;
   const explicitColor = safeColor(style?.titleColor);
@@ -60,18 +66,44 @@ export function HeroBanner({
   const blur = Math.min(MAX_BLUR, Math.max(0, style?.backgroundBlur ?? 0));
 
   // Over a photo the default ink text is unreadable, so white unless the
-  // merchant picked a colour on purpose.
-  const titleColor = explicitColor ?? (image ? "#ffffff" : null);
+  // merchant picked a colour on purpose. The full-bleed fallback is a deep
+  // brand panel, which also needs light text.
+  const titleColor = explicitColor ?? (image || fullBleed ? "#ffffff" : null);
   const titleStyle: CSSProperties = {
     fontSize: `${size}px`,
     ...(titleColor ? { color: titleColor } : {}),
   };
+  const sectionStyle: CSSProperties | undefined = background
+    ? { backgroundColor: background }
+    : fullBleed && !image
+      ? {
+          backgroundImage:
+            "linear-gradient(135deg, #2f4034 0%, #415c4a 55%, #5a7360 100%)",
+        }
+      : undefined;
 
   return (
     <section
-      className={`relative mt-4 overflow-hidden rounded-lg ${image ? "" : "bg-card"}`}
-      style={background ? { backgroundColor: background } : undefined}
+      className={
+        fullBleed
+          ? "relative w-full overflow-hidden"
+          : `relative mt-4 overflow-hidden rounded-lg ${image ? "" : "bg-card"}`
+      }
+      style={sectionStyle}
     >
+      {breadcrumb ? (
+        <div
+          className={`absolute inset-x-0 top-0 z-10 ${
+            image || fullBleed
+              ? "text-white/85 [&_a:hover]:text-white"
+              : "text-ink-muted"
+          }`}
+        >
+          <div className="mx-auto max-w-[1200px] px-4 pt-4 sm:px-6">
+            {breadcrumb}
+          </div>
+        </div>
+      ) : null}
       {image ? (
         <>
           {/* The blur sits on its own layer so the title stays crisp, and the
@@ -86,14 +118,27 @@ export function HeroBanner({
                 : {}),
             }}
           />
-          {/* Keeps the title legible over an arbitrary photo. */}
-          <div aria-hidden className="absolute inset-0 bg-ink/30" />
+          {/* Keeps the title and breadcrumb legible over an arbitrary photo. */}
+          <div
+            aria-hidden
+            className={`absolute inset-0 ${
+              fullBleed
+                ? "bg-gradient-to-b from-ink/45 via-ink/20 to-ink/45"
+                : "bg-ink/30"
+            }`}
+          />
         </>
       ) : null}
 
       <div
         className={`relative flex items-center justify-center px-4 ${
-          image ? "min-h-[180px] py-10 sm:min-h-[220px]" : "py-7"
+          fullBleed
+            ? image
+              ? "min-h-[260px] py-12 sm:min-h-[340px]"
+              : "min-h-[220px] py-12 sm:min-h-[280px]"
+            : image
+              ? "min-h-[180px] py-10 sm:min-h-[220px]"
+              : "py-7"
         }`}
       >
         <h1

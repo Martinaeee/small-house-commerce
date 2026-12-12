@@ -234,6 +234,7 @@ export function SiteSearch() {
           onClick={(e) => measure(e.currentTarget)}
           onKeyDown={onKeyDown}
           role="combobox"
+          enterKeyHint="search"
           placeholder="Search…"
           aria-label="Search products"
           aria-expanded={open}
@@ -352,9 +353,7 @@ export function SiteSearch() {
               {loading && results.length === 0 ? (
                 <p className="px-4 py-3 text-sm text-ink-muted">Searching…</p>
               ) : results.length === 0 ? (
-                <p className="px-4 py-3 text-sm text-ink-muted">
-                  No matches — press Enter to search
-                </p>
+                <p className="px-4 py-3 text-sm text-ink-muted">No matches found.</p>
               ) : (
                 <ul className="max-h-[360px] overflow-y-auto py-1">
                   {results.map((product, index) => {
@@ -407,17 +406,17 @@ export function SiteSearch() {
                       </li>
                     );
                   })}
-                  <li className="border-t border-border">
-                    <button
-                      type="button"
-                      onClick={() => goToResults(query)}
-                      className="w-full px-4 py-2.5 text-left text-sm font-medium text-cta hover:bg-primary-light/40"
-                    >
-                      See all results for “{trimmed}”
-                    </button>
-                  </li>
                 </ul>
               )}
+              <div className="border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => goToResults(query)}
+                  className="w-full px-4 py-2.5 text-left text-sm font-medium text-cta hover:bg-primary-light/40"
+                >
+                  See all results for “{trimmed}”
+                </button>
+              </div>
             </div>
           </>,
           document.body,
