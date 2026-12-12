@@ -259,7 +259,7 @@ export function BulkOrderActions({
               ? t("orders_bulk_verify_title")
               : t("orders_bulk_title")
         }
-        width="sm"
+        width={action === "verify" ? "lg" : "sm"}
       >
         <div className="space-y-4">
           <p className="text-sm text-ink-secondary">
