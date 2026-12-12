@@ -124,6 +124,10 @@ export const RBAC_PERMISSIONS: {
     code: PermissionCode.ORDER_DELETE,
     description: 'Permanently delete orders from the workbench (Super Admin only).',
   },
+  {
+    code: PermissionCode.ORDER_PACKING_SLIP_PRINT,
+    description: 'Print packing slips for one order or a selection of orders.',
+  },
 ];
 
 const ALL_PERMISSIONS: PermissionCodeType[] = RBAC_PERMISSIONS.map(
@@ -155,6 +159,7 @@ export const RBAC_GRANTS: Record<RoleCodeType, PermissionCodeType[]> = {
     PermissionCode.ORDER_RISK_WRITE,
     PermissionCode.ORDER_MERGE,
     PermissionCode.ORDER_HANDOVER,
+    PermissionCode.ORDER_PACKING_SLIP_PRINT,
     PermissionCode.NEWSLETTER_READ,
     PermissionCode.NEWSLETTER_WRITE,
     PermissionCode.MARKETING_VIEW_OWN,
@@ -176,12 +181,13 @@ export const RBAC_GRANTS: Record<RoleCodeType, PermissionCodeType[]> = {
     PermissionCode.ORDER_VIEW_ALL,
     PermissionCode.ORDER_CONFIRM,
     PermissionCode.ORDER_CANCEL,
-    PermissionCode.ORDER_ASSIGN,
     PermissionCode.ORDER_VERIFY,
     PermissionCode.ORDER_NOTE_WRITE,
     PermissionCode.ORDER_RISK_WRITE,
     PermissionCode.CUSTOMER_RISK_VIEW,
     PermissionCode.CUSTOMER_RISK_EDIT,
+    // deliberately not ORDER_ASSIGN: the operator works the assigned checklist,
+    // the supervisors and admins decide who gets it.
     // deliberately not ORDER_MERGE, not ORDER_HANDOVER, not INVENTORY_ADJUST, not REPORT_PROFIT_VIEW
   ],
 
@@ -191,6 +197,7 @@ export const RBAC_GRANTS: Record<RoleCodeType, PermissionCodeType[]> = {
     PermissionCode.SHIPMENT_CREATE,
     PermissionCode.ORDER_NOTE_WRITE,
     PermissionCode.ORDER_HANDOVER,
+    PermissionCode.ORDER_PACKING_SLIP_PRINT,
     // deliberately not ORDER_CHANGE_AID, not ORDER_RISK_WRITE, not REPORT_PROFIT_VIEW, not INVENTORY_ADJUST
   ],
 

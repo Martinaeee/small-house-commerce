@@ -15,6 +15,7 @@ function harness(item: Record<string, unknown>) {
       count: vi.fn(async () => 1),
     },
     user: { findMany: vi.fn(async () => []) },
+    shipment: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (operations: Array<Promise<unknown>>) => Promise.all(operations)),
   };
   const service = new OrdersService(
@@ -87,6 +88,7 @@ describe('OrdersService.list payment facts', () => {
     const prisma = {
       order: { findMany, count: vi.fn(async () => 1) },
       user: { findMany: vi.fn(async () => []) },
+    shipment: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async (operations: Array<Promise<unknown>>) => Promise.all(operations)),
     };
     const service = new OrdersService(

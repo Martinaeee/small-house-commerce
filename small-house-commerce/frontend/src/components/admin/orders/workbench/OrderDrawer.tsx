@@ -15,6 +15,7 @@ import { placementLabel } from "@/lib/placement-label";
 import { paymentMethodLabel } from "./columns";
 import { OrderProcessTimes } from "./OrderProcessTimes";
 import { CustomerHistoryBlock } from "../HistoryPanels";
+import { VerificationChecklist } from "../VerificationChecklist";
 import {
   fullDateTime,
   peso,
@@ -34,13 +35,15 @@ export interface OrderDrawerProps {
   row: AdminOrderListRow | null;
   onClose: () => void;
   staff: { id: string; name: string | null }[];
-  onOpenVerify: () => void;
   onOpenHistory: () => void;
   onOpenCustomer: () => void;
   onOpenOrder?: (orderId: string) => void;
   onAssign: () => void;
   onConfirm: () => void;
   canConfirm: boolean;
+  canVerify?: boolean;
+  canAssignVerification?: boolean;
+  canCancel?: boolean;
   confirmBlockedReason: string | null;
   canHandover: boolean;
   canShip: boolean;
@@ -66,14 +69,6 @@ function shipmentLabel(shipment: AdminShipment): string {
   }`;
 }
 
-const STATUS_KEY: Record<string, TKey> = {
-  PENDING: "verify_status_pending",
-  DONE: "verify_status_done",
-  PROBLEM: "verify_status_problem",
-  SKIPPED: "verify_status_skipped",
-  INVALIDATED: "verify_status_invalidated",
-};
-
 /** The section heading of the drawer: small, quiet, uppercase. */
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
@@ -87,13 +82,15 @@ export function OrderDrawer({
   row,
   onClose,
   staff,
-  onOpenVerify,
   onOpenHistory,
   onOpenCustomer,
   onOpenOrder,
   onAssign,
   onConfirm,
   canConfirm,
+  canVerify = true,
+  canAssignVerification = true,
+  canCancel = false,
   confirmBlockedReason,
   canHandover,
   canShip,
@@ -108,11 +105,18 @@ export function OrderDrawer({
   // A picked-up or shipped order opens on the warehouse actions, not on the
   // facts the operator already decided. The page remounts the drawer per
   // order, so a new row starts again from its own first tab.
-  const [tab, setTab] = useState<DrawerTab>(() =>
-    row && (row.orderStatus === "CONFIRMED" || row.orderStatus === "SHIPPING")
-      ? "goods"
-      : "overview",
-  );
+  const [tab, setTab] = useState<DrawerTab>(() => {
+    if (!row) return "overview";
+    if (row.orderStatus === "CONFIRMED" || row.orderStatus === "SHIPPING") return "goods";
+    if (
+      row.verification?.assigned &&
+      row.verification.done < row.verification.total &&
+      ["NEW", "PENDING", "QUESTION"].includes(row.orderStatus)
+    ) {
+      return "verify";
+    }
+    return "overview";
+  });
   // The checklist belongs to one order: the id keeps a stale answer of the
   // previous order out of the drawer.
   const [verification, setVerification] = useState<{
@@ -649,43 +653,25 @@ export function OrderDrawer({
           ) : null}
 
           {tab === "verify" ? (
-            <div className="space-y-3">
-              {items.length === 0 ? (
-                <p className="text-[13px] text-ink-muted">{t("orders_not_assigned")}</p>
-              ) : (
-                <ul className="space-y-2">
-                  {items.map((item) => (
-                    <li key={item.id} className="rounded-lg border border-border px-3 py-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-[13px] text-ink">{item.titleSnapshot}</span>
-                        <span
-                          className={`whitespace-nowrap text-[11.5px] font-semibold ${itemToneClass(item.status)}`}
-                        >
-                          {STATUS_KEY[item.status] ? t(STATUS_KEY[item.status]) : item.status}
-                        </span>
-                      </div>
-                      {item.result ? (
-                        <p className="mt-1 text-[11.5px] text-ink-secondary">{item.result}</p>
-                      ) : null}
-                      <p className="mt-1 text-[11.5px] text-ink-muted">
-                        {item.operatorId
-                          ? (staff.find((person) => person.id === item.operatorId)?.name ??
-                            item.operatorId)
-                          : t("orders_unassigned")}
-                        {item.completedAt ? ` · ${fullDateTime(item.completedAt)}` : ""}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <button
-                type="button"
-                onClick={onOpenVerify}
-                className="rounded-lg bg-cta px-3 py-2 text-[12.5px] font-semibold text-white hover:bg-cta-hover"
-              >
-                {t("orders_open_verify_panel")}
-              </button>
-            </div>
+            <VerificationChecklist
+              orderId={row.id}
+              staff={staff}
+              shippingAddress={
+                row.shippingAddress
+                  ? {
+                      ...row.shippingAddress,
+                      fullName: row.shippingAddress.fullName ?? "",
+                      phone: row.customer.normalizedPhone,
+                    }
+                  : null
+              }
+              phone={row.customer.normalizedPhone}
+              onChanged={onChanged}
+              onCancelled={onClose}
+              canAssign={canAssignVerification}
+              canConfirm={canVerify}
+              canCancel={canCancel}
+            />
           ) : null}
 
           {tab === "customer" ? (
@@ -1056,43 +1042,47 @@ export function OrderDrawer({
           ) : null}
         </div>
 
-        <footer className="flex items-center gap-2 border-t border-border px-[18px] py-3">
-          <button
-            type="button"
-            onClick={onAssign}
-            className="rounded-lg border border-border px-3 py-2 text-[12.5px] font-semibold text-ink-secondary hover:bg-background"
-          >
-            {t("orders_assign_tasks")}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenHistory}
-            className="rounded-lg border border-border px-3 py-2 text-[12.5px] font-semibold text-ink-secondary hover:bg-background"
-          >
-            {t("orders_col_history")}
-          </button>
-          <div className="flex-1" />
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-border px-3 py-2 text-[12.5px] font-semibold text-ink-secondary hover:bg-background"
-          >
-            {t("orders_close")}
-          </button>
-          {row.orderStatus === "NEW" ||
-          row.orderStatus === "PENDING" ||
-          row.orderStatus === "QUESTION" ? (
+        {/* The verification tab already ends with its own action row; a second
+            footer would duplicate assign / confirm with stale staged edits. */}
+        {tab !== "verify" ? (
+          <footer className="flex items-center gap-2 border-t border-border px-[18px] py-3">
             <button
               type="button"
-              onClick={onConfirm}
-              disabled={!canConfirm}
-              title={confirmBlockedReason ?? undefined}
-              className="rounded-lg bg-cta px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-cta-hover disabled:cursor-not-allowed disabled:opacity-40"
+              onClick={onAssign}
+              className="rounded-lg border border-border px-3 py-2 text-[12.5px] font-semibold text-ink-secondary hover:bg-background"
             >
-              {t("orders_verify_and_confirm")}
+              {t("orders_assign_tasks")}
             </button>
-          ) : null}
-        </footer>
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="rounded-lg border border-border px-3 py-2 text-[12.5px] font-semibold text-ink-secondary hover:bg-background"
+            >
+              {t("orders_col_history")}
+            </button>
+            <div className="flex-1" />
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-border px-3 py-2 text-[12.5px] font-semibold text-ink-secondary hover:bg-background"
+            >
+              {t("orders_close")}
+            </button>
+            {row.orderStatus === "NEW" ||
+            row.orderStatus === "PENDING" ||
+            row.orderStatus === "QUESTION" ? (
+              <button
+                type="button"
+                onClick={onConfirm}
+                disabled={!canConfirm}
+                title={confirmBlockedReason ?? undefined}
+                className="rounded-lg bg-cta px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-cta-hover disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {t("orders_verify_and_confirm")}
+              </button>
+            ) : null}
+          </footer>
+        ) : null}
       </aside>
 
       {logisticsShipment ? (
@@ -1153,13 +1143,4 @@ function SumRow({
       <span className={`tabular-nums ${tone ?? (total ? "text-ink" : "")}`}>{value}</span>
     </div>
   );
-}
-
-/** The color of a verification result, as the draft shows it. */
-function itemToneClass(status: string): string {
-  if (status === "DONE") return "text-admin-success";
-  if (status === "PROBLEM") return "text-admin-error";
-  if (status === "PENDING") return "text-admin-warning";
-  if (status === "INVALIDATED") return "text-ink-secondary";
-  return "text-ink-muted";
 }

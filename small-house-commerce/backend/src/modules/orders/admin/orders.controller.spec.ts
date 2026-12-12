@@ -16,7 +16,7 @@ function harness(has: (...args: string[]) => Promise<boolean>) {
     get: vi.fn(async () => ({})),
   };
   const verification = {} as never;
-  const permissions = { has: vi.fn(has) };
+  const permissions = { has: vi.fn(has), hasRole: vi.fn(async () => false) };
   const controller = new AdminOrdersController(
     orders as never,
     verification,
@@ -60,10 +60,14 @@ describe('AdminOrdersController permission rules', () => {
 
   it('allows a cancel decision for a holder of ORDER_CANCEL', async () => {
     const { controller, orders, permissions } = harness(() => Promise.resolve(true));
-    await controller.confirm('order-1', USER, { decision: 'CANCEL' });
+    await controller.confirm('order-1', USER, {
+      decision: 'CANCEL',
+      reasonCode: 'CUSTOMER_NOT_NEEDED',
+    });
     expect(permissions.has).toHaveBeenCalledWith('op-1', 'ORDER_CANCEL');
     expect(orders.confirm).toHaveBeenCalledWith('order-1', USER.userId, {
       decision: 'CANCEL',
+      reasonCode: 'CUSTOMER_NOT_NEEDED',
     });
   });
 
@@ -92,7 +96,8 @@ describe('AdminOrdersController permission rules', () => {
 
     const list = await controller.list(query, USER);
     expect(permissions.has).toHaveBeenCalledWith(USER.userId, 'REPORT_PROFIT_VIEW');
-    expect(orders.list).toHaveBeenCalledWith(query, USER.userId, false);
+    expect(permissions.hasRole).toHaveBeenCalledWith(USER.userId, 'CONFIRMOR');
+    expect(orders.list).toHaveBeenCalledWith(query, USER.userId, false, undefined);
     expect(list).not.toHaveProperty('costSummary');
 
     const detail = await controller.get('order-1', USER);
@@ -106,7 +111,7 @@ describe('AdminOrdersController permission rules', () => {
     const query = { page: 1, pageSize: 20 } as never;
 
     await controller.list(query, USER);
-    expect(orders.list).toHaveBeenCalledWith(query, USER.userId, true);
+    expect(orders.list).toHaveBeenCalledWith(query, USER.userId, true, undefined);
 
     await controller.get('order-1', USER);
     expect(orders.get).toHaveBeenCalledWith('order-1', true);

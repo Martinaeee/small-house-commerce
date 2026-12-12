@@ -11,6 +11,7 @@ const allowed: Record<string, string[]> = {
     PermissionCode.ORDER_MERGE,
     PermissionCode.ORDER_HANDOVER,
     PermissionCode.ORDER_DELETE,
+    PermissionCode.ORDER_PACKING_SLIP_PRINT,
   ],
   ADMIN: [
     PermissionCode.ORDER_ASSIGN,
@@ -19,14 +20,18 @@ const allowed: Record<string, string[]> = {
     PermissionCode.ORDER_RISK_WRITE,
     PermissionCode.ORDER_MERGE,
     PermissionCode.ORDER_HANDOVER,
+    PermissionCode.ORDER_PACKING_SLIP_PRINT,
   ],
   CONFIRMOR: [
-    PermissionCode.ORDER_ASSIGN,
     PermissionCode.ORDER_VERIFY,
     PermissionCode.ORDER_NOTE_WRITE,
     PermissionCode.ORDER_RISK_WRITE,
   ],
-  WAREHOUSE: [PermissionCode.ORDER_NOTE_WRITE, PermissionCode.ORDER_HANDOVER],
+  WAREHOUSE: [
+    PermissionCode.ORDER_NOTE_WRITE,
+    PermissionCode.ORDER_HANDOVER,
+    PermissionCode.ORDER_PACKING_SLIP_PRINT,
+  ],
   FINANCE: [],
   OPTIMIZER: [],
 };
@@ -78,7 +83,7 @@ describe('production order permission bootstrap', () => {
     );
   });
 
-  it('creates exactly the seven order permissions in an unseeded upgrade', async () => {
+  it('creates exactly the eight order permissions in an unseeded upgrade', async () => {
     const state = fixture();
     await reconcile(state);
     expect([...state.permissions.keys()].sort()).toEqual(
@@ -90,6 +95,7 @@ describe('production order permission bootstrap', () => {
         PermissionCode.ORDER_MERGE,
         PermissionCode.ORDER_HANDOVER,
         PermissionCode.ORDER_DELETE,
+        PermissionCode.ORDER_PACKING_SLIP_PRINT,
       ].sort(),
     );
   });

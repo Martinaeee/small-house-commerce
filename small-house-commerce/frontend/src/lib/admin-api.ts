@@ -13,6 +13,7 @@
  */
 
 import { adminAuthedFetch, adminAuthedText } from "./admin-auth";
+import type { CancelReasonCode } from "./cancel-reason";
 import type { CampaignLinkContext } from "./campaign-link-builder";
 import type { HomepageDocument } from "@/lib/homepage-document";
 import { formatPrice } from "@/components/ui/PriceBox";
@@ -159,7 +160,8 @@ export interface AdminDraftRisk {
   orders: { id: string; orderNumber: string; riskFlags: { flagType: string; reason: string | null }[] }[];
 }
 export type BulkOrderAction =
-  | { action: "confirm" | "cancel" | "delete"; ids: string[] }
+  | { action: "confirm" | "delete"; ids: string[] }
+  | { action: "cancel"; ids: string[]; reasonCode: CancelReasonCode; note?: string }
   | { action: "assign"; ids: string[]; assignedToId: string }
   | { action: "status"; ids: string[]; status: "PENDING" | "QUESTION" | "ABNORMAL" | "DENIED" | "AFTER_SALES"; comment?: string };
 export interface BulkOrderResult { id: string; ok: boolean; error?: string }
@@ -323,6 +325,8 @@ export interface AdminOrderRow {
   preferredDeliveryDate: string | null;
   /** The note the customer service left on the order. */
   customerNote: string | null;
+  /** The stable reason chosen when the order was cancelled. */
+  cancelReason?: string | null;
   /** Set once every ordered unit has reached the warehouse. */
   handoverCompletedAt: string | null;
 }
@@ -368,6 +372,10 @@ export interface AdminVerificationSummary {
   priority: VerificationPriority | null;
   nextFollowUpAt: string | null;
   assigneeId: string | null;
+  lastContactResult: string | null;
+  lastContactChannel: string | null;
+  lastOperatorId: string | null;
+  addressUpdated: boolean;
 }
 
 export interface AdminAttributionTouch {
@@ -612,6 +620,13 @@ export interface AdminOrderListRow extends AdminOrderRow {
   /** Absent when the current admin cannot view profit data. */
   costSummary?: AdminCostSummary | null;
   verification: AdminVerificationSummary;
+  /** The newest carrier scan, shown as a transit/refusal/lost tag. */
+  logistics?: {
+    status: string;
+    problemType: string | null;
+    externalStatus: string | null;
+    eventTime: string;
+  } | null;
 }
 
 export interface AdminHandoverLine {
@@ -688,6 +703,8 @@ export interface AdminVerificationEvent {
   orderId: string;
   itemId: string | null;
   type: string;
+  /** PHONE / WHATSAPP / SMS on a contact attempt. */
+  channel?: string | null;
   fromStatus: VerificationItemStatus | null;
   toStatus: VerificationItemStatus | null;
   result: string | null;
@@ -2387,6 +2404,8 @@ export const adminApi = {
     priority?: VerificationPriority;
     /** The state of the open verification assignment. */
     verification?: "none" | "pending" | "problem" | "done" | "open";
+    /** The owner of the open verification assignment. */
+    verifyAssigneeId?: string;
     /** The next follow-up of the open verification assignment. */
     followUp?: "overdue" | "today" | "week";
     /** Work-queue ordering. */
@@ -2419,6 +2438,7 @@ export const adminApi = {
         optimizerId: p.optimizerId,
         priority: p.priority,
         verification: p.verification,
+        verifyAssigneeId: p.verifyAssigneeId,
         followUp: p.followUp,
         sort: p.sort,
         payment: p.payment,
@@ -2445,10 +2465,13 @@ export const adminApi = {
       { method: "POST", body: JSON.stringify({ decision: "CONFIRM" }) },
     ),
 
-  cancelOrder: (id: string): Promise<AdminOrderRow> =>
+  cancelOrder: (
+    id: string,
+    input: { reasonCode: CancelReasonCode; note?: string },
+  ): Promise<AdminOrderRow> =>
     adminAuthedFetch<AdminOrderRow>(
       `/api/v1/admin/orders/${encodeURIComponent(id)}/cancel`,
-      { method: "POST" },
+      { method: "POST", body: JSON.stringify(input) },
     ),
 
   // --- Order shipments (ship flow) ---
@@ -2586,7 +2609,7 @@ export const adminApi = {
 
   // --- Order workbench (2026-09-18 spec) ---
 
-  confirmOrderWithDecision: (id: string, decision: { decision: "CONFIRM" | "CANCEL" | "REQUEST_INFO"; note?: string }): Promise<AdminOrderRow> =>
+  confirmOrderWithDecision: (id: string, decision: { decision: "CONFIRM" | "CANCEL" | "REQUEST_INFO"; note?: string; reasonCode?: CancelReasonCode }): Promise<AdminOrderRow> =>
     adminAuthedFetch<AdminOrderRow>(
       `/api/v1/admin/orders/${encodeURIComponent(id)}/confirm`,
       { method: "POST", body: JSON.stringify(decision) },
@@ -2700,6 +2723,7 @@ export const adminApi = {
       campaignId?: string;
       priority?: VerificationPriority;
       verification?: "none" | "pending" | "problem" | "done" | "open";
+      verifyAssigneeId?: string;
       followUp?: "overdue" | "today" | "week";
       payment?: "COD" | "AIRWALLEX";
       region?: string;
@@ -2749,6 +2773,7 @@ export const adminApi = {
         campaignId: p?.campaignId,
         priority: p?.priority,
         verification: p?.verification,
+        verifyAssigneeId: p?.verifyAssigneeId,
         followUp: p?.followUp,
         payment: p?.payment,
         region: p?.region,
@@ -2803,12 +2828,52 @@ export const adminApi = {
 
   recordVerificationContact: (
     orderId: string,
-    input: { itemKey?: string | null; result: string; note?: string | null },
+    input: {
+      itemKey?: string | null;
+      result: string;
+      channel?: "PHONE" | "WHATSAPP" | "SMS";
+      nextFollowUpAt?: string | null;
+      note?: string | null;
+    },
   ): Promise<AdminVerificationEvent> =>
     adminAuthedFetch<AdminVerificationEvent>(
       `/api/v1/admin/orders/${encodeURIComponent(orderId)}/verification/contact`,
       { method: "POST", body: JSON.stringify(input) },
     ),
+
+  /** Correct the order's shipping snapshot from an address question. */
+  updateVerificationAddress: (
+    orderId: string,
+    input: {
+      fullName: string;
+      phone: string;
+      province: string;
+      city: string;
+      barangay?: string | null;
+      postalCode?: string | null;
+      streetAddress: string;
+      landmark?: string | null;
+    },
+  ): Promise<AdminVerificationState> =>
+    adminAuthedFetch<AdminVerificationState>(
+      `/api/v1/admin/orders/${encodeURIComponent(orderId)}/verification/address`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  bulkAssignVerification: (
+    ids: string[],
+    input: {
+      assigneeId: string;
+      priority?: VerificationPriority;
+      itemKeys: string[];
+      customItems?: { key: string; title: string }[];
+      note?: string | null;
+    },
+  ): Promise<{ results: BulkOrderResult[] }> =>
+    adminAuthedFetch(`/api/v1/admin/orders/bulk/verification-assign`, {
+      method: "POST",
+      body: JSON.stringify({ ids, ...input }),
+    }),
 
   verificationTemplates: (): Promise<AdminVerificationTemplates> =>
     adminAuthedFetch<AdminVerificationTemplates>(

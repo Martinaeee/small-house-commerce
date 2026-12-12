@@ -3,12 +3,21 @@
 import { useRef, useState } from "react";
 import { Dialog } from "@/components/admin/Dialog";
 import { Button } from "@/components/ui/Button";
+import { Field, Select, TextInput } from "@/components/admin/Field";
 import { useAdminI18n } from "@/lib/admin-i18n";
+import type { CancelReasonCode } from "@/lib/cancel-reason";
+import {
+  CancelReasonFields,
+  cancelReasonValid,
+} from "../CancelReasonFields";
+import { VerificationItemPicker } from "../VerificationItemPicker";
 import {
   adminApi,
   type AdminOrderListRow,
+  type AdminVerificationTemplates,
   type BulkOrderAction,
   type BulkOrderResult,
+  type VerificationPriority,
 } from "@/lib/admin-api";
 import { buildPackingSlipsHtml } from "./packing-slip";
 
@@ -20,6 +29,12 @@ const STATUSES: Status[] = [
   "DENIED",
   "AFTER_SALES",
 ];
+
+const PRIORITY_KEY = {
+  NORMAL: "orders_priority_normal",
+  HIGH: "orders_priority_high",
+  URGENT: "orders_priority_urgent",
+} as const;
 
 export function BulkOrderActions({
   rows,
@@ -33,9 +48,17 @@ export function BulkOrderActions({
   onDone: () => void;
 }) {
   const { t } = useAdminI18n();
-  const [action, setAction] = useState<BulkOrderAction["action"] | null>(null);
+  const [action, setAction] = useState<BulkOrderAction["action"] | "verify" | null>(null);
   const [assignedToId, setAssignedToId] = useState("");
   const [status, setStatus] = useState<Status>("PENDING");
+  const [cancelReason, setCancelReason] = useState<CancelReasonCode | "">("");
+  const [cancelNote, setCancelNote] = useState("");
+  const [verifyOwner, setVerifyOwner] = useState("");
+  const [verifyPriority, setVerifyPriority] = useState<VerificationPriority>("NORMAL");
+  const [verifyItems, setVerifyItems] = useState<string[]>([]);
+  const [verifyNote, setVerifyNote] = useState("");
+  const [templates, setTemplates] = useState<AdminVerificationTemplates | null>(null);
+  const [verifyError, setVerifyError] = useState("");
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const [error, setError] = useState("");
@@ -49,17 +72,41 @@ export function BulkOrderActions({
     running.current = true;
     setBusy(true);
     setError("");
+    setVerifyError("");
     const ids = rows.map((row) => row.id);
-    const input: BulkOrderAction =
-      action === "assign"
-        ? { action, ids, assignedToId }
-        : action === "status"
-          ? { action, ids, status }
-          : { action, ids };
     const numbers = Object.fromEntries(
       rows.map((row) => [row.id, row.orderNumber]),
     );
     try {
+      if (action === "verify") {
+        if (!verifyOwner || verifyItems.length === 0) {
+          setVerifyError(t("orders_bulk_verify_none"));
+          return;
+        }
+        const response = await adminApi.bulkAssignVerification(ids, {
+          assigneeId: verifyOwner,
+          priority: verifyPriority,
+          itemKeys: verifyItems,
+          note: verifyNote || null,
+        });
+        setResult({ ...response, numbers });
+        setAction(null);
+        onDone();
+        return;
+      }
+      const input: BulkOrderAction =
+        action === "assign"
+          ? { action, ids, assignedToId }
+          : action === "status"
+            ? { action, ids, status }
+            : action === "cancel"
+              ? {
+                  action,
+                  ids,
+                  reasonCode: cancelReason as CancelReasonCode,
+                  note: cancelNote.trim() || undefined,
+                }
+              : { action, ids };
       const response = await adminApi.bulkOrders(input);
       setResult({ ...response, numbers });
       setAction(null);
@@ -69,6 +116,20 @@ export function BulkOrderActions({
     } finally {
       running.current = false;
       setBusy(false);
+    }
+  }
+
+  async function openVerification() {
+    setAction("verify");
+    setVerifyError("");
+    setCancelReason("");
+    setCancelNote("");
+    if (!templates) {
+      try {
+        setTemplates(await adminApi.verificationTemplates());
+      } catch {
+        setTemplates(null);
+      }
     }
   }
 
@@ -109,10 +170,10 @@ export function BulkOrderActions({
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => setAction("assign")}
+              onClick={() => void openVerification()}
               disabled={busy}
             >
-              {t("orders_bulk_assign")}
+              {t("orders_bulk_verify_assign")}
             </Button>
           ) : null}
           {hasPermission("ORDER_CANCEL") ? (
@@ -145,9 +206,11 @@ export function BulkOrderActions({
               {t("orders_bulk_status")}
             </Button>
           ) : null}
-          <Button size="sm" variant="secondary" onClick={print} disabled={busy}>
-            {t("orders_bulk_print")}
-          </Button>
+          {hasPermission("ORDER_PACKING_SLIP_PRINT") ? (
+            <Button size="sm" variant="secondary" onClick={print} disabled={busy}>
+              {t("orders_bulk_print")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {error ? (
@@ -189,7 +252,13 @@ export function BulkOrderActions({
         onClose={() => {
           if (!busy) setAction(null);
         }}
-        title={action === "delete" ? t("orders_bulk_delete_title") : t("orders_bulk_title")}
+        title={
+          action === "delete"
+            ? t("orders_bulk_delete_title")
+            : action === "verify"
+              ? t("orders_bulk_verify_title")
+              : t("orders_bulk_title")
+        }
         width="sm"
       >
         <div className="space-y-4">
@@ -210,33 +279,83 @@ export function BulkOrderActions({
             </div>
           ) : null}
           {action === "cancel" ? (
-            <p className="text-sm text-sale">
-              {t("orders_dialog_cancel_hint")}
-            </p>
+            <>
+              <p className="text-sm text-sale">{t("orders_dialog_cancel_hint")}</p>
+              <CancelReasonFields
+                reasonCode={cancelReason}
+                note={cancelNote}
+                onReasonChange={setCancelReason}
+                onNoteChange={setCancelNote}
+              />
+            </>
           ) : null}
           {action === "confirm" ? (
             <p className="text-sm text-ink-secondary">
               {t("orders_bulk_risk_hint")}
             </p>
           ) : null}
-          {action === "assign" ? (
-            <label className="block text-sm">
-              {t("orders_bulk_assign_to")}
-              <select
-                aria-label={t("orders_bulk_assign_to")}
-                className="mt-1 w-full rounded-lg border border-border bg-card p-2"
-                value={assignedToId}
-                onChange={(e) => setAssignedToId(e.target.value)}
-                disabled={busy}
-              >
-                <option value="">—</option>
-                {assignees.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name ?? a.id}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {action === "verify" ? (
+            <div className="space-y-3">
+              <p className="text-[12.5px] text-ink-secondary">
+                {t("orders_bulk_verify_hint")}
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t("orders_bulk_verify_owner")} htmlFor="bulk-verify-owner">
+                  <Select
+                    id="bulk-verify-owner"
+                    value={verifyOwner}
+                    onChange={(event) => setVerifyOwner(event.target.value)}
+                  >
+                    <option value="">—</option>
+                    {assignees.map((person) => (
+                      <option key={person.id} value={person.id}>
+                        {person.name ?? person.id}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label={t("orders_bulk_verify_priority")} htmlFor="bulk-verify-priority">
+                  <Select
+                    id="bulk-verify-priority"
+                    value={verifyPriority}
+                    onChange={(event) =>
+                      setVerifyPriority(event.target.value as VerificationPriority)
+                    }
+                  >
+                    {(Object.keys(PRIORITY_KEY) as VerificationPriority[]).map((value) => (
+                      <option key={value} value={value}>
+                        {t(PRIORITY_KEY[value])}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+              <div>
+                <p className="mb-1 text-[12.5px] text-ink-secondary">
+                  {t("orders_bulk_verify_items")}
+                </p>
+                <VerificationItemPicker
+                  templates={templates}
+                  selectedKeys={verifyItems}
+                  lockedKeys={[]}
+                  onAddMany={(keys) =>
+                    setVerifyItems((prev) => [...new Set([...prev, ...keys])])
+                  }
+                />
+              </div>
+              <Field label={t("verify_assign_note")} htmlFor="bulk-verify-note">
+                <TextInput
+                  id="bulk-verify-note"
+                  value={verifyNote}
+                  onChange={(event) => setVerifyNote(event.target.value)}
+                />
+              </Field>
+              {verifyError ? (
+                <p role="alert" className="text-[12.5px] text-admin-error">
+                  {verifyError}
+                </p>
+              ) : null}
+            </div>
           ) : null}
           {action === "status" ? (
             <label className="block text-sm">
@@ -272,7 +391,8 @@ export function BulkOrderActions({
               disabled={
                 busy ||
                 rows.length === 0 ||
-                (action === "assign" && !assignedToId)
+                (action === "cancel" && !cancelReasonValid(cancelReason, cancelNote)) ||
+                (action === "verify" && (!verifyOwner || verifyItems.length === 0))
               }
               onClick={() => void execute()}
             >
