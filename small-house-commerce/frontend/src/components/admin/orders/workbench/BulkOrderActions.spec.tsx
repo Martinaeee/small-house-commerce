@@ -123,6 +123,42 @@ describe("bulk order actions", () => {
       screen.getByRole("button", { name: "批量打印打包单" }),
     ).toBeInTheDocument();
   });
+  it("shows the picked questions and lets the operator drop one before submitting", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "分配核实任务" }));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText("还没有选择核实事项"),
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /普通COD审核/ }),
+    );
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "确认联系电话是否有效" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "添加所选" }));
+
+    expect(
+      within(dialog).getByText("已选 1 项核实事项"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("确认联系电话是否有效"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByText("还没有选择核实事项"),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "移除" }),
+    );
+    expect(
+      within(dialog).getByText("还没有选择核实事项"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "执行批量操作" }),
+    ).toBeDisabled();
+  });
   it("does not submit a verification assignment until a staff member and at least one item are picked", async () => {
     api.bulkAssignVerification.mockResolvedValue({
       results: [

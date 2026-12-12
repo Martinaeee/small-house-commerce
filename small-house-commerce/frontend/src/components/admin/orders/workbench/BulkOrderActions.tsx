@@ -5,6 +5,7 @@ import { Dialog } from "@/components/admin/Dialog";
 import { Button } from "@/components/ui/Button";
 import { Field, Select, TextInput } from "@/components/admin/Field";
 import { useAdminI18n } from "@/lib/admin-i18n";
+import { verificationItemTitle } from "@/lib/verification-i18n";
 import type { CancelReasonCode } from "@/lib/cancel-reason";
 import {
   CancelReasonFields,
@@ -342,6 +343,42 @@ export function BulkOrderActions({
                     setVerifyItems((prev) => [...new Set([...prev, ...keys])])
                   }
                 />
+              </div>
+              <div className="rounded-lg border border-border">
+                <p className="border-b border-border bg-card px-3 py-1.5 text-[11.5px] text-ink-muted">
+                  {t("orders_bulk_verify_selected", { count: verifyItems.length })}
+                </p>
+                {verifyItems.length === 0 ? (
+                  <p className="px-3 py-2 text-[12.5px] text-ink-muted">
+                    {t("orders_bulk_verify_empty")}
+                  </p>
+                ) : (
+                  <ul className="max-h-44 divide-y divide-border overflow-y-auto">
+                    {verifyItems.map((key) => (
+                      <li
+                        key={key}
+                        className="flex items-center gap-2 px-3 py-1.5 text-[12.5px]"
+                      >
+                        <span className="min-w-0 flex-1 truncate text-ink-secondary">
+                          {verificationItemTitle(
+                            t,
+                            key,
+                            templates?.library.find((item) => item.key === key)?.title ?? key,
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVerifyItems((prev) => prev.filter((entry) => entry !== key))
+                          }
+                          className="text-[11.5px] text-ink-muted hover:text-sale"
+                        >
+                          {t("verify_assign_remove")}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
               <Field label={t("verify_assign_note")} htmlFor="bulk-verify-note">
                 <TextInput

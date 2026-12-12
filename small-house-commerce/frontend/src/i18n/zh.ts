@@ -1496,6 +1496,8 @@ export const zh = {
   orders_bulk_verify_owner: "负责人",
   orders_bulk_verify_priority: "优先级",
   orders_bulk_verify_items: "核实事项",
+  orders_bulk_verify_selected: "已选 {count} 项核实事项",
+  orders_bulk_verify_empty: "还没有选择核实事项",
   orders_bulk_verify_none: "请选择负责人和至少一个核实事项。",
   history_risk_resolved_suffix: "（已解除）",
   history_actor_warehouse: "仓库",

@@ -1520,6 +1520,8 @@ export const en: Record<ZhKey, string> = {
   orders_bulk_verify_owner: "Owner",
   orders_bulk_verify_priority: "Priority",
   orders_bulk_verify_items: "Questions to verify",
+  orders_bulk_verify_selected: "{count} questions selected",
+  orders_bulk_verify_empty: "No questions selected yet",
   orders_bulk_verify_none: "Choose an owner and at least one question.",
   history_risk_resolved_suffix: " (resolved)",
   history_actor_warehouse: "Warehouse",
