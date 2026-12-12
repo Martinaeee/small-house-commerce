@@ -679,6 +679,12 @@ export interface CartItemThumbnail {
   resolvedScope: "VARIANT" | "OPTION_VALUE" | "SHARED";
 }
 
+export type CartUnavailableReason =
+  | "DELISTED"
+  | "OUT_OF_STOCK"
+  | "INSUFFICIENT_STOCK"
+  | "UNAVAILABLE";
+
 export interface CartItem {
   itemId: string;
   skuId: string;
@@ -692,6 +698,8 @@ export interface CartItem {
   lineTotal: number;
   availableInventory: number;
   unavailable: boolean;
+  /** Present on summaries from the current backend; older carts omit it. */
+  unavailableReason?: CartUnavailableReason | null;
   optionValues: CartItemOptionValue[];
   thumbnail: CartItemThumbnail | null;
 }

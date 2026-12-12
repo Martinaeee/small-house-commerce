@@ -134,8 +134,8 @@ export function HeroBanner({
         className={`relative flex items-center justify-center px-4 ${
           fullBleed
             ? image
-              ? "min-h-[260px] py-12 sm:min-h-[340px]"
-              : "min-h-[220px] py-12 sm:min-h-[280px]"
+              ? "min-h-[180px] py-8 sm:min-h-[240px]"
+              : "min-h-[150px] py-8 sm:min-h-[200px]"
             : image
               ? "min-h-[180px] py-10 sm:min-h-[220px]"
               : "py-7"

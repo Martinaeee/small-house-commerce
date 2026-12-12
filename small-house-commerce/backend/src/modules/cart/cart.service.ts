@@ -75,6 +75,12 @@ export interface CartItemThumbnail {
   resolvedScope: 'VARIANT' | 'OPTION_VALUE' | 'SHARED';
 }
 
+export type CartUnavailableReason =
+  | 'DELISTED'
+  | 'OUT_OF_STOCK'
+  | 'INSUFFICIENT_STOCK'
+  | 'UNAVAILABLE';
+
 export interface CartSummary {
   cartId: string;
   expiresAt: Date;
@@ -99,6 +105,9 @@ export interface CartSummary {
     // out-of-stock SKUs, flagged here; checkout refuses when any is short).
     availableInventory: number;
     unavailable: boolean;
+    // Why the line cannot be checked out, so the cart can say "Delisted"
+    // instead of mislabelling a disabled product as low stock.
+    unavailableReason: CartUnavailableReason | null;
   }[];
   subtotal: number;
   discount: number;
@@ -429,6 +438,27 @@ export class CartService {
       const requiredSkuIds =
         definitions.get(item.sku.id)?.components.map((component) => component.componentSkuId) ??
         [item.sku.id];
+      const definition = definitions.get(item.sku.id);
+      const delisted =
+        item.sku.status !== 'ACTIVE' ||
+        item.sku.variant.product.status !== 'ACTIVE';
+      const bundleInvalid =
+        definition !== undefined &&
+        validateBundleDefinition(definition.components) !== null;
+      const shortComponent = requiredSkuIds.some((skuId) =>
+        shortComponents.has(skuId),
+      );
+      const unavailableReason: CartUnavailableReason | null = delisted
+        ? 'DELISTED'
+        : item.sku.price === null || bundleInvalid
+          ? 'UNAVAILABLE'
+          : availableInventory <= 0
+            ? 'OUT_OF_STOCK'
+            : availableInventory < item.quantity
+              ? 'INSUFFICIENT_STOCK'
+              : shortComponent
+                ? 'UNAVAILABLE'
+                : null;
 
       // compareAtPrice is a strikethrough reference, not a cart discount —
       // the total due is the selling-price subtotal.
@@ -465,10 +495,8 @@ export class CartService {
         compareAtPrice: item.sku.compareAtPrice === null ? null : Number(item.sku.compareAtPrice),
         lineTotal,
         availableInventory,
-        unavailable:
-          !purchasable(item) ||
-          availableInventory < item.quantity ||
-          requiredSkuIds.some((skuId) => shortComponents.has(skuId)),
+        unavailable: unavailableReason !== null,
+        unavailableReason,
       };
     });
 

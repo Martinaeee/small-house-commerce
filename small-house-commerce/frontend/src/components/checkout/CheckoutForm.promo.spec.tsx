@@ -407,7 +407,7 @@ describe("CheckoutForm totals summary", () => {
     ).toHaveTextContent("₱100.00");
   });
 
-  it("puts the subscribe code link beside the promo entry on one row", () => {
+  it("shows the subscribe offer with its benefit under the promo entry", () => {
     siteSettingsMock.current = {
       messengerUrl: null,
       supportEmail: "help@example.com",
@@ -421,7 +421,9 @@ describe("CheckoutForm totals summary", () => {
       name: "Enter promo code",
     });
     const offer = screen.getByTestId("newsletter-offer-prompt");
-    expect(offer).toHaveTextContent("Subscribe for a code");
+    expect(offer).toHaveTextContent(
+      "Subscribe and get ₱99 off your first order",
+    );
     expect(offer).toHaveAttribute(
       "aria-label",
       "Subscribe and get ₱99 off your first order",
@@ -447,7 +449,7 @@ describe("CheckoutForm totals summary", () => {
       screen.getByRole("button", { name: "Enter promo code" }),
     ).toBeVisible();
     expect(screen.getByTestId("newsletter-offer-prompt")).toHaveTextContent(
-      "Subscribe for a code",
+      "Subscribe and get ₱99 off your first order",
     );
   });
 

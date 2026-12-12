@@ -187,17 +187,40 @@ function QtyControl({
 }
 
 function ItemThumb({ item }: { item: CartItem }) {
-  const oos = item.availableInventory <= 0;
   return (
     <Link
       href={`/products/${item.productSlug}`}
-      className={`block shrink-0 ${oos ? "opacity-60 grayscale" : ""}`}
+      className={`block shrink-0 ${item.unavailable ? "opacity-60 grayscale" : ""}`}
       aria-label={item.productName}
     >
       {/* Enriched summary thumbnail (IMAGE or VIDEO) — never a product fetch. */}
       <CartLineThumbnail item={item} className="h-16 w-16 sm:h-20 sm:w-20" />
     </Link>
   );
+}
+
+/**
+ * A disabled product keeps its stock row, so availability alone would show
+ * "Only 6 available" for something that can never be checked out. Prefer the
+ * backend's reason; fall back to the old stock-based wording for summaries
+ * fetched before the field existed.
+ */
+function unavailableLabel(item: CartItem): string | null {
+  switch (item.unavailableReason) {
+    case "DELISTED":
+      return "Delisted — no longer available";
+    case "OUT_OF_STOCK":
+      return "Out of Stock";
+    case "INSUFFICIENT_STOCK":
+      return `Only ${item.availableInventory} available`;
+    case "UNAVAILABLE":
+      return "Unavailable";
+    default:
+      if (!item.unavailable) return null;
+      return item.availableInventory <= 0
+        ? "Out of Stock"
+        : `Only ${item.availableInventory} available`;
+  }
 }
 
 function totalsFor(items: CartItem[]) {
@@ -219,9 +242,10 @@ function totalsFor(items: CartItem[]) {
 
 export function CartView() {
   const router = useRouter();
-  const { cart, loading, error: loadError, reload, updateItem, removeItem, openChangeOptions } = useCart();
+  const { cart, loading, error: loadError, reload, updateItem, removeItem, removeItems, openChangeOptions } = useCart();
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadedCartRef = useRef<string | null>(null);
@@ -335,7 +359,8 @@ export function CartView() {
         ? "mixed"
         : false;
   const selectedTotals = totalsFor(selectedItems);
-  const oosCount = cart.items.filter((item) => item.availableInventory <= 0).length;
+  const unavailableItems = cart.items.filter((item) => item.unavailable);
+  const unavailableCount = unavailableItems.length;
   const unselectedCount = checkableItems.length - selectedCount;
 
   function toggleItem(item: CartItem) {
@@ -381,6 +406,21 @@ export function CartView() {
       setError(e instanceof Error ? e.message : "Could not remove item");
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function removeUnavailable() {
+    if (unavailableItems.length === 0) return;
+    setError(null);
+    setBulkBusy(true);
+    try {
+      await removeItems(unavailableItems.map((item) => item.itemId));
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Could not remove unavailable items",
+      );
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -431,9 +471,28 @@ export function CartView() {
             </span>
           </div>
 
+          {unavailableCount > 0 && (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-sale/40 bg-sale/5 px-4 py-3">
+              <p className="min-w-0 flex-1 text-sm text-sale">
+                {unavailableCount === 1
+                  ? "1 item can't be checked out."
+                  : `${unavailableCount} items can't be checked out.`}{" "}
+                Remove {unavailableCount === 1 ? "it" : "them"} to continue.
+              </p>
+              <button
+                type="button"
+                onClick={() => void removeUnavailable()}
+                disabled={bulkBusy}
+                className="shrink-0 rounded-lg bg-sale px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {bulkBusy ? "Removing…" : "Remove unavailable"}
+              </button>
+            </div>
+          )}
+
           <ul className="flex flex-col gap-3">
             {cart.items.map((item) => {
-              const oos = item.availableInventory <= 0;
+              const statusLabel = unavailableLabel(item);
               const selected = selection.has(item.itemId);
               return (
                 <li
@@ -466,40 +525,38 @@ export function CartView() {
                     >
                       {lineOptionsLabel(item)} · SKU: {item.skuCode}
                     </span>
-                    {oos ? (
+                    {statusLabel && (
                       <span
                         className="mt-1 text-xs font-semibold text-sale"
-                        data-testid={`oos-${item.itemId}`}
+                        data-testid={`item-status-${item.itemId}`}
                       >
-                        Out of Stock
+                        {statusLabel}
                       </span>
-                    ) : (
-                      item.unavailable && (
-                        <span className="mt-1 text-xs font-semibold text-sale">
-                          Only {item.availableInventory} available
-                        </span>
-                      )
                     )}
 
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                         <QtyControl
                           item={item}
-                          busy={busyId === item.itemId}
+                          busy={busyId === item.itemId || bulkBusy}
                           onCommit={(quantity) => commitQuantity(item, quantity)}
                         />
                         <button
                           type="button"
                           onClick={() => remove(item)}
-                          disabled={busyId === item.itemId}
-                          className="text-sm text-ink-muted hover:text-sale disabled:opacity-50"
+                          disabled={busyId === item.itemId || bulkBusy}
+                          className={`text-sm disabled:opacity-50 ${
+                            item.unavailable
+                              ? "font-semibold text-sale hover:underline"
+                              : "text-ink-muted hover:text-sale"
+                          }`}
                         >
                           Remove
                         </button>
                         <button
                           type="button"
                           onClick={() => openChangeOptions(item)}
-                          disabled={busyId === item.itemId}
+                          disabled={busyId === item.itemId || bulkBusy || item.unavailableReason === "DELISTED"}
                           aria-label={`Change options for ${item.productName}`}
                           className="text-sm text-ink-muted hover:text-cta disabled:opacity-50"
                         >
@@ -568,10 +625,11 @@ export function CartView() {
               will stay in your cart.
             </p>
           )}
-          {oosCount > 0 && (
+          {unavailableCount > 0 && (
             <p className="mt-1 text-xs text-ink-muted">
-              {oosCount} out-of-stock {oosCount === 1 ? "item is" : "items are"} saved in your cart
-              but can&apos;t be checked out.
+              {unavailableCount} unavailable{" "}
+              {unavailableCount === 1 ? "item is" : "items are"} saved in your
+              cart but can&apos;t be checked out.
             </p>
           )}
 

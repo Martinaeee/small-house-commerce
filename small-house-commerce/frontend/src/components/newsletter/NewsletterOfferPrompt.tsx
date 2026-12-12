@@ -83,9 +83,17 @@ export function NewsletterOfferPrompt({
         onClick={() => requestNewsletterOffer()}
         aria-label={title}
         title={title}
-        className="text-sm text-cta hover:underline"
+        className="flex w-full items-center gap-3 rounded-lg border border-cta/30 bg-primary-light/60 px-3 py-2 text-left transition-colors hover:bg-primary-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
       >
-        Subscribe for a code
+        <span className="min-w-0 flex-1 text-sm font-medium leading-snug text-cta">
+          {title}
+        </span>
+        <span
+          aria-hidden="true"
+          className="shrink-0 rounded-full bg-cta px-2.5 py-1 text-xs font-semibold text-cta-foreground"
+        >
+          Get code
+        </span>
       </button>
     );
   }

@@ -211,8 +211,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       const summary = await api.getCart(id);
       setCart(summary);
       setError(null);
-      // An empty summary means a stale cart id.
-      if (summary.items.length === 0) cartStorage.set("");
+      // Adopt the summary's cart id: an expired cart is replaced server-side,
+      // and later removals must not keep addressing the dead id.
+      cartStorage.set(summary.items.length === 0 ? "" : summary.cartId);
     } catch {
       // F01: a failed read (network, 502, timeout) must not wipe the cart the
       // shopper already has. Keep the last valid summary and surface a retry.
@@ -235,8 +236,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
         if (summary) {
           setCart(summary);
           setError(null);
-          // An empty summary means a stale cart id.
-          if (summary.items.length === 0) cartStorage.set("");
+          // Adopt the summary's cart id: an expired cart is replaced
+          // server-side, and later removals must not keep addressing the dead id.
+          cartStorage.set(summary.items.length === 0 ? "" : summary.cartId);
         } else {
           setCart(null);
           setError(null);
@@ -306,6 +308,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const id = cartStorage.get();
     if (!id) throw new Error("No active cart");
     const summary = await api.updateCartItem(id, itemId, quantity);
+    cartStorage.set(summary.cartId);
     setCart(summary);
     return summary;
   }, []);
@@ -325,6 +328,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       // Adopt only on success: a rejected replace throws before setCart, so
       // the drawer/picker can announce the error over the preserved cart.
       const summary = await api.replaceCartItem(id, itemId, { skuId, quantity });
+      cartStorage.set(summary.cartId);
       setCart(summary);
       return summary;
     },
@@ -337,7 +341,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       if (!id) throw new Error("No active cart");
       const summary = await api.removeCartItem(id, itemId);
       setCart(summary);
-      if (summary.items.length === 0) cartStorage.set("");
+      cartStorage.set(summary.items.length === 0 ? "" : summary.cartId);
       return summary;
     },
     [],

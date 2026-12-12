@@ -525,3 +525,46 @@ describe("CartView read failures", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 });
+
+/**
+ * A delisted product keeps its SKU row, so stock alone reads as "Only 6
+ * available" even though the line can never be checked out. The cart must
+ * name the real reason and keep removal one tap away.
+ */
+describe("CartView delisted lines", () => {
+  const delisted = item({
+    itemId: "item-delisted",
+    productName: "Mid-Century Rolling Clothes Rack",
+    availableInventory: 6,
+    unavailable: true,
+    unavailableReason: "DELISTED",
+  });
+
+  it("labels a disabled product as delisted instead of low stock", async () => {
+    apiMock.getCart.mockResolvedValue(summary([delisted]));
+    renderCart();
+
+    expect(
+      await screen.findByTestId("item-status-item-delisted"),
+    ).toHaveTextContent("Delisted");
+    expect(screen.queryByText("Only 6 available")).not.toBeInTheDocument();
+  });
+
+  it("removes every unavailable line from one action", async () => {
+    const user = userEvent.setup();
+    apiMock.getCart.mockResolvedValue(summary([delisted]));
+    apiMock.removeCartItem.mockResolvedValue(summary([]));
+    renderCart();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Remove unavailable" }),
+    );
+
+    await waitFor(() =>
+      expect(apiMock.removeCartItem).toHaveBeenCalledWith(
+        "cart-1",
+        "item-delisted",
+      ),
+    );
+  });
+});

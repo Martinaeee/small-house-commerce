@@ -605,13 +605,41 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
   }
 
   if (cartBlocked) {
+    const blockedLines = lines.filter((line) => line.unavailableReason);
     return (
       <div className="mx-auto max-w-[600px] px-4 py-16 text-center">
         <h1 className="mb-3 text-2xl font-semibold text-ink">Checkout unavailable</h1>
-        <p className="mb-6 text-ink-secondary">
-          Some selected items are out of stock or no longer in your cart. Return to your cart
-          to review your selection.
+        <p className="mb-4 text-ink-secondary">
+          {blockedLines.length > 0
+            ? "These items can't be checked out:"
+            : "Some selected items are no longer in your cart. Return to your cart to review your selection."}
         </p>
+        {blockedLines.length > 0 && (
+          <>
+            <ul className="mx-auto mb-4 max-w-md space-y-2 text-left">
+              {blockedLines.map((line) => (
+                <li
+                  key={line.key}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm"
+                >
+                  <span className="min-w-0 truncate text-ink">{line.name}</span>
+                  <span className="shrink-0 font-semibold text-sale">
+                    {line.unavailableReason === "DELISTED"
+                      ? "Delisted"
+                      : line.unavailableReason === "OUT_OF_STOCK"
+                        ? "Out of stock"
+                        : line.unavailableReason === "INSUFFICIENT_STOCK"
+                          ? "Not enough stock"
+                          : "Unavailable"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mb-6 text-sm text-ink-muted">
+              Remove them in your cart to continue.
+            </p>
+          </>
+        )}
         <Link
           href="/cart"
           className="inline-flex h-12 items-center justify-center rounded-lg bg-cta px-6 text-base font-semibold text-cta-foreground hover:bg-cta-hover"
