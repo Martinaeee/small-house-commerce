@@ -16,6 +16,12 @@ import {
 import { OrderProcessTimes } from "@/components/admin/orders/workbench/OrderProcessTimes";
 import { JtTracePanel } from "@/components/admin/orders/workbench/JtTracePanel";
 import { LogisticsCostPanel } from "@/components/admin/orders/workbench/LogisticsCostPanel";
+import { VerificationChecklist } from "@/components/admin/orders/VerificationChecklist";
+import {
+  CancelReasonFields,
+  cancelReasonValid,
+} from "@/components/admin/orders/CancelReasonFields";
+import type { CancelReasonCode } from "@/lib/cancel-reason";
 import { Badge } from "@/components/admin/Badge";
 import { Dialog } from "@/components/admin/Dialog";
 import { EmptyState } from "@/components/admin/EmptyState";
@@ -161,6 +167,8 @@ function OrderDetailPage(): ReactNode {
   const { hasPermission } = useAdminAuth();
   const canConfirmPerm = hasPermission("ORDER_CONFIRM");
   const canCancelPerm = hasPermission("ORDER_CANCEL");
+  const canVerify = hasPermission("ORDER_VERIFY");
+  const canAssignVerification = hasPermission("ORDER_ASSIGN");
   // Spec §13.5 / §8.4: cost snapshots render only under profit visibility.
   const canViewProfit = hasPermission("REPORT_PROFIT_VIEW");
 
@@ -244,6 +252,8 @@ function OrderDetailPage(): ReactNode {
     "CONFIRM" | "CANCEL" | "REQUEST_INFO" | ""
   >("");
   const [reviewNote, setReviewNote] = useState("");
+  const [cancelReason, setCancelReason] = useState<CancelReasonCode | "">("");
+  const [cancelNote, setCancelNote] = useState("");
 
   // --- workbench: edit / merge / assign / notes / flags ----------------------
   const [showEdit, setShowEdit] = useState(false);
@@ -439,6 +449,8 @@ function OrderDetailPage(): ReactNode {
     setActionError(null);
     setReviewDecision("");
     setReviewNote("");
+    setCancelReason("");
+    setCancelNote("");
     setDialog(kind);
   }, []);
 
@@ -462,17 +474,37 @@ function OrderDetailPage(): ReactNode {
           setActionPending(false);
           return;
         }
+        if (
+          (needsReview && reviewDecision === "CANCEL" && !cancelReasonValid(cancelReason, cancelNote))
+        ) {
+          setActionError("Choose a cancellation reason first.");
+          setActionPending(false);
+          return;
+        }
         await adminApi.confirmOrderWithDecision(
           order.id,
           needsReview
             ? {
                 decision: reviewDecision as "CONFIRM" | "CANCEL" | "REQUEST_INFO",
-                note: reviewNote || undefined,
+                note:
+                  reviewDecision === "CANCEL"
+                    ? cancelNote || undefined
+                    : reviewNote || undefined,
+                reasonCode:
+                  reviewDecision === "CANCEL" && cancelReason ? cancelReason : undefined,
               }
             : { decision: "CONFIRM" },
         );
       } else {
-        await adminApi.cancelOrder(order.id);
+        if (!cancelReasonValid(cancelReason, cancelNote)) {
+          setActionError("Choose a cancellation reason first.");
+          setActionPending(false);
+          return;
+        }
+        await adminApi.cancelOrder(order.id, {
+          reasonCode: cancelReason as CancelReasonCode,
+          note: cancelNote.trim() || undefined,
+        });
       }
       // The mutation returns a bare Order row — never patch from it. Refetch
       // the whole detail so badges, timeline and reservations resync.
@@ -1627,6 +1659,30 @@ function OrderDetailPage(): ReactNode {
           ) : null}
         </Card>
 
+        {/* Manual COD verification: editable on the detail page, no second panel. */}
+        <Card title={t("orders_drawer_verify")}>
+          <VerificationChecklist
+            orderId={order.id}
+            staff={assignees}
+            shippingAddress={
+              order.shippingAddress
+                ? {
+                    ...order.shippingAddress,
+                    phone:
+                      order.shippingAddress.phone ?? order.customer.normalizedPhone,
+                  }
+                : null
+            }
+            phone={order.customer.normalizedPhone}
+            onChanged={refetch}
+            onConfirmed={refetch}
+            onCancelled={refetch}
+            canAssign={canAssignVerification}
+            canConfirm={canVerify}
+            canCancel={canCancel}
+          />
+        </Card>
+
         {/* Risk flags (§47) */}
         <Card title={`Risk Flags (${order.riskFlags?.length ?? 0})`}>
           {order.riskFlags && order.riskFlags.length > 0 ? (
@@ -1764,6 +1820,17 @@ function OrderDetailPage(): ReactNode {
               </div>
             </div>
           ) : null}
+          {dialog === "cancel" ||
+          (dialog === "confirm" && reviewDecision === "CANCEL") ? (
+            <div className="mt-4">
+              <CancelReasonFields
+                reasonCode={cancelReason}
+                note={cancelNote}
+                onReasonChange={setCancelReason}
+                onNoteChange={setCancelNote}
+              />
+            </div>
+          ) : null}
           {actionError ? (
             <p
               role="alert"
@@ -1786,7 +1853,13 @@ function OrderDetailPage(): ReactNode {
               type="submit"
               variant="primary"
               size="md"
-              disabled={actionPending}
+              disabled={
+                actionPending ||
+                (dialog === "cancel" && !cancelReasonValid(cancelReason, cancelNote)) ||
+                (dialog === "confirm" &&
+                  reviewDecision === "CANCEL" &&
+                  !cancelReasonValid(cancelReason, cancelNote))
+              }
               aria-busy={actionPending}
             >
               {actionPending

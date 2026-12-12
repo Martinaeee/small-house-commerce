@@ -4,7 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { AdminI18nProvider, setAdminLang } from "@/lib/admin-i18n";
 import type { AdminOrderListRow } from "@/lib/admin-api";
 import { BulkOrderActions } from "./BulkOrderActions";
-const api = vi.hoisted(() => ({ bulkOrders: vi.fn() }));
+const api = vi.hoisted(() => ({
+  bulkOrders: vi.fn(),
+  bulkAssignVerification: vi.fn(),
+  verificationTemplates: vi.fn(),
+}));
 vi.mock("@/lib/admin-api", () => ({ adminApi: api }));
 const rows = [
   { id: "a", orderNumber: "PH100001" },
@@ -28,9 +32,29 @@ beforeEach(() => {
   cleanup();
   setAdminLang("zh");
   vi.clearAllMocks();
+  api.verificationTemplates.mockResolvedValue({
+    system: [
+      { key: "t_cod", name: "普通COD审核", items: ["phone_valid", "intent"] },
+    ],
+    library: [
+      {
+        key: "phone_valid",
+        title: "确认联系电话是否有效",
+        category: "CONTACT",
+        subject: "CUSTOMER",
+      },
+      {
+        key: "intent",
+        title: "确认客户购买意愿",
+        category: "INTENT",
+        subject: "CUSTOMER",
+      },
+    ],
+    custom: [],
+  });
 });
 describe("bulk order actions", () => {
-  it("requires confirmation before cancelling and reports partial failures by order number", async () => {
+  it("requires a cancellation reason before submitting and reports partial failures by order number", async () => {
     api.bulkOrders.mockResolvedValue({
       results: [
         { id: "a", ok: true },
@@ -40,6 +64,11 @@ describe("bulk order actions", () => {
     const done = setup();
     await userEvent.click(screen.getByRole("button", { name: "批量取消" }));
     expect(api.bulkOrders).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "执行批量操作" })).toBeDisabled();
+    await userEvent.selectOptions(
+      screen.getByLabelText("取消原因"),
+      "CUSTOMER_NOT_NEEDED",
+    );
     await userEvent.click(screen.getByRole("button", { name: "执行批量操作" }));
     expect(await screen.findByText(/Already shipped/)).toHaveTextContent(
       "PH100002",
@@ -48,6 +77,8 @@ describe("bulk order actions", () => {
     expect(api.bulkOrders).toHaveBeenCalledWith({
       action: "cancel",
       ids: ["a", "b"],
+      reasonCode: "CUSTOMER_NOT_NEEDED",
+      note: undefined,
     });
     expect(done).toHaveBeenCalledTimes(1);
   });
@@ -92,11 +123,35 @@ describe("bulk order actions", () => {
       screen.getByRole("button", { name: "批量打印打包单" }),
     ).toBeInTheDocument();
   });
-  it("does not submit an assignment until a staff member is selected", async () => {
+  it("does not submit a verification assignment until a staff member and at least one item are picked", async () => {
+    api.bulkAssignVerification.mockResolvedValue({
+      results: [
+        { id: "a", ok: true },
+        { id: "b", ok: true },
+      ],
+    });
     setup();
-    await userEvent.click(screen.getByRole("button", { name: "批量指派" }));
-    expect(screen.getByRole("button", { name: "执行批量操作" })).toBeDisabled();
-    await userEvent.selectOptions(screen.getByLabelText("指派给"), "staff");
-    expect(screen.getByRole("button", { name: "执行批量操作" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "分配核实任务" }));
+    const execute = screen.getByRole("button", { name: "执行批量操作" });
+    expect(execute).toBeDisabled();
+    await userEvent.selectOptions(await screen.findByLabelText("负责人"), "staff");
+    expect(execute).toBeDisabled();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /普通COD审核/ }),
+    );
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "确认联系电话是否有效" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "添加所选" }));
+    expect(execute).toBeEnabled();
+    await userEvent.click(execute);
+    await vi.waitFor(() =>
+      expect(api.bulkAssignVerification).toHaveBeenCalledWith(["a", "b"], {
+        assigneeId: "staff",
+        priority: "NORMAL",
+        itemKeys: ["phone_valid"],
+        note: null,
+      }),
+    );
   });
 });

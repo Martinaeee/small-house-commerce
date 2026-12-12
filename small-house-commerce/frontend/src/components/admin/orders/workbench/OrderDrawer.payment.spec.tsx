@@ -117,7 +117,6 @@ function renderDrawer(
       row={orderRow}
       onClose={vi.fn()}
       staff={[]}
-      onOpenVerify={vi.fn()}
       onOpenHistory={vi.fn()}
       onOpenCustomer={vi.fn()}
       onAssign={vi.fn()}

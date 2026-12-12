@@ -65,6 +65,8 @@ enum PermissionCode {
   /// Permanent order deletion from the workbench. Never granted to a
   /// non-super-admin role by RBAC_GRANTS.
   ORDER_DELETE
+  /// Print a packing slip for one order or a selection of orders.
+  ORDER_PACKING_SLIP_PRINT
 }
 
 /// DATABASE.md §5 `users`.

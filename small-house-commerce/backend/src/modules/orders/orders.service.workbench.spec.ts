@@ -28,6 +28,9 @@ function createHarness() {
     shippingCostEstimate: {
       findMany: vi.fn(async (_args?: unknown) => [] as unknown[]),
     },
+    shipment: {
+      findMany: vi.fn(async (_args?: unknown) => [] as unknown[]),
+    },
     // the list reads with a promise array, the writes with a callback
     $transaction: vi.fn(async (arg: unknown) =>
       Array.isArray(arg) ? Promise.all(arg) : (arg as (t: typeof tx) => Promise<unknown>)(tx),
@@ -156,6 +159,67 @@ describe('the workbench list', () => {
     });
   });
 
+  it('summarises the last call result and an address correction for the row tags', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findMany.mockResolvedValue([
+      listRow({
+        verificationAssignments: [
+          {
+            id: 'as-1',
+            assigneeId: OPERATOR,
+            priority: 'HIGH',
+            nextFollowUpAt: null,
+            items: [
+              { id: 'it-1', itemKey: 'addr_area', titleSnapshot: '地址', required: true, status: 'DONE' },
+            ],
+            events: [
+              { type: 'ADDRESS_UPDATED', result: null, channel: null, operatorId: 'user-1' },
+              { type: 'CONTACT_ATTEMPT', result: 'NO_ANSWER', channel: 'PHONE', operatorId: 'user-1' },
+            ],
+          },
+        ],
+      }),
+    ]);
+    const result = await service.list({ page: 1, pageSize: 20 });
+    const row = result.items[0] as unknown as {
+      verification: {
+        lastContactResult: string;
+        lastContactChannel: string;
+        lastOperatorId: string;
+        addressUpdated: boolean;
+      };
+    };
+    expect(row.verification).toMatchObject({
+      lastContactResult: 'NO_ANSWER',
+      lastContactChannel: 'PHONE',
+      lastOperatorId: 'user-1',
+      addressUpdated: true,
+    });
+  });
+
+  it('attaches the newest carrier scan for the transit tags', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findMany.mockResolvedValue([listRow({ orderStatus: 'SHIPPING' })]);
+    prisma.shipment.findMany.mockResolvedValue([
+      {
+        orderId: 'order-1',
+        events: [
+          {
+            normalizedStatus: 'FAILED_DELIVERY',
+            problemType: 'REFUSED',
+            externalStatus: 'FAILED',
+            eventTime: new Date('2026-12-01T10:00:00.000Z'),
+          },
+        ],
+      },
+    ]);
+    const result = await service.list({ page: 1, pageSize: 20 });
+    expect((result.items[0] as unknown as { logistics: unknown }).logistics).toMatchObject({
+      status: 'FAILED_DELIVERY',
+      problemType: 'REFUSED',
+    });
+  });
+
   it('reports no checklist for an order nobody picked up', async () => {
     const { service, prisma } = createHarness();
     prisma.order.findMany.mockResolvedValue([listRow()]);
@@ -249,6 +313,51 @@ describe('the workbench list', () => {
     expect(where).toContain('RETURNING');
     expect(where).toContain('"status":"SHIPPING"');
     expect(where).toContain('"resolved":false');
+  });
+
+  it('scopes a confirmor to the open checklist assigned to them', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findMany.mockResolvedValue([]);
+
+    await service.list({ page: 1, pageSize: 20 }, 'user-1', false, 'user-1');
+    const where = JSON.stringify(
+      (prisma.order.findMany.mock.calls[0]![0] as { where: unknown }).where,
+    );
+    expect(where).toContain('"assigneeId":"user-1"');
+    expect(where).toContain('"closedAt":null');
+  });
+
+  it('filters the admins by the verification assignee', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findMany.mockResolvedValue([]);
+
+    await service.list({ page: 1, pageSize: 20, verifyAssigneeId: 'user-2' });
+    const where = JSON.stringify(
+      (prisma.order.findMany.mock.calls[0]![0] as { where: unknown }).where,
+    );
+    expect(where).toContain('"assigneeId":"user-2"');
+    expect(where).toContain('"closedAt":null');
+  });
+
+  it('counts the invalidated questions as still open', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findMany.mockResolvedValue([]);
+
+    await service.list({ page: 1, pageSize: 20, verification: 'open' });
+    const where = JSON.stringify(
+      (prisma.order.findMany.mock.calls[0]![0] as { where: unknown }).where,
+    );
+    expect(where).toContain('INVALIDATED');
+  });
+
+  it('scopes the status counts of a confirmor to their own checklist', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.groupBy.mockResolvedValue([]);
+    prisma.order.count.mockResolvedValue(0);
+
+    await service.counts({ page: 1, pageSize: 20 }, 'user-1', 'user-1');
+    const groupArgs = prisma.order.groupBy.mock.calls[0]![0] as { where?: unknown };
+    expect(JSON.stringify(groupArgs.where)).toContain('"assigneeId":"user-1"');
   });
 });
 

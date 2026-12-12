@@ -114,11 +114,23 @@ describe('RBAC order workbench permissions', () => {
     }
   });
 
-  it('lets the customer-service roles run the checklist', () => {
-    for (const role of [RoleCode.ADMIN, RoleCode.CONFIRMOR, RoleCode.SUPER_ADMIN]) {
+  it('lets the admins run the checklist and keeps assignment away from the confirmor', () => {
+    for (const role of [RoleCode.ADMIN, RoleCode.SUPER_ADMIN]) {
       expect(RBAC_GRANTS[role]).toContain(PermissionCode.ORDER_ASSIGN);
       expect(RBAC_GRANTS[role]).toContain(PermissionCode.ORDER_VERIFY);
     }
+    expect(RBAC_GRANTS[RoleCode.CONFIRMOR]).toContain(PermissionCode.ORDER_VERIFY);
+    expect(RBAC_GRANTS[RoleCode.CONFIRMOR]).not.toContain(PermissionCode.ORDER_ASSIGN);
+  });
+
+  it('lets the admins and the warehouse print the packing slip, never the confirmor', () => {
+    for (const role of [RoleCode.ADMIN, RoleCode.WAREHOUSE, RoleCode.SUPER_ADMIN]) {
+      expect(RBAC_GRANTS[role]).toContain(PermissionCode.ORDER_PACKING_SLIP_PRINT);
+    }
+    for (const role of [RoleCode.CONFIRMOR, RoleCode.FINANCE, RoleCode.OPTIMIZER]) {
+      expect(RBAC_GRANTS[role]).not.toContain(PermissionCode.ORDER_PACKING_SLIP_PRINT);
+    }
+    expect(RBAC_GRANTS[RoleCode.CONFIRMOR]).not.toContain(PermissionCode.ORDER_DELETE);
   });
 
   it('keeps merging an order away from the customer-service role', () => {

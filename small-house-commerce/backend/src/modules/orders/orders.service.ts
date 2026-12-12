@@ -52,7 +52,7 @@ import {
   type OrderItemSnapshotWrite,
 } from './order-item-snapshot.js';
 import type { BulkOrdersInput } from './dto/order-workbench.dto.js';
-import { checkoutSchema, type CheckoutInput, type EditOrderInput, type MergeOrdersInput, type OrderQuery, type ShipOrderInput } from './dto/order.dto.js';
+import { checkoutSchema, type CancelReasonCode, type CheckoutInput, type EditOrderInput, type MergeOrdersInput, type OrderQuery, type ShipOrderInput } from './dto/order.dto.js';
 import { persistConvertedDraft } from '../checkout-drafts/converted-draft.js';
 import { idempotencyFingerprint } from './order-idempotency.js';
 import { signShipmentWithin } from './sign-shipment.js';
@@ -78,6 +78,13 @@ export interface VerificationSummary {
   priority: string | null;
   nextFollowUpAt: Date | null;
   assigneeId: string | null;
+  /** The last dial/WhatsApp/SMS outcome, shown as a result tag in the list. */
+  lastContactResult: string | null;
+  lastContactChannel: string | null;
+  /** Who wrote the latest verification event, for the owner column. */
+  lastOperatorId: string | null;
+  /** An operator corrected the shipping address from the checklist. */
+  addressUpdated: boolean;
 }
 
 function verificationSummary(
@@ -87,12 +94,20 @@ function verificationSummary(
         assigneeId: string | null;
         priority: string;
         nextFollowUpAt: Date | null;
-        items: { required: boolean; status: string }[];
+        items: { required: boolean; status: string; itemKey?: string }[];
+        events?: {
+          type: string;
+          result: string | null;
+          channel: string | null;
+          operatorId: string | null;
+        }[];
       }[]
     | undefined,
 ): VerificationSummary {
   const assignment = assignments?.[0] ?? null;
   const items = assignment?.items ?? [];
+  const events = assignment?.events ?? [];
+  const contact = events.find((event) => event.type === 'CONTACT_ATTEMPT') ?? null;
   return {
     assigned: Boolean(assignment),
     done: items.filter((i) => i.status === 'DONE' || i.status === 'SKIPPED').length,
@@ -102,6 +117,10 @@ function verificationSummary(
     priority: assignment?.priority ?? null,
     nextFollowUpAt: assignment?.nextFollowUpAt ?? null,
     assigneeId: assignment?.assigneeId ?? null,
+    lastContactResult: contact?.result ?? null,
+    lastContactChannel: contact?.channel ?? null,
+    lastOperatorId: events.find((event) => event.operatorId)?.operatorId ?? null,
+    addressUpdated: events.some((event) => event.type === 'ADDRESS_UPDATED'),
   };
 }
 
@@ -1377,7 +1396,7 @@ export class OrdersService {
         switch (input.action) {
           // No review decision; also re-evaluate history at confirmation time.
           case 'confirm': await this.confirm(id, operatorId, undefined, { checkCurrentRisk: true }); break;
-          case 'cancel': await this.cancel(id, operatorId); break;
+          case 'cancel': await this.cancel(id, operatorId, input); break;
           case 'assign': await this.assign(id, input.assignedToId, operatorId); break;
           case 'status': await this.updateStatus(id, input.status, input.comment, operatorId); break;
           case 'delete': await this.deleteOrder(id, operatorId); break;
@@ -1475,7 +1494,7 @@ export class OrdersService {
   async confirm(
     orderId: string,
     operatorId: string,
-    decision?: { decision: 'CONFIRM' | 'CANCEL' | 'REQUEST_INFO'; note?: string },
+    decision?: { decision: 'CONFIRM' | 'CANCEL' | 'REQUEST_INFO'; note?: string; reasonCode?: CancelReasonCode },
     options: { checkCurrentRisk?: boolean } = {},
   ) {
     const { updated, promoReleased, backInStockClaims } = await this.prisma.$transaction(async (tx) => {
@@ -1523,7 +1542,7 @@ export class OrdersService {
       // order, a "REQUEST_INFO" decision sends it back to the queue - neither
       // of them confirms the order.
       if (decision?.decision === 'CANCEL') {
-        return this.applyCancellation(tx, order, operatorId, decision.note);
+        return this.applyCancellation(tx, order, operatorId, decision.note, decision.reasonCode);
       }
       if (decision?.decision === 'REQUEST_INFO') {
         const updated = await tx.order.update({
@@ -1628,10 +1647,14 @@ export class OrdersService {
     order: { id: string; orderStatus: OrderStatus },
     operatorId: string,
     comment?: string,
+    reasonCode?: CancelReasonCode,
   ) {
     const updated = await tx.order.update({
       where: { id: order.id },
-      data: { orderStatus: 'CANCELLED' },
+      data: {
+        orderStatus: 'CANCELLED',
+        ...(reasonCode ? { cancelReason: reasonCode } : {}),
+      },
     });
     const backInStockClaims = await this.inventory.releaseForOrder(tx, order.id, {
       claimBackInStock: true,
@@ -1653,7 +1676,11 @@ export class OrdersService {
   }
 
   /** §22.2 cancel: allowed until shipping; releases reservations (§31). */
-  async cancel(orderId: string, operatorId: string) {
+  async cancel(
+    orderId: string,
+    operatorId: string,
+    input?: { reasonCode?: CancelReasonCode; note?: string },
+  ) {
     const { updated, promoReleased, backInStockClaims } =
       await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
@@ -1680,7 +1707,10 @@ export class OrdersService {
 
         const updated = await tx.order.update({
           where: { id: orderId },
-          data: { orderStatus: 'CANCELLED' },
+          data: {
+            orderStatus: 'CANCELLED',
+            ...(input?.reasonCode ? { cancelReason: input.reasonCode } : {}),
+          },
         });
         const backInStockClaims = await this.inventory.releaseForOrder(
           tx,
@@ -1696,6 +1726,7 @@ export class OrdersService {
             newStatus: 'CANCELLED',
             source: 'ADMIN',
             operatorId,
+            comment: input?.note ?? null,
           },
         });
         // Only an order that reached Qianyi can be closed there. A queued or
@@ -1753,8 +1784,16 @@ export class OrdersService {
   async counts(
     query: OrderQuery = { page: 1, pageSize: 20 },
     currentUserId?: string,
+    scopeAssigneeId?: string,
   ) {
-    const base = this.buildListWhere(query);
+    const base = this.buildListWhere(query, scopeAssigneeId);
+    const statusWhere = scopeAssigneeId
+      ? {
+          verificationAssignments: {
+            some: { closedAt: null, assigneeId: scopeAssigneeId },
+          },
+        }
+      : undefined;
     const bucket = (queue: string) => this.queueWhere(queue, currentUserId);
     const [
       byStatus,
@@ -1772,7 +1811,11 @@ export class OrdersService {
       cancelled,
       mine,
     ] = await Promise.all([
-      this.prisma.order.groupBy({ by: ['orderStatus'], _count: { _all: true } }),
+      this.prisma.order.groupBy({
+        by: ['orderStatus'],
+        _count: { _all: true },
+        where: statusWhere,
+      }),
       this.prisma.order.count({
         where: { AND: [base, { confirmationStatus: 'NEEDS_REVIEW' }] },
       }),
@@ -2588,7 +2631,10 @@ export class OrdersService {
     return this.get(keptId);
   }
 
-  private buildListWhere(query: OrderQuery): Prisma.OrderWhereInput {
+  private buildListWhere(
+    query: OrderQuery,
+    scopeAssigneeId?: string,
+  ): Prisma.OrderWhereInput {
     const where: Prisma.OrderWhereInput = {};
     if (query.status) {
       where.orderStatus =
@@ -2686,6 +2732,10 @@ export class OrdersService {
     // The verification filters all talk about the open assignment.
     const verificationFilter: Prisma.OrderVerificationAssignmentWhereInput = { closedAt: null };
     let filterVerification = false;
+    if (query.verifyAssigneeId) {
+      verificationFilter.assigneeId = query.verifyAssigneeId;
+      filterVerification = true;
+    }
     if (query.priority) {
       verificationFilter.priority = query.priority;
       filterVerification = true;
@@ -2702,7 +2752,7 @@ export class OrdersService {
             : query.verification === 'problem'
               ? { equals: 'PROBLEM' }
               : query.verification === 'open'
-                ? { in: ['PENDING', 'PROBLEM'] }
+                ? { in: ['PENDING', 'PROBLEM', 'INVALIDATED'] }
                 : { equals: 'DONE' };
         verificationFilter.items = { some: { status } };
       }
@@ -2719,6 +2769,22 @@ export class OrdersService {
     }
     if (filterVerification) {
       where.verificationAssignments = { some: verificationFilter };
+    }
+
+    // A customer-service account works its own checklist; even a crafted
+    // request cannot widen the list to somebody else's orders.
+    if (scopeAssigneeId) {
+      const scope: Prisma.OrderWhereInput = {
+        verificationAssignments: {
+          some: { closedAt: null, assigneeId: scopeAssigneeId },
+        },
+      };
+      const existing = Array.isArray(where.AND)
+        ? where.AND
+        : where.AND
+          ? [where.AND]
+          : [];
+      where.AND = [...existing, scope];
     }
 
     return where;
@@ -2778,7 +2844,7 @@ export class OrdersService {
                 some: {
                   closedAt: null,
                   assigneeId,
-                  items: { some: { status: { in: ['PENDING', 'PROBLEM'] } } },
+                  items: { some: { status: { in: ['PENDING', 'PROBLEM', 'INVALIDATED'] } } },
                 },
               },
             }
@@ -2788,8 +2854,13 @@ export class OrdersService {
     }
   }
 
-  async list(query: OrderQuery, currentUserId?: string, includeCost = false) {
-    const base = this.buildListWhere(query);
+  async list(
+    query: OrderQuery,
+    currentUserId?: string,
+    includeCost = false,
+    scopeAssigneeId?: string,
+  ) {
+    const base = this.buildListWhere(query, scopeAssigneeId);
     // The tab of the workbench selects a bucket of the queue; it is combined
     // with the filters, never with them.
     const where: Prisma.OrderWhereInput = query.queue
@@ -2892,6 +2963,13 @@ export class OrdersService {
                   status: true,
                 },
               },
+              // The result tags in the list need the last contact outcome and
+              // whether an address was corrected, without a second query.
+              events: {
+                select: { type: true, result: true, channel: true, operatorId: true },
+                orderBy: { createdAt: 'desc' },
+                take: 20,
+              },
             },
           },
         },
@@ -2938,6 +3016,50 @@ export class OrdersService {
     const deviceByOrder = new Map<string, string>();
     for (const row of draftRows) {
       if (row.orderId && row.deviceType) deviceByOrder.set(row.orderId, row.deviceType);
+    }
+
+    // The newest carrier scan per order, so the list can show 运输中 / 签收 /
+    // 拒签 / 丢件 / 超时 without a per-row request. An order can have several
+    // boxes; the latest event across all of them wins.
+    const shipmentRows = items.length
+      ? await this.prisma.shipment.findMany({
+          where: { orderId: { in: items.map((o) => o.id) } },
+          select: {
+            orderId: true,
+            events: {
+              orderBy: [{ eventTime: 'desc' as const }, { receivedAt: 'desc' as const }],
+              take: 1,
+              select: {
+                normalizedStatus: true,
+                problemType: true,
+                externalStatus: true,
+                eventTime: true,
+              },
+            },
+          },
+        })
+      : [];
+    const logisticsByOrder = new Map<
+      string,
+      {
+        status: string;
+        problemType: string | null;
+        externalStatus: string | null;
+        eventTime: Date;
+      }
+    >();
+    for (const shipment of shipmentRows) {
+      const event = shipment.events[0];
+      if (!event) continue;
+      const current = logisticsByOrder.get(shipment.orderId);
+      if (!current || event.eventTime > current.eventTime) {
+        logisticsByOrder.set(shipment.orderId, {
+          status: event.normalizedStatus,
+          problemType: event.problemType,
+          externalStatus: event.externalStatus,
+          eventTime: event.eventTime,
+        });
+      }
     }
 
     // The storefront page the shopper bought from, as a current slug the
@@ -2999,6 +3121,8 @@ export class OrdersService {
           : null,
         // The verification progress the table shows under the status.
         verification: verificationSummary(rest.verificationAssignments),
+        // The latest carrier scan, rendered as a result tag in the list.
+        logistics: logisticsByOrder.get(o.id) ?? null,
       };
     });
 

@@ -411,6 +411,7 @@ describe("the order workbench list", () => {
     renderPage();
     await user.click(await screen.findByRole("button", { name: "PH100004" }));
     const dialog = await screen.findByRole("dialog", { name: "PH100004" });
+    await user.click(within(dialog).getByRole("tab", { name: "Overview" }));
     const label = within(dialog).getByText("Ad ID");
     expect(label.nextElementSibling).toHaveTextContent(adid ?? "—");
   });
@@ -470,12 +471,13 @@ describe("the order workbench list", () => {
     expect(screen.getByText("25%")).toBeTruthy();
   });
 
-  it("opens the verification drawer from the row", async () => {
+  it("opens the verification popup from the row", async () => {
     const user = userEvent.setup();
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: "Continue verifying" }));
 
+    expect(await screen.findByRole("dialog")).toBeTruthy();
     await waitFor(() => {
       expect(api.orderVerification).toHaveBeenCalledWith("order-1");
     });
