@@ -2863,6 +2863,7 @@ export const en: Record<ZhKey, string> = {
   product_save_slug_conflict: "This slug is already used by another published product (or duplicated within this publish). Change the slug, or unpublish the conflicting product first.",
   product_edit_replacement_warning: "Variants and images are saved as a full replacement.",
   nav_newsletter: "Email Subscribers",
+  nav_view_storefront: "View storefront",
   newsletter_title: "Email subscriptions & offers",
   newsletter_subtitle: "Manage subscribers, storefront signup displays, and real checkout promotions.",
   newsletter_tab_subscribers: "Subscribers",

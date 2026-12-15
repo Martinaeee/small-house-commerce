@@ -228,6 +228,34 @@ describe("AdminShell hidden permission-backed destinations", () => {
   });
 });
 
+describe("AdminShell storefront shortcut", () => {
+  beforeEach(() => {
+    shellState.pathname = "/admin/products";
+    shellState.permissions = ["PRODUCT_MANAGE"];
+    shellState.replace.mockReset();
+    shellState.logout.mockReset();
+  });
+
+  it("links to the storefront from the sidebar footer in a new tab", () => {
+    renderShell();
+
+    const links = screen.getAllByRole("link", { name: "nav_view_storefront" });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "/");
+    expect(links[0]).toHaveAttribute("target", "_blank");
+  });
+
+  it("offers the same shortcut at the bottom of the mobile drawer", () => {
+    renderShell();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open admin menu" }));
+    const drawer = screen.getByRole("dialog", { name: "Admin menu" });
+    expect(
+      within(drawer).getByRole("link", { name: "nav_view_storefront" }),
+    ).toHaveAttribute("href", "/");
+  });
+});
+
 describe("AdminShell website navigation group", () => {
   beforeEach(() => {
     shellState.pathname = "/admin/homepage";

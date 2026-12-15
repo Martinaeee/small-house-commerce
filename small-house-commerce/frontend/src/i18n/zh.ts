@@ -2808,6 +2808,7 @@ export const zh = {
   product_save_slug_conflict: "该 slug 已被其他已上架商品使用（或本次上架的多个商品互相重复），无法上架。请修改 slug，或先将冲突商品下架。",
   product_edit_replacement_warning: "款式与图片按整表替换保存。",
   nav_newsletter: "邮件订阅",
+  nav_view_storefront: "查看前台",
   newsletter_title: "邮件订阅与优惠",
   newsletter_subtitle: "管理订阅者名单、前台订阅展示和真实结账优惠活动。",
   newsletter_tab_subscribers: "订阅者",
