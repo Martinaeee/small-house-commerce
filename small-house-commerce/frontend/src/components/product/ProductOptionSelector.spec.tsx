@@ -1044,7 +1044,12 @@ describe("ProductOptionSelector", () => {
 
     const standard = within(group).getByRole("button", { name: "Standard" });
     const tall = within(group).getByRole("button", { name: "Tall" });
-    expect(within(standard).getByRole("img", { name: "Standard cabinet" })).toHaveAttribute(
+    const standardCard = standard.parentElement!;
+    const tallCard = tall.parentElement!;
+    const standardThumb = within(group).getByRole("button", {
+      name: "View Standard size image",
+    });
+    expect(within(standardThumb).getByRole("img", { name: "Standard cabinet" })).toHaveAttribute(
       "src",
       "/standard.jpg",
     );
@@ -1054,11 +1059,96 @@ describe("ProductOptionSelector", () => {
     expect(within(tall).getByText("121.5 cm")).toBeVisible();
 
     expect(standard).toHaveAttribute("aria-pressed", "false");
-    expect(within(standard).queryByTestId("option-selected-check")).not.toBeInTheDocument();
+    expect(within(standardCard).queryByTestId("option-selected-check")).not.toBeInTheDocument();
 
     await userEvent.setup().click(tall);
     expect(tall).toHaveAttribute("aria-pressed", "true");
-    expect(within(tall).getByTestId("option-selected-check")).toBeVisible();
+    expect(within(tallCard).getByTestId("option-selected-check")).toBeVisible();
+  });
+
+  it("opens a size thumbnail full-screen with zoom without changing the selection", async () => {
+    const user = userEvent.setup();
+    render(
+      <PdpPurchaseProvider product={sizeCardProduct()}>
+        <ProductOptionSelector lineId="primary" sizeCards />
+      </PdpPurchaseProvider>,
+    );
+
+    const group = screen.getByRole("group", { name: "Size" });
+    const standard = within(group).getByRole("button", { name: "Standard" });
+    expect(standard).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(
+      within(group).getByRole("button", { name: "View Standard size image" }),
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Size image" });
+    expect(within(dialog).getByRole("img", { name: "Standard cabinet" })).toHaveAttribute(
+      "src",
+      "/standard.jpg",
+    );
+    const zoomLabel = within(dialog).getByTestId("option-image-zoom");
+    expect(zoomLabel).toHaveTextContent("100%");
+    expect(within(dialog).getByRole("button", { name: "Zoom out" })).toBeDisabled();
+
+    await user.click(within(dialog).getByRole("button", { name: "Zoom in" }));
+    expect(zoomLabel).toHaveTextContent("150%");
+    await user.click(within(dialog).getByRole("button", { name: "Zoom out" }));
+    expect(zoomLabel).toHaveTextContent("100%");
+
+    // Viewing the diagram never changes the selected configuration.
+    expect(standard).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(within(dialog).getByRole("button", { name: "Close image" }));
+    expect(screen.queryByRole("dialog", { name: "Size image" })).toBeNull();
+  });
+
+  it("lets the mobile drawer size image open the viewer while the label still selects", async () => {
+    const user = userEvent.setup();
+    render(
+      <PdpPurchaseProvider product={sizeCardProduct()}>
+        <ProductOptionSelector lineId="primary" imageCards />
+      </PdpPurchaseProvider>,
+    );
+
+    const group = screen.getByRole("group", { name: "Size" });
+    const thumb = within(group).getByRole("button", {
+      name: "View Standard · 93 cm size image",
+    });
+    expect(within(thumb).getByRole("img", { name: "Standard cabinet" })).toBeVisible();
+    await user.click(thumb);
+    expect(
+      within(screen.getByRole("dialog", { name: "Size image" })).getByRole("img", {
+        name: "Standard cabinet",
+      }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close image" }));
+
+    const select = within(group).getByRole("button", { name: "Standard · 93 cm" });
+    await user.click(select);
+    expect(select).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("closes the size image viewer with Escape and with a backdrop click", async () => {
+    const user = userEvent.setup();
+    render(
+      <PdpPurchaseProvider product={sizeCardProduct()}>
+        <ProductOptionSelector lineId="primary" sizeCards />
+      </PdpPurchaseProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "View Tall size image" }));
+    expect(
+      within(screen.getByRole("dialog", { name: "Size image" })).getByRole("img", {
+        name: "Tall cabinet",
+      }),
+    ).toHaveAttribute("src", "/tall.jpg");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Size image" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "View Tall size image" }));
+    await user.click(screen.getByRole("dialog", { name: "Size image" }));
+    expect(screen.queryByRole("dialog", { name: "Size image" })).toBeNull();
   });
 
   it("keeps the card selection on the same provider state as the purchase island", async () => {
