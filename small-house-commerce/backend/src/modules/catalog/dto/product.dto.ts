@@ -71,14 +71,15 @@ const persistedUuidSchema = z
   );
 
 /**
- * One block of the PDP description body. Media-only on purpose: the supplier
- * detail decks are images/videos, and `description` already carries the short
- * text intro.
+ * One block of the PDP description body. Mostly media; optional heading/intro
+ * copy on the row that starts a module prints above that module on the PDP.
  */
 const detailBlockSchema = z.object({
   type: z.nativeEnum(DetailBlockType),
   url: siteMediaUrl(),
   altText: z.string().max(255).optional(),
+  heading: z.string().max(160).optional(),
+  intro: z.string().max(600).optional(),
   sortOrder: z.number().int().default(0),
   optionValueId: persistedUuidSchema.nullable().optional(),
   variantId: persistedUuidSchema.nullable().optional(),

@@ -84,6 +84,22 @@ describe('saved product landing snapshots', () => {
     expect(detail.props.media[2]).not.toHaveProperty('groupKey');
   });
 
+  it('carries detail module heading and intro into the landing snapshot', async () => {
+    const source = {
+      ...product(),
+      detailBlocks: [
+        { id: 'd1', url: '/uploads/d1.jpg', type: 'IMAGE', altText: null, heading: 'Customer reviews', intro: 'What buyers say.' },
+        { id: 'd2', url: '/uploads/d2.jpg', type: 'IMAGE', altText: null, heading: null, intro: null },
+      ],
+    };
+    const result = await snapshot(source);
+    const detail = result.blocks.find((block) => block.type === 'detail');
+    if (!detail || detail.type !== 'detail') throw new Error('detail block missing');
+    expect(detail.props.media[0]).toMatchObject({ heading: 'Customer reviews', intro: 'What buyers say.' });
+    expect(detail.props.media[1]).not.toHaveProperty('heading');
+    expect(detail.props.media[1]).not.toHaveProperty('intro');
+  });
+
   it('replaces selected source content in place without deleting custom changes', async () => {
     const current = await snapshot();
     current.blocks.splice(1, 0, { id: 'extra', type: 'custom', sourceKey: null, props: { html: '<p>My extra copy</p>' } });

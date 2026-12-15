@@ -134,6 +134,10 @@ export interface ProductFormValue {
     type: "IMAGE" | "VIDEO";
     url: string;
     altText: string;
+    /** Heading printed above the module this block starts (optional). */
+    heading?: string;
+    /** Opening paragraph printed under the heading (optional). */
+    intro?: string;
     sortOrder: string;
     optionValueId?: string;
     variantId?: string;
@@ -728,6 +732,8 @@ export function serializeFormValue(
   v.detailBlocks.forEach((block, i) => {
     const url = block.url.trim();
     const altText = block.altText.trim();
+    const heading = (block.heading ?? "").trim();
+    const intro = (block.intro ?? "").trim();
     // Same rule as the gallery: sortOrder is positional, so only real content
     // keeps a row alive.
     if (!url && !altText) return;
@@ -740,6 +746,10 @@ export function serializeFormValue(
     }
     if (altText.length > 255)
       addError(errors, `detailBlocks.${i}.altText`, translate("product_err_alt_max"));
+    if (heading.length > 160)
+      addError(errors, `detailBlocks.${i}.heading`, translate("product_err_heading_max"));
+    if (intro.length > 600)
+      addError(errors, `detailBlocks.${i}.intro`, translate("product_err_intro_max"));
     const sortOrder = parseNonNegativeInt(
       block.sortOrder,
       `detailBlocks.${i}.sortOrder`,
@@ -751,6 +761,8 @@ export function serializeFormValue(
       type: block.type,
       url,
       ...(altText ? { altText } : {}),
+      ...(heading ? { heading } : {}),
+      ...(intro ? { intro } : {}),
       sortOrder,
       ...(block.variantId
         ? { variantId: block.variantId }
@@ -2756,6 +2768,9 @@ export function ProductForm({
                     type: block.type,
                     url: block.url,
                     altText: block.altText,
+                    heading: block.heading ?? null,
+                    intro: block.intro ?? null,
+                    groupKey: block.groupKey ?? null,
                   }))}
                 />
                 {physicalModes.some(Boolean) ? <p className="text-sm text-ink-muted">{t(pureBundle ? "physical_group_bundle_dimensions" : "physical_group_ordinary_defaults")}</p> : null}

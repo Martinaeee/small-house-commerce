@@ -1132,6 +1132,8 @@ export interface AdminDetailBlock {
   type: "IMAGE" | "VIDEO";
   url: string;
   altText: string | null;
+  heading?: string | null;
+  intro?: string | null;
   sortOrder: number;
   optionValueId?: string | null;
   variantId?: string | null;
@@ -1881,6 +1883,8 @@ export interface CreateProductInput {
     type: "IMAGE" | "VIDEO";
     url: string;
     altText?: string;
+    heading?: string;
+    intro?: string;
     sortOrder?: number;
     optionValueId?: string;
     variantId?: string;

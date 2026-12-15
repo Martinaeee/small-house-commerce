@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AdminI18nProvider } from "@/lib/admin-i18n";
@@ -205,5 +205,46 @@ describe("DetailMediaWorkspace carousel selection", () => {
       [1, { groupKey: undefined }],
       [2, { groupKey: undefined }],
     ]);
+  });
+});
+
+describe("DetailMediaWorkspace module heading and intro", () => {
+  const moduleRows = (): DetailMediaWorkspaceProps["blocks"] => [
+    { type: "IMAGE", url: "/uploads/a.jpg", altText: "A", sortOrder: "0" },
+    { type: "IMAGE", url: "/uploads/b.jpg", altText: "B", sortOrder: "1", groupKey: "g1" },
+    { type: "IMAGE", url: "/uploads/c.jpg", altText: "C", sortOrder: "2", groupKey: "g1" },
+  ];
+  const openRow = async (user: ReturnType<typeof userEvent.setup>, number: number) => {
+    await user.click(screen.getByRole("button", { name: `编辑 详情内容（图片 / 视频） 的媒体 ${number}` }));
+  };
+
+  it("lets the operator type a heading and intro and patches the row", async () => {
+    const user = userEvent.setup();
+    const { onPatch } = renderWorkspace({ blocks: moduleRows() });
+
+    await openRow(user, 1);
+    const heading = screen.getByLabelText("详情块 1 的标题");
+    const intro = screen.getByLabelText("详情块 1 的开头介绍");
+    expect(heading).toHaveAttribute("maxlength", "160");
+    expect(intro).toHaveAttribute("maxlength", "600");
+
+    fireEvent.change(heading, { target: { value: "Customer reviews" } });
+    fireEvent.change(intro, { target: { value: "What buyers say." } });
+
+    expect(onPatch).toHaveBeenCalledWith(0, { heading: "Customer reviews" });
+    expect(onPatch).toHaveBeenCalledWith(0, { intro: "What buyers say." });
+  });
+
+  it("shows the fields on the first row of a carousel group only", async () => {
+    const user = userEvent.setup();
+    renderWorkspace({ blocks: moduleRows() });
+
+    await openRow(user, 2);
+    expect(screen.getByLabelText("详情块 2 的标题")).toBeInTheDocument();
+    expect(screen.getByLabelText("详情块 2 的开头介绍")).toBeInTheDocument();
+
+    await openRow(user, 3);
+    expect(screen.queryByLabelText("详情块 3 的标题")).toBeNull();
+    expect(screen.queryByLabelText("详情块 3 的开头介绍")).toBeNull();
   });
 });

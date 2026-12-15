@@ -16,7 +16,7 @@ import {
   sortableKeyboardCoordinates,
   useSortable,
 } from "@dnd-kit/sortable";
-import { Field, Select, TextInput } from "@/components/admin/Field";
+import { Field, Select, Textarea, TextInput } from "@/components/admin/Field";
 import { ImageUrlInput } from "@/components/admin/ImageUrlInput";
 import { useAdminI18n } from "@/lib/admin-i18n";
 
@@ -26,6 +26,12 @@ export interface MediaGalleryItem {
   url: string;
   type: "IMAGE" | "VIDEO";
   altText: string;
+  /** Heading printed above the detail module this row starts. */
+  heading?: string;
+  /** Opening paragraph printed under the heading. */
+  intro?: string;
+  /** Whether this row starts a module that can carry heading/intro copy. */
+  showModuleText?: boolean;
   isScene?: boolean;
   /** Current scope selection for editors that scope rows (e.g. detail blocks). */
   scopeValue?: string;
@@ -49,6 +55,8 @@ interface MediaGalleryLabels {
   remove: string;
   scope?(number: number): string;
   select?(number: number): string;
+  heading?(number: number): string;
+  intro?(number: number): string;
 }
 
 export function MediaGallery({ items, scope, pending, labels, listLabel, highlightedKey = null, highlightNonce = 0, problemKey = null, errors = {}, indexed = false, rail = false, scopeOptions, scopeLabel, onScopeChange, onUpload, onPatch, onMove, onReorder, onRemove, selection, onToggleSelect }: {
@@ -68,7 +76,7 @@ export function MediaGallery({ items, scope, pending, labels, listLabel, highlig
   scopeLabel?: string;
   onScopeChange?: (key: string, value: string) => void;
   onUpload(key: string, file: File): Promise<void>;
-  onPatch(key: string, patch: Partial<Pick<MediaGalleryItem, "type" | "url" | "altText">>): void;
+  onPatch(key: string, patch: Partial<Pick<MediaGalleryItem, "type" | "url" | "altText" | "heading" | "intro">>): void;
   onMove(key: string, delta: -1 | 1): void;
   onReorder?(from: number, to: number): void;
   onRemove(key: string): void;
@@ -109,7 +117,7 @@ export function MediaGallery({ items, scope, pending, labels, listLabel, highlig
     else if (indexed && activeIndex > index) setSelected(items[activeIndex - 1].key);
     onRemove(items[index].key);
   };
-  const problemField = problemKey?.match(/\.(type|url|altText|sortOrder)$/)?.[1] ?? "url";
+  const problemField = problemKey?.match(/\.(type|url|altText|heading|intro|sortOrder)$/)?.[1] ?? "url";
   const fieldProblemId = (field: string): string | undefined =>
     active?.key === highlightedKey && problemKey && problemField === field ? `pf-row-${problemKey}` : undefined;
   const invalidItems = items.map((item, index) => ({ item, index, messages: Object.entries(errors).filter(([key]) => key === item.key || key.startsWith(`${item.key}.`)).map(([, message]) => message) })).filter(({ messages }) => messages.length > 0);
@@ -242,6 +250,20 @@ export function MediaGallery({ items, scope, pending, labels, listLabel, highlig
                 <TextInput id={`${editorId}-alt`} aria-label={labels.alt(number)} value={active.altText} maxLength={255} autoComplete="off" disabled={pending} onChange={(event) => onPatch(active.key, { altText: event.target.value })} />
               </Field>
             </div>
+            {labels.heading && labels.intro && active.showModuleText ? (
+              <>
+                <div id={fieldProblemId("heading")} className="sm:col-span-2">
+                  <Field label={t("product_media_heading_label")} htmlFor={`${editorId}-heading`} error={errors[`${active.key}.heading`]} hint={t("product_media_module_text_hint")}>
+                    <TextInput id={`${editorId}-heading`} aria-label={labels.heading(number)} value={active.heading ?? ""} maxLength={160} autoComplete="off" disabled={pending} onChange={(event) => onPatch(active.key, { heading: event.target.value })} />
+                  </Field>
+                </div>
+                <div id={fieldProblemId("intro")} className="sm:col-span-2">
+                  <Field label={t("product_media_intro_label")} htmlFor={`${editorId}-intro`} error={errors[`${active.key}.intro`]}>
+                    <Textarea id={`${editorId}-intro`} aria-label={labels.intro(number)} value={active.intro ?? ""} maxLength={600} rows={3} disabled={pending} onChange={(event) => onPatch(active.key, { intro: event.target.value })} />
+                  </Field>
+                </div>
+              </>
+            ) : null}
             <div id={fieldProblemId("url")} className="sm:col-span-2">
               <Field label={t(active.type === "VIDEO" ? "product_media_url_video_label" : "product_media_url_image_label")} htmlFor={`${editorId}-url`} error={errors[`${active.key}.url`]}>
                 <ImageUrlInput key={`${active.key}:${active.type}`} id={`${editorId}-url`} ariaLabel={labels.url(number)} kind={active.type === "VIDEO" ? "video" : "image"} value={active.url} disabled={pending} problemFocus={active.key === highlightedKey && problemField === "url"} onUpload={(file) => onUpload(active.key, file)} onChange={(url) => onPatch(active.key, { url })} />

@@ -210,3 +210,46 @@ describe("ProductDetailMedia carousel groups", () => {
     expect(screen.getByAltText("A")).toBeInTheDocument();
   });
 });
+
+describe("ProductDetailMedia module heading and intro", () => {
+  it("renders a heading and intro above the module that carries them", () => {
+    const { container } = render(
+      <ProductDetailMedia
+        blocks={[
+          { type: "IMAGE", url: "a.jpg", altText: "A" },
+          { type: "IMAGE", url: "b.jpg", altText: "B", heading: "Real customer reviews", intro: "What buyers say." },
+        ]}
+      />,
+    );
+
+    const intros = container.querySelectorAll('[data-testid="detail-module-intro"]');
+    expect(intros).toHaveLength(1);
+    expect(within(intros[0] as HTMLElement).getByRole("heading", { name: "Real customer reviews" })).toBeInTheDocument();
+    expect(within(intros[0] as HTMLElement).getByText("What buyers say.")).toBeInTheDocument();
+    expect(intros[0]!.previousElementSibling).toContainElement(screen.getByAltText("A"));
+    expect(intros[0]!.nextElementSibling).toContainElement(screen.getByAltText("B"));
+  });
+
+  it("prints one copy block above a carousel group", () => {
+    const { container } = render(
+      <ProductDetailMedia
+        blocks={[
+          { type: "IMAGE", url: "a.jpg", altText: "A", groupKey: "set", heading: "Trusted by families", intro: "Slide through real reviews." },
+          { type: "IMAGE", url: "b.jpg", altText: "B", groupKey: "set", heading: "Duplicate" },
+        ]}
+      />,
+    );
+
+    const intros = container.querySelectorAll('[data-testid="detail-module-intro"]');
+    expect(intros).toHaveLength(1);
+    expect(container.querySelector('[data-testid="detail-carousel"]')).not.toBeNull();
+    expect(within(intros[0] as HTMLElement).getByText("Trusted by families")).toBeInTheDocument();
+    expect(within(intros[0] as HTMLElement).getByText("Slide through real reviews.")).toBeInTheDocument();
+    expect(screen.queryByText("Duplicate")).not.toBeInTheDocument();
+  });
+
+  it("adds no copy block when the module has neither heading nor intro", () => {
+    const { container } = render(<ProductDetailMedia blocks={blocks} />);
+    expect(container.querySelector('[data-testid="detail-module-intro"]')).toBeNull();
+  });
+});

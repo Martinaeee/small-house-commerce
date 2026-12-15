@@ -2162,3 +2162,27 @@ it("keeps the carousel group key through the PATCH serializer", () => {
     undefined,
   ]);
 });
+
+it("keeps trimmed heading and intro copy and omits blank ones in the serializer", () => {
+  const value = baseValue({
+    detailBlocks: [
+      {
+        type: "IMAGE",
+        url: "/uploads/a.jpg",
+        altText: "",
+        heading: "  Customer reviews  ",
+        intro: "  What buyers say.  ",
+        sortOrder: "0",
+      },
+      { type: "IMAGE", url: "/uploads/b.jpg", altText: "", heading: "   ", intro: "", sortOrder: "1" },
+    ],
+  });
+  const result = serializeFormValue(value, (key) => String(key));
+  if (!result.ok) throw new Error(result.error);
+  expect(result.value.detailBlocks?.[0]).toMatchObject({
+    heading: "Customer reviews",
+    intro: "What buyers say.",
+  });
+  expect(result.value.detailBlocks?.[1]).not.toHaveProperty("heading");
+  expect(result.value.detailBlocks?.[1]).not.toHaveProperty("intro");
+});

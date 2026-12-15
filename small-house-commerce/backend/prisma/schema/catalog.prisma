@@ -251,6 +251,9 @@ model ProductDetailBlock {
   type      DetailBlockType
   url       String
   altText   String?         @map("alt_text")
+  // Optional copy printed above the module this row starts (or its carousel).
+  heading   String?         @db.VarChar(160)
+  intro     String?         @db.VarChar(600)
   sortOrder Int             @default(0) @map("sort_order")
   createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 

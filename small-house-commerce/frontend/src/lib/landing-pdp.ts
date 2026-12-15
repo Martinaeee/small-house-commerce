@@ -37,6 +37,8 @@ function toDetailBlocks(media: readonly LandingMedia[]): ProductDetailBlock[] {
     url: item.url,
     type: item.type,
     altText: item.altText,
+    ...(item.heading ? { heading: item.heading } : {}),
+    ...(item.intro ? { intro: item.intro } : {}),
     sortOrder: index,
     optionValueId: item.optionValueId,
     variantId: item.variantId,

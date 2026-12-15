@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { visibleFeatureLines } from "@/lib/feature-lines";
 import { groupDetailModules, type DetailBlockLike } from "./pdp-detail-blocks";
 import { DetailCarousel } from "./DetailCarousel";
@@ -15,6 +15,48 @@ function DetailModuleFrame({ children }: { children: ReactNode }): ReactNode {
       className="lg:overflow-hidden lg:rounded-2xl lg:bg-card"
     >
       {children}
+    </div>
+  );
+}
+
+/**
+ * A module's heading/intro lives on its first row in the admin, but any row
+ * of the module may carry it after a reorder — the first non-empty copy wins.
+ */
+function moduleCopy(blocks: readonly DetailBlockLike[]): {
+  heading: string | null;
+  intro: string | null;
+} {
+  return {
+    heading: blocks.map((block) => block.heading?.trim() ?? "").find(Boolean) || null,
+    intro: blocks.map((block) => block.intro?.trim() ?? "").find(Boolean) || null,
+  };
+}
+
+function DetailModuleIntro({
+  heading,
+  intro,
+}: {
+  heading: string | null;
+  intro: string | null;
+}): ReactNode {
+  if (!heading && !intro) return null;
+  return (
+    <div data-testid="detail-module-intro" className="mb-1 mt-5 first:mt-0 lg:mt-3">
+      {heading ? (
+        <h3 className="text-xl font-semibold leading-snug text-ink sm:text-2xl">
+          {heading}
+        </h3>
+      ) : null}
+      {intro ? (
+        <p
+          className={`whitespace-pre-line text-base leading-relaxed text-ink-secondary${
+            heading ? " mt-2" : ""
+          }`}
+        >
+          {intro}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -75,22 +117,28 @@ export function ProductDetailMedia({
           module.kind === "single"
             ? `${module.block.url}-${module.block.type}-${index}`
             : module.groupKey;
+        const copy = moduleCopy(
+          module.kind === "single" ? [module.block] : module.blocks,
+        );
         return (
-          <DetailModuleFrame key={key}>
-            {module.kind === "single" ? (
-              <DetailMedia
-                block={module.block}
-                index={index}
-                fullBleed={fullBleed}
-              />
-            ) : (
-              <DetailCarousel
-                blocks={module.blocks}
-                fullBleed={fullBleed}
-                index={index}
-              />
-            )}
-          </DetailModuleFrame>
+          <Fragment key={key}>
+            <DetailModuleIntro heading={copy.heading} intro={copy.intro} />
+            <DetailModuleFrame>
+              {module.kind === "single" ? (
+                <DetailMedia
+                  block={module.block}
+                  index={index}
+                  fullBleed={fullBleed}
+                />
+              ) : (
+                <DetailCarousel
+                  blocks={module.blocks}
+                  fullBleed={fullBleed}
+                  index={index}
+                />
+              )}
+            </DetailModuleFrame>
+          </Fragment>
         );
       })}
     </div>

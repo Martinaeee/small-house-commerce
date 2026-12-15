@@ -72,6 +72,8 @@ export function deserializeProduct(p: AdminProduct): ProductFormValue {
       type: block.type,
       url: block.url,
       altText: block.altText ?? "",
+      heading: block.heading ?? "",
+      intro: block.intro ?? "",
       sortOrder: String(index),
       ...(block.optionValueId ? { optionValueId: block.optionValueId } : {}),
       ...(block.variantId ? { variantId: block.variantId } : {}),
