@@ -148,6 +148,7 @@ describe("pdp variant rows", () => {
     expect(variantRowMedia(withDriver, variant)).toEqual({
       url: "/white.jpg",
       altText: "white thumb",
+      isOptionThumbnail: true,
     });
 
     const withoutDriverThumb = productWith(
@@ -176,6 +177,7 @@ describe("pdp variant rows", () => {
     expect(variantRowMedia(withoutDriverThumb, variant)).toEqual({
       url: "/size-90.jpg",
       altText: "90 thumb",
+      isOptionThumbnail: true,
     });
 
     const noOptionThumb = productWith(
@@ -195,6 +197,7 @@ describe("pdp variant rows", () => {
     expect(variantRowMedia(noOptionThumb, variant)).toEqual({
       url: "/cover.jpg",
       altText: "Cover photo",
+      isOptionThumbnail: false,
     });
   });
 });

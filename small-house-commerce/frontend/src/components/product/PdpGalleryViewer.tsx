@@ -15,9 +15,9 @@ const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.5;
 
 /**
- * Full-screen phone gallery for the purchase drawer's top thumbnail: swipe
- * between every image of the active variant, tap a thumbnail, and zoom the
- * current image like a marketplace image viewer.
+ * Full-screen phone viewer for the purchase drawer's top thumbnail: shows the
+ * active option thumbnail (or falls back to product gallery images when the
+ * style has no option image), with swipe paging and marketplace-style zoom.
  */
 export function PdpGalleryViewer({
   images,
@@ -260,38 +260,42 @@ export function PdpGalleryViewer({
               +
             </button>
           </div>
-          <span className="text-[11px] text-white/70">Swipe to browse</span>
+          {count > 1 ? (
+            <span className="text-[11px] text-white/70">Swipe to browse</span>
+          ) : null}
         </div>
-        <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
-          {images.map((image, imageIndex) => (
-            <button
-              key={image.id}
-              type="button"
-              aria-label={`View image ${imageIndex + 1}`}
-              aria-current={imageIndex === index}
-              onClick={() => {
-                setIndex(imageIndex);
-                setZoom(1);
-              }}
-              className={`h-12 w-12 shrink-0 overflow-hidden rounded-md border-2 bg-white transition ${
-                imageIndex === index ? "border-white" : "border-transparent opacity-70"
-              }`}
-            >
-              {image.type === "VIDEO" ? (
-                <span className="flex h-full w-full items-center justify-center bg-black text-lg text-white" aria-hidden>
-                  ▶
-                </span>
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={optimizedUploadImage(image.url, 96)}
-                  alt=""
-                  className="h-full w-full object-cover"
-                />
-              )}
-            </button>
-          ))}
-        </div>
+        {count > 1 ? (
+          <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+            {images.map((image, imageIndex) => (
+              <button
+                key={image.id}
+                type="button"
+                aria-label={`View image ${imageIndex + 1}`}
+                aria-current={imageIndex === index}
+                onClick={() => {
+                  setIndex(imageIndex);
+                  setZoom(1);
+                }}
+                className={`h-12 w-12 shrink-0 overflow-hidden rounded-md border-2 bg-white transition ${
+                  imageIndex === index ? "border-white" : "border-transparent opacity-70"
+                }`}
+              >
+                {image.type === "VIDEO" ? (
+                  <span className="flex h-full w-full items-center justify-center bg-black text-lg text-white" aria-hidden>
+                    ▶
+                  </span>
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={optimizedUploadImage(image.url, 96)}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                )}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>,
     document.body,

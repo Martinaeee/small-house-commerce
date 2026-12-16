@@ -330,19 +330,21 @@ export function PdpMobileVariantDrawer({
     activeRow && activeRow.compareAt !== null && activeRow.compareAt > activeRow.price
       ? Math.round(((activeRow.compareAt - activeRow.price) / activeRow.compareAt) * 100)
       : null;
-  const summaryImage =
-    image ??
-    (activeRow?.media
-      ? {
-          id: `variant-row-${activeRow.variant.id}`,
-          url: activeRow.media.url,
-          type: "IMAGE" as const,
-          altText: activeRow.media.altText,
-          sortOrder: 0,
-        }
-      : null);
-  const viewerImages =
-    galleryImages.length > 0
+  const rowImage = activeRow?.media
+    ? {
+        id: `variant-row-${activeRow.variant.id}`,
+        url: activeRow.media.url,
+        type: "IMAGE" as const,
+        altText: activeRow.media.altText,
+        sortOrder: 0,
+      }
+    : null;
+  const activeOptionImage =
+    activeRow?.media?.isOptionThumbnail ? rowImage : null;
+  const summaryImage = activeOptionImage ?? image ?? rowImage;
+  const viewerImages = activeOptionImage
+    ? [activeOptionImage]
+    : galleryImages.length > 0
       ? galleryImages
       : summaryImage
         ? [summaryImage]

@@ -2440,7 +2440,7 @@ describe("mobile PDP purchase layout", () => {
     expect(navigation.push).not.toHaveBeenCalled();
   });
 
-  it("lets every style carry its own quantity and follows the active row in the summary and gallery", async () => {
+  it("lets every style carry its own quantity and follows the active row's option thumbnail in the summary", async () => {
     installDesktopViewport(false);
     installMediaFetch();
     const user = userEvent.setup();
@@ -2452,6 +2452,10 @@ describe("mobile PDP purchase layout", () => {
     expect(within(summary).getByTestId("price")).toHaveTextContent("₱100.00");
     expect(within(summary).getByText("₱130.00")).toBeInTheDocument();
     expect(within(summary).getByText("Save 23%")).toBeInTheDocument();
+    expect(within(summary).getByRole("img", { name: "Red fabric" })).toHaveAttribute(
+      "src",
+      expect.stringContaining("red-thumb.jpg"),
+    );
     expect(within(dialog).getByTestId("variant-qty-red-small")).toHaveTextContent("1");
     expect(within(dialog).getByTestId("variant-qty-blue-large")).toHaveTextContent("0");
 
@@ -2462,11 +2466,9 @@ describe("mobile PDP purchase layout", () => {
     const updatedSummary = within(dialog).getByTestId("drawer-summary");
     expect(within(updatedSummary).getByTestId("price")).toHaveTextContent("₱120.00");
     expect(within(updatedSummary).queryByText("Save 23%")).toBeNull();
-    await waitFor(() =>
-      expect(within(updatedSummary).getByRole("img", { name: "Blue chair one" })).toHaveAttribute(
-        "src",
-        expect.stringContaining("blue-1.jpg"),
-      ),
+    expect(within(updatedSummary).getByRole("img", { name: "Blue fabric" })).toHaveAttribute(
+      "src",
+      expect.stringContaining("blue-thumb.jpg"),
     );
 
     await user.click(within(dialog).getByRole("button", { name: "Increase Blue / Large quantity" }));
@@ -2531,11 +2533,64 @@ describe("mobile PDP purchase layout", () => {
     );
   });
 
-  it("opens the active style gallery full screen from the summary thumbnail with zoom and paging", async () => {
+  it("opens the selected option's thumbnail full screen from the summary thumbnail with zoom", async () => {
     installDesktopViewport(false);
     installMediaFetch();
     const user = userEvent.setup();
     renderPdp({ variantId: "blue-large" });
+
+    await user.click(screen.getByRole("button", { name: "Choose product options" }));
+    const dialog = screen.getByRole("dialog");
+    const summary = within(dialog).getByTestId("drawer-summary");
+    expect(within(summary).getByRole("img", { name: "Blue fabric" })).toHaveAttribute(
+      "src",
+      expect.stringContaining("blue-thumb.jpg"),
+    );
+    expect(within(dialog).queryByRole("img", { name: "Blue chair one" })).toBeNull();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "View larger image of Blue / Large" }),
+    );
+    const viewer = screen.getByRole("dialog", { name: "Chair images" });
+    expect(within(viewer).getByText("1 / 1")).toBeInTheDocument();
+    expect(within(viewer).getByRole("img", { name: "Blue fabric" })).toBeVisible();
+    expect(within(viewer).queryByRole("button", { name: "Next image" })).toBeNull();
+    expect(within(viewer).queryByText("Swipe to browse")).toBeNull();
+    expect(within(viewer).getByTestId("variant-gallery-zoom")).toHaveTextContent("100%");
+    await user.click(within(viewer).getByRole("button", { name: "Zoom in" }));
+    expect(within(viewer).getByTestId("variant-gallery-zoom")).toHaveTextContent("150%");
+
+    await user.click(within(viewer).getByRole("button", { name: "Close image gallery" }));
+    expect(screen.queryByRole("dialog", { name: "Chair images" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Chair" })).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Red / Small" }));
+    await waitFor(() =>
+      expect(
+        within(within(dialog).getByTestId("drawer-summary")).getByRole("img", { name: "Red fabric" }),
+      ).toHaveAttribute("src", expect.stringContaining("red-thumb.jpg")),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "View larger image of Red / Small" }),
+    );
+    const redViewer = screen.getByRole("dialog", { name: "Chair images" });
+    expect(within(redViewer).getByText("1 / 1")).toBeInTheDocument();
+    expect(within(redViewer).getByRole("img", { name: "Red fabric" })).toBeVisible();
+  });
+
+  it("falls back to product gallery images when the active style has no option thumbnail", async () => {
+    installDesktopViewport(false);
+    installMediaFetch();
+    const user = userEvent.setup();
+    const noOptionThumbnails = structuredClone(product);
+    for (const option of noOptionThumbnails.options) {
+      for (const value of option.values) {
+        value.thumbnailUrl = null;
+        value.thumbnailAlt = null;
+      }
+    }
+    noOptionThumbnails.initialMediaSet = blueMedia;
+    renderPdp({ item: noOptionThumbnails, variantId: "blue-large" });
 
     await user.click(screen.getByRole("button", { name: "Choose product options" }));
     const dialog = screen.getByRole("dialog");
@@ -2550,19 +2605,9 @@ describe("mobile PDP purchase layout", () => {
     );
     const viewer = screen.getByRole("dialog", { name: "Chair images" });
     expect(within(viewer).getByText("1 / 2")).toBeInTheDocument();
-    expect(within(viewer).getByRole("img", { name: "Blue chair one" })).toBeVisible();
-    expect(within(viewer).getByTestId("variant-gallery-zoom")).toHaveTextContent("100%");
-    await user.click(within(viewer).getByRole("button", { name: "Zoom in" }));
-    expect(within(viewer).getByTestId("variant-gallery-zoom")).toHaveTextContent("150%");
-
     await user.click(within(viewer).getByRole("button", { name: "Next image" }));
     expect(within(viewer).getByText("2 / 2")).toBeInTheDocument();
     expect(within(viewer).getByRole("img", { name: "Blue chair two" })).toBeVisible();
-    expect(within(viewer).getByTestId("variant-gallery-zoom")).toHaveTextContent("100%");
-
-    await user.click(within(viewer).getByRole("button", { name: "Close image gallery" }));
-    expect(screen.queryByRole("dialog", { name: "Chair images" })).toBeNull();
-    expect(screen.getByRole("dialog", { name: "Chair" })).toBeInTheDocument();
   });
 
   it("marks out-of-stock rows and keeps their quantity stepper unavailable", async () => {

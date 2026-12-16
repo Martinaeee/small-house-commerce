@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HIDDEN_FEATURE_PREFIX } from "@/lib/feature-lines";
+import { DETAIL_CAROUSEL_AUTO_ROTATE_MS } from "./DetailCarousel";
 import { ProductDetailBody, ProductDetailMedia } from "./ProductDetailBody";
 
 const blocks = [
@@ -208,6 +209,68 @@ describe("ProductDetailMedia carousel groups", () => {
     expect(container.querySelectorAll('[data-testid="detail-carousel"]')).toHaveLength(1);
     expect(container.querySelectorAll("img[data-detail-index]")).toHaveLength(1);
     expect(screen.getByAltText("A")).toBeInTheDocument();
+  });
+});
+
+describe("DetailCarousel auto-rotation", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const groupedBlocks = [
+    { type: "IMAGE" as const, url: "a.jpg", altText: "A", groupKey: "set" },
+    { type: "IMAGE" as const, url: "b.jpg", altText: "B", groupKey: "set" },
+    { type: "IMAGE" as const, url: "c.jpg", altText: "C", groupKey: "set" },
+  ];
+
+  it("advances grouped detail slides automatically and loops back to the first", () => {
+    vi.useFakeTimers();
+    const { container } = render(<ProductDetailMedia blocks={groupedBlocks} />);
+    const carousel = container.querySelector('[data-testid="detail-carousel"]') as HTMLElement;
+    const dots = within(carousel).getAllByRole("button", { name: /Go to detail image \d/ });
+    expect(dots[0]).toHaveAttribute("aria-current", "true");
+
+    act(() => {
+      vi.advanceTimersByTime(DETAIL_CAROUSEL_AUTO_ROTATE_MS - 1);
+    });
+    expect(dots[0]).toHaveAttribute("aria-current", "true");
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(dots[1]).toHaveAttribute("aria-current", "true");
+
+    act(() => {
+      vi.advanceTimersByTime(DETAIL_CAROUSEL_AUTO_ROTATE_MS);
+    });
+    expect(dots[2]).toHaveAttribute("aria-current", "true");
+
+    act(() => {
+      vi.advanceTimersByTime(DETAIL_CAROUSEL_AUTO_ROTATE_MS);
+    });
+    expect(dots[0]).toHaveAttribute("aria-current", "true");
+  });
+
+  it("does not auto-rotate when the visitor prefers reduced motion", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockReturnValue({
+        matches: true,
+        media: "(prefers-reduced-motion: reduce)",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    );
+    const { container } = render(<ProductDetailMedia blocks={groupedBlocks} />);
+    const carousel = container.querySelector('[data-testid="detail-carousel"]') as HTMLElement;
+    const dots = within(carousel).getAllByRole("button", { name: /Go to detail image \d/ });
+
+    act(() => {
+      vi.advanceTimersByTime(DETAIL_CAROUSEL_AUTO_ROTATE_MS * 3);
+    });
+    expect(dots[0]).toHaveAttribute("aria-current", "true");
   });
 });
 

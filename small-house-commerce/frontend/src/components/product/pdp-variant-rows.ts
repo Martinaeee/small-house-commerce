@@ -5,6 +5,8 @@ import { comparePositionThenId } from "@/lib/product-selection";
 export interface VariantRowMedia {
   url: string;
   altText: string | null;
+  /** True when the image comes from the variant's option value, not the product cover. */
+  isOptionThumbnail: boolean;
 }
 
 export interface VariantRow {
@@ -40,11 +42,14 @@ export function variantRowMedia(
     return {
       url: chosen.value.thumbnailUrl,
       altText: chosen.value.thumbnailAlt ?? chosen.value.label,
+      isOptionThumbnail: true,
     };
   }
 
   const cover = productCoverMedia(product);
-  return cover ? { url: cover.url, altText: cover.altText } : null;
+  return cover
+    ? { url: cover.url, altText: cover.altText, isOptionThumbnail: false }
+    : null;
 }
 
 /** One sellable style per active, priced variant, keeping catalog order. */
