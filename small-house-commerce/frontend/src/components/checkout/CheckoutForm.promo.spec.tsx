@@ -681,7 +681,7 @@ describe("CheckoutForm mobile summary order", () => {
     expect(
       postal.compareDocumentPosition(landmark) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(street).toHaveClass("h-10", "text-base", "placeholder:text-base");
+    expect(street).toHaveClass("h-10", "text-sm", "leading-5");
   });
 
   it("opens the address dialog when PLACE ORDER fails validation", async () => {

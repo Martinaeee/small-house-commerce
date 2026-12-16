@@ -9,6 +9,11 @@ import { installDesktopViewport } from "@/test/desktop-viewport";
 import { PdpPurchaseProvider, usePdpPurchase } from "./PdpPurchaseProvider";
 import { ProductOptionSelector } from "./ProductOptionSelector";
 import { PdpClient } from "./PdpClient";
+import { clearCheckoutDraft, readCheckoutDraft } from "@/lib/checkoutDraft";
+import {
+  grantNewsletterCode,
+  onNewsletterOfferRequest,
+} from "@/components/newsletter/newsletterOfferChannel";
 
 /**
  * Minimal Next navigation stand-in. Like Next's shallow History integration,
@@ -60,6 +65,8 @@ vi.mock("@/components/site/SiteSettingsProvider", () => ({
     supportEmail: "help@example.com",
     supportHours: "Daily",
     backInStockEnabled: true,
+    newsletterOfferAvailable: true,
+    newsletterOfferTitle: "Subscribe and get ₱99 off your first order",
   }),
 }));
 vi.mock("@/lib/tracking", () => ({
@@ -310,6 +317,9 @@ function installMediaFetch() {
     const url = String(input);
     if (url.includes("variantId=blue-large")) return jsonResponse(blueMedia);
     if (url.includes("variantId=red-small")) return jsonResponse(redMedia);
+    if (url.includes("/psgc/barangays")) {
+      return jsonResponse({ city: "Caloocan", barangays: [] });
+    }
     throw new Error(`Unexpected request: ${url}`);
   });
 }
@@ -341,6 +351,44 @@ function renderPdp({
         hideSellingPoints={hideSellingPoints}
       />
     </PdpPurchaseProvider>,
+  );
+}
+
+async function fillDrawerDeliveryDetails(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: HTMLElement,
+) {
+  if (!screen.queryByRole("dialog", { name: "New Address" })) {
+    await user.click(within(dialog).getByTestId("drawer-open-address"));
+  }
+  const addressDialog = await screen.findByRole("dialog", { name: "New Address" });
+  await user.type(
+    within(addressDialog).getByRole("textbox", { name: /Full Name/i }),
+    "Ana Santos",
+  );
+  await user.type(
+    within(addressDialog).getByRole("textbox", { name: /Phone Number/i }),
+    "09171234567",
+  );
+  await user.click(within(addressDialog).getByTestId("checkout-region-trigger"));
+  await user.click(
+    within(within(addressDialog).getByRole("listbox")).getAllByRole("button")[0],
+  );
+  await user.click(
+    within(within(addressDialog).getByRole("listbox")).getAllByRole("button")[0],
+  );
+  await user.click(within(addressDialog).getByTestId("checkout-region-trigger"));
+  await user.type(
+    within(addressDialog).getByRole("textbox", { name: /Street Name/i }),
+    "123 Mabini St",
+  );
+  await user.click(within(addressDialog).getByTestId("checkout-address-submit"));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "New Address" })).not.toBeInTheDocument(),
+  );
+  await user.type(
+    within(dialog).getByRole("textbox", { name: "Order note" }),
+    "Call before delivery",
   );
 }
 
@@ -404,6 +452,9 @@ let popStateSync: (() => void) | null = null;
 
 beforeEach(() => {
   installDesktopViewport();
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+  clearCheckoutDraft();
   clearProductMediaCacheForTests();
   navigation.push.mockReset();
   navigation.replace.mockReset();
@@ -1565,7 +1616,7 @@ describe("PDP option confirmation and deep links", () => {
     expect(cart.openPicker).not.toHaveBeenCalled();
   });
 
-  it("routes a mobile single-SKU Order Now through the drawer before checkout", async () => {
+  it("validates the New Address dialog and sends a mobile single-SKU Order Now to the further confirmation step", async () => {
     const single = {
       ...product,
       id: "single-product",
@@ -1579,17 +1630,132 @@ describe("PDP option confirmation and deep links", () => {
       availableMediaScopes: { optionValueIds: [], variantIds: [] },
     };
     installDesktopViewport(false);
+    installMediaFetch();
     const user = userEvent.setup();
     renderPdp({ item: single });
 
     await user.click(screen.getByTestId("sticky-order-now"));
-    const dialog = screen.getByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "ORDER NOW" }));
+    const addressDialog = await screen.findByRole("dialog", { name: "New Address" });
+    await user.click(within(addressDialog).getByTestId("checkout-address-submit"));
 
-    expect(navigation.push).toHaveBeenCalledWith(
-      expect.stringContaining("/checkout?skuId=sku-red-small"),
-    );
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(within(addressDialog).getByText("Please enter your name.")).toBeInTheDocument();
+    expect(within(addressDialog).getByText("Please enter your mobile number.")).toBeInTheDocument();
+    expect(within(addressDialog).getByText("Please enter your province.")).toBeInTheDocument();
+    expect(within(addressDialog).getByText("Please enter your full address.")).toBeInTheDocument();
+
+    const drawer = screen.getByRole("dialog", { name: product.name });
+    await fillDrawerDeliveryDetails(user, drawer);
+    await user.click(within(drawer).getByRole("button", { name: "ORDER NOW" }));
+
+    expect(navigation.push).toHaveBeenCalledWith("/checkout/confirm");
     expect(cart.openPicker).not.toHaveBeenCalled();
+    const draft = readCheckoutDraft();
+    expect(draft?.customer).toMatchObject({
+      name: "Ana Santos",
+      phone: "09171234567",
+      province: "Metro Manila",
+      streetAddress: "123 Mabini St",
+    });
+    expect(draft?.customer.city).toBeTruthy();
+    expect(draft?.customerNote).toBe("Call before delivery");
+    expect(draft?.paymentMethod).toBe("COD");
+    expect(draft?.selection).toMatchObject({
+      kind: "PDP_INLINE",
+      productSlug: "chair",
+      items: [{ skuId: "sku-red-small", quantity: 1 }],
+    });
+    expect(tracking.track).toHaveBeenCalledWith(
+      "InitiateCheckout",
+      expect.objectContaining({ content_ids: ["sku-red-small"], value: 100, currency: "PHP" }),
+      expect.objectContaining({ eventID: expect.any(String) }),
+    );
+    expect(tracking.trackCustom).toHaveBeenCalledWith(
+      "variant_confirm",
+      expect.objectContaining({ sku_id: "sku-red-small", source: "PDP" }),
+    );
+  });
+
+  it("places the checkout-style address card and New Address dialog above the summary without a Select options title", async () => {
+    installDesktopViewport(false);
+    installMediaFetch();
+    const user = userEvent.setup();
+    renderPdp({ variantId: "red-small" });
+
+    await user.click(screen.getByRole("button", { name: "Choose product options" }));
+    const dialog = screen.getByRole("dialog", { name: product.name });
+    expect(within(dialog).queryByRole("heading", { name: "Select options" })).toBeNull();
+    expect(within(dialog).getByTestId("drawer-need-help")).toHaveTextContent("09293714113");
+    expect(within(dialog).getByTestId("drawer-need-help")).not.toHaveTextContent("9am–6pm");
+    expect(within(dialog).getByRole("textbox", { name: "Order note" })).toBeInTheDocument();
+
+    const addressCard = within(dialog)
+      .getByTestId("drawer-open-address")
+      .closest("section") as HTMLElement;
+    expect(within(addressCard).getByText("Delivery Address")).toBeInTheDocument();
+    expect(
+      within(addressCard).getByText("No delivery address yet — add one to continue."),
+    ).toBeInTheDocument();
+    const summary = within(dialog).getByTestId("drawer-summary");
+    expect(
+      addressCard.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await user.click(within(addressCard).getByTestId("drawer-open-address"));
+    const addressDialog = await screen.findByRole("dialog", { name: "New Address" });
+    expect(within(addressDialog).queryByRole("textbox", { name: /email/i })).toBeNull();
+    expect(within(addressDialog).getByRole("textbox", { name: /Full Name/i })).toBeInTheDocument();
+    expect(within(addressDialog).getByRole("textbox", { name: /Phone Number/i })).toBeInTheDocument();
+    expect(within(addressDialog).getByTestId("checkout-region-trigger")).toHaveTextContent(
+      "Region, Province, City, Barangay",
+    );
+    expect(within(addressDialog).getByRole("textbox", { name: /Street Name/i })).toBeInTheDocument();
+  });
+
+  it("shows the subscriber discount under the drawer price and applies the revealed code to the order draft", async () => {
+    installDesktopViewport(false);
+    installMediaFetch();
+    const user = userEvent.setup();
+    const offerRequested = vi.fn();
+    const stop = onNewsletterOfferRequest(offerRequested);
+    renderPdp({ variantId: "red-small" });
+
+    await user.click(screen.getByRole("button", { name: "Choose product options" }));
+    const dialog = screen.getByRole("dialog");
+    const offer = within(dialog).getByTestId("drawer-subscribe-offer");
+    expect(offer).toHaveTextContent("-₱99");
+    expect(offer).toHaveTextContent("Use");
+    expect(offer).not.toHaveAttribute("data-applied");
+    await user.click(offer);
+    expect(offerRequested).toHaveBeenCalledTimes(1);
+    stop();
+
+    act(() => grantNewsletterCode("WELCOME59"));
+    const applied = await within(dialog).findByTestId("drawer-subscribe-offer");
+    expect(applied).toHaveAttribute("data-applied", "true");
+    expect(applied).toHaveTextContent("Subscriber discount applied");
+
+    await fillDrawerDeliveryDetails(user, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "ORDER NOW" }));
+    expect(readCheckoutDraft()?.promoCode).toBe("WELCOME59");
+  });
+
+  it("keeps the address card and order note out of the add-to-cart only drawer", async () => {
+    installDesktopViewport(false);
+    installMediaFetch();
+    const user = userEvent.setup();
+    renderPdp({ variantId: "red-small" });
+
+    await user.click(screen.getByTestId("sticky-add-to-cart"));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByTestId("drawer-open-address")).toBeNull();
+    expect(within(dialog).queryByTestId("drawer-need-help")).toBeNull();
+    expect(within(dialog).queryByRole("textbox", { name: "Order note" })).toBeNull();
+    expect(within(dialog).getByTestId("drawer-subscribe-offer")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Close options" }));
+    await user.click(screen.getByRole("button", { name: "Choose product options" }));
+    expect(within(screen.getByRole("dialog")).getByTestId("drawer-open-address")).toBeInTheDocument();
   });
 
   it("removes only an invalid variant param and returns to ordinary unselected state", async () => {
@@ -2133,12 +2299,19 @@ describe("mobile PDP purchase layout", () => {
     renderPdp({ variantId: "red-small" });
 
     await user.click(screen.getByTestId(trigger));
-    const dialog = screen.getByRole("dialog");
+    if (trigger === "sticky-order-now") {
+      const addressDialog = await screen.findByRole("dialog", { name: "New Address" });
+      await user.click(within(addressDialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "New Address" })).not.toBeInTheDocument(),
+      );
+    }
+    const dialog = screen.getByRole("dialog", { name: product.name });
     expect(within(dialog).getByRole("button", { name: expected })).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: absent })).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Close options" }));
     await user.click(screen.getByRole("button", { name: "Choose product options" }));
-    const allOptions = screen.getByRole("dialog");
+    const allOptions = screen.getByRole("dialog", { name: product.name });
     expect(within(allOptions).getByRole("button", { name: "ADD TO CART" })).toBeInTheDocument();
     expect(within(allOptions).getByRole("button", { name: "ORDER NOW" })).toBeInTheDocument();
     expect(cart.addItem).not.toHaveBeenCalled();
@@ -2156,14 +2329,16 @@ describe("mobile PDP purchase layout", () => {
 
     const info = screen.getByTestId("pdp-mobile-info");
     expect(within(info).getByTestId("price")).toHaveTextContent("₱100.00");
-    expect(within(info).getByText("80+ sold")).toBeInTheDocument();
+    expect(within(info).getByText("500+ sold")).toBeInTheDocument();
     expect(within(info).getByText("₱200.00")).toHaveClass("line-through");
     expect(within(info).queryByText(/% OFF/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Choose product options" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByTestId("price")).toHaveTextContent("₱100.00");
-    expect(within(dialog).getByText("80+ sold")).toBeInTheDocument();
-    expect(within(dialog).getByText("₱200.00")).toHaveClass("line-through");
+    const summary = within(dialog).getByTestId("drawer-summary");
+    expect(within(summary).getByTestId("price")).toHaveTextContent("₱100.00");
+    expect(within(summary).getByText("500+ sold")).toBeInTheDocument();
+    expect(within(summary).getByText("₱200.00")).toHaveClass("line-through");
+    expect(within(summary).getByText("Save 50%")).toBeInTheDocument();
     expect(within(dialog).queryByText(/% OFF/)).toBeNull();
   });
 
@@ -2176,7 +2351,7 @@ describe("mobile PDP purchase layout", () => {
     const campaign = renderPdp({ item: { ...discounted, pdpBannerEnabled: true, pdpBannerText: "11.11 LIMITED-TIME SALE" }, variantId: "red-small" });
     const info = screen.getByTestId("pdp-mobile-info");
     expect(within(info).getByTestId("price")).toHaveClass("text-sale");
-    expect(within(info).getByText("80+ sold")).toHaveAttribute("data-sale", "true");
+    expect(within(info).getByText("500+ sold")).toHaveAttribute("data-sale", "true");
     campaign.unmount();
 
     // The product page prices in the sale red with or without a campaign;
@@ -2184,7 +2359,7 @@ describe("mobile PDP purchase layout", () => {
     renderPdp({ item: discounted, variantId: "red-small" });
     const plain = screen.getByTestId("pdp-mobile-info");
     expect(within(plain).getByTestId("price")).toHaveClass("text-sale");
-    expect(within(plain).getByText("80+ sold")).not.toHaveAttribute("data-sale");
+    expect(within(plain).getByText("500+ sold")).not.toHaveAttribute("data-sale");
   });
 
   it("leaves purchase actions only in the fixed bar instead of repeating them below the summary", () => {
@@ -2199,21 +2374,18 @@ describe("mobile PDP purchase layout", () => {
     expect(within(sticky).getByRole("button", { name: "ORDER NOW" })).toBeInTheDocument();
   });
 
-  it.each([
-    ["Foldable Desk with Wood-Grain Top", "Foldable Desk with…"],
-    ["Oak Coffee Table", "Oak Coffee Table"],
-    ["Chair", "Chair"],
-  ])("uses only the first three product-name words in the drawer title for %s", async (name, visibleTitle) => {
+  it("omits the Select options title while keeping the full product name as the dialog label", async () => {
     installDesktopViewport(false);
     installMediaFetch();
     const user = userEvent.setup();
-    renderPdp({ item: { ...product, name } });
+    renderPdp({ item: { ...product, name: "Foldable Desk with Wood-Grain Top" } });
     await user.click(screen.getByRole("button", { name: "Choose product options" }));
 
-    const dialog = screen.getByRole("dialog", { name });
-    const heading = within(dialog).getByRole("heading", { level: 2, name });
-    expect(heading.textContent).toBe(visibleTitle);
-    expect(within(dialog).queryByText("Choose your options")).toBeNull();
+    const dialog = screen.getByRole("dialog", { name: "Foldable Desk with Wood-Grain Top" });
+    expect(within(dialog).queryByRole("heading", { name: "Select options" })).toBeNull();
+    expect(within(dialog).getByTestId("drawer-need-help")).toHaveTextContent("09293714113");
+    expect(within(dialog).getByTestId("drawer-open-address")).toBeInTheDocument();
+    expect(within(dialog).getByText("Style · 3 options")).toBeInTheDocument();
   });
 
   it("drops the phone drawer when the viewport becomes desktop instead of reviving it later", async () => {
@@ -2241,9 +2413,8 @@ describe("mobile PDP purchase layout", () => {
     await user.click(screen.getByRole("button", { name: "Choose product options" }));
     const dialog = screen.getByRole("dialog");
     expect(screen.queryByTestId("sticky-buy")).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Blue" }));
-    await user.click(within(dialog).getByRole("button", { name: "Large" }));
-    expect(within(dialog).getByText("Blue / Large")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Blue / Large" }));
+    expect(within(dialog).getByTestId("drawer-summary")).toHaveTextContent("₱120.00");
     await user.click(within(dialog).getByRole("button", { name: "Close options" }));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -2260,13 +2431,157 @@ describe("mobile PDP purchase layout", () => {
     expect(screen.queryByTestId("pdp-buy-row")).not.toBeInTheDocument();
     await user.click(screen.getByTestId("sticky-add-to-cart"));
     const dialog = screen.getByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Increase quantity" }));
+    await user.click(within(dialog).getByRole("button", { name: "Increase Red / Small quantity" }));
     await user.click(within(dialog).getByRole("button", { name: "ADD TO CART" }));
     await waitFor(() => expect(cart.addItem).toHaveBeenCalledWith(
       { skuId: "sku-red-small", quantity: 2 },
       expect.anything(),
     ));
     expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("lets every style carry its own quantity and follows the active row in the summary and gallery", async () => {
+    installDesktopViewport(false);
+    installMediaFetch();
+    const user = userEvent.setup();
+    renderPdp({ variantId: "red-small" });
+
+    await user.click(screen.getByRole("button", { name: "Choose product options" }));
+    const dialog = screen.getByRole("dialog");
+    const summary = within(dialog).getByTestId("drawer-summary");
+    expect(within(summary).getByTestId("price")).toHaveTextContent("₱100.00");
+    expect(within(summary).getByText("₱130.00")).toBeInTheDocument();
+    expect(within(summary).getByText("Save 23%")).toBeInTheDocument();
+    expect(within(dialog).getByTestId("variant-qty-red-small")).toHaveTextContent("1");
+    expect(within(dialog).getByTestId("variant-qty-blue-large")).toHaveTextContent("0");
+
+    await user.click(within(dialog).getByRole("button", { name: "Blue / Large" }));
+    expect(within(dialog).getByRole("button", { name: "Blue / Large" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByTestId("variant-qty-red-small")).toHaveTextContent("1");
+    expect(within(dialog).getByTestId("variant-qty-blue-large")).toHaveTextContent("1");
+    const updatedSummary = within(dialog).getByTestId("drawer-summary");
+    expect(within(updatedSummary).getByTestId("price")).toHaveTextContent("₱120.00");
+    expect(within(updatedSummary).queryByText("Save 23%")).toBeNull();
+    await waitFor(() =>
+      expect(within(updatedSummary).getByRole("img", { name: "Blue chair one" })).toHaveAttribute(
+        "src",
+        expect.stringContaining("blue-1.jpg"),
+      ),
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "Increase Blue / Large quantity" }));
+    expect(within(dialog).getByTestId("variant-qty-blue-large")).toHaveTextContent("2");
+    expect(within(dialog).getByTestId("drawer-total")).toHaveTextContent("Total · 3 items");
+    expect(within(dialog).getByTestId("drawer-total")).toHaveTextContent("₱340.00");
+
+    await user.click(within(dialog).getByRole("button", { name: "ADD TO CART" }));
+    await waitFor(() => expect(cart.addItem).toHaveBeenCalledTimes(2));
+    expect(cart.addItem).toHaveBeenNthCalledWith(
+      1,
+      { skuId: "sku-red-small", quantity: 1 },
+      { openDrawer: false },
+    );
+    expect(cart.addItem).toHaveBeenNthCalledWith(
+      2,
+      { skuId: "sku-blue-large", quantity: 2 },
+      { openDrawer: true },
+    );
+  });
+
+  it("writes every style quantity into the PDP_INLINE order draft and tracks the combined checkout", async () => {
+    installDesktopViewport(false);
+    installMediaFetch();
+    const user = userEvent.setup();
+    renderPdp({ variantId: "red-small" });
+
+    await user.click(screen.getByRole("button", { name: "Choose product options" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Increase Blue / Large quantity" }));
+    await user.click(within(dialog).getByRole("button", { name: "Increase Blue / Large quantity" }));
+    await fillDrawerDeliveryDetails(user, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "ORDER NOW" }));
+
+    await waitFor(() =>
+      expect(navigation.push).toHaveBeenCalledWith("/checkout/confirm"),
+    );
+    expect(readCheckoutDraft()?.selection).toMatchObject({
+      kind: "PDP_INLINE",
+      productSlug: "chair",
+      items: [
+        { skuId: "sku-red-small", quantity: 1 },
+        { skuId: "sku-blue-large", quantity: 2 },
+      ],
+    });
+    expect(tracking.track).toHaveBeenCalledWith(
+      "InitiateCheckout",
+      expect.objectContaining({
+        content_ids: ["sku-red-small", "sku-blue-large"],
+        value: 340,
+        currency: "PHP",
+      }),
+      expect.objectContaining({ eventID: expect.any(String) }),
+    );
+    expect(tracking.trackCustom).toHaveBeenCalledWith(
+      "variant_confirm",
+      expect.objectContaining({ sku_id: "sku-red-small", source: "PDP" }),
+    );
+    expect(tracking.trackCustom).toHaveBeenCalledWith(
+      "variant_confirm",
+      expect.objectContaining({ sku_id: "sku-blue-large", source: "PDP" }),
+    );
+  });
+
+  it("opens the active style gallery full screen from the summary thumbnail with zoom and paging", async () => {
+    installDesktopViewport(false);
+    installMediaFetch();
+    const user = userEvent.setup();
+    renderPdp({ variantId: "blue-large" });
+
+    await user.click(screen.getByRole("button", { name: "Choose product options" }));
+    const dialog = screen.getByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(within(dialog).getByTestId("drawer-summary")).getByRole("img", { name: "Blue chair one" }),
+      ).toHaveAttribute("src", expect.stringContaining("blue-1.jpg")),
+    );
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "View larger image of Blue / Large" }),
+    );
+    const viewer = screen.getByRole("dialog", { name: "Chair images" });
+    expect(within(viewer).getByText("1 / 2")).toBeInTheDocument();
+    expect(within(viewer).getByRole("img", { name: "Blue chair one" })).toBeVisible();
+    expect(within(viewer).getByTestId("variant-gallery-zoom")).toHaveTextContent("100%");
+    await user.click(within(viewer).getByRole("button", { name: "Zoom in" }));
+    expect(within(viewer).getByTestId("variant-gallery-zoom")).toHaveTextContent("150%");
+
+    await user.click(within(viewer).getByRole("button", { name: "Next image" }));
+    expect(within(viewer).getByText("2 / 2")).toBeInTheDocument();
+    expect(within(viewer).getByRole("img", { name: "Blue chair two" })).toBeVisible();
+    expect(within(viewer).getByTestId("variant-gallery-zoom")).toHaveTextContent("100%");
+
+    await user.click(within(viewer).getByRole("button", { name: "Close image gallery" }));
+    expect(screen.queryByRole("dialog", { name: "Chair images" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Chair" })).toBeInTheDocument();
+  });
+
+  it("marks out-of-stock rows and keeps their quantity stepper unavailable", async () => {
+    installDesktopViewport(false);
+    installMediaFetch();
+    const user = userEvent.setup();
+    renderPdp({ variantId: "red-small" });
+
+    await user.click(screen.getByRole("button", { name: "Choose product options" }));
+    const dialog = screen.getByRole("dialog");
+    const row = within(dialog).getByRole("button", { name: "Red / Large" }).closest("[data-out-of-stock]");
+    expect(row).toHaveAttribute("data-out-of-stock", "true");
+    expect(within(dialog).getByRole("button", { name: "Increase Red / Large quantity" })).toBeDisabled();
+    expect(within(dialog).getByText("Out of stock")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Red / Large" }));
+    const summary = within(dialog).getByTestId("drawer-summary");
+    expect(within(summary).getByTestId("price")).toHaveTextContent("₱110.00");
+    expect(within(summary).getByText("Out of stock")).toBeInTheDocument();
   });
 
   it("freezes the drawer options while an add is being submitted", async () => {
@@ -2285,7 +2600,7 @@ describe("mobile PDP purchase layout", () => {
 
     // The request already points at the red SKU; switching to Blue mid-flight
     // would desync the cart line from what is on screen.
-    const blue = within(dialog).getByRole("button", { name: "Blue" });
+    const blue = within(dialog).getByRole("button", { name: "Blue / Large" });
     expect(blue).toBeDisabled();
     await user.click(blue);
     expect(blue).not.toHaveAttribute("aria-pressed", "true");

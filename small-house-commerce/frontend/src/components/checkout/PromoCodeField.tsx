@@ -34,6 +34,8 @@ export interface PromoCodeFieldProps {
   onInputChange?: (value: string, edited?: boolean) => void;
   /** Secondary entry (the subscriber code link) rendered on the toggle row. */
   trailing?: ReactNode;
+  /** Runs validation for a code already in the draft without rendering UI. */
+  headless?: boolean;
 }
 
 /**
@@ -54,6 +56,7 @@ export function PromoCodeField({
   onCheckingChange,
   onInputChange,
   trailing,
+  headless = false,
 }: PromoCodeFieldProps) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState(initialCode);
@@ -243,6 +246,8 @@ export function PromoCodeField({
     onCheckingRef.current?.(false);
     onAppliedRef.current?.(null);
   }
+
+  if (headless) return null;
 
   return (
     <div className="mt-3 border-t border-border pt-3">

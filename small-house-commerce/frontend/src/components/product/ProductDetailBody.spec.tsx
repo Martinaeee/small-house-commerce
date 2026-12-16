@@ -212,9 +212,10 @@ describe("ProductDetailMedia carousel groups", () => {
 });
 
 describe("ProductDetailMedia module heading and intro", () => {
-  it("renders a heading and intro above the module that carries them", () => {
+  it("renders centered copy and the module media as one full-width phone block", () => {
     const { container } = render(
       <ProductDetailMedia
+        fullBleed
         blocks={[
           { type: "IMAGE", url: "a.jpg", altText: "A" },
           { type: "IMAGE", url: "b.jpg", altText: "B", heading: "Real customer reviews", intro: "What buyers say." },
@@ -224,13 +225,25 @@ describe("ProductDetailMedia module heading and intro", () => {
 
     const intros = container.querySelectorAll('[data-testid="detail-module-intro"]');
     expect(intros).toHaveLength(1);
-    expect(within(intros[0] as HTMLElement).getByRole("heading", { name: "Real customer reviews" })).toBeInTheDocument();
-    expect(within(intros[0] as HTMLElement).getByText("What buyers say.")).toBeInTheDocument();
-    expect(intros[0]!.previousElementSibling).toContainElement(screen.getByAltText("A"));
-    expect(intros[0]!.nextElementSibling).toContainElement(screen.getByAltText("B"));
+    const intro = intros[0] as HTMLElement;
+    expect(intro).toHaveClass("text-center");
+    expect(within(intro).getByRole("heading", { name: "Real customer reviews" })).toBeInTheDocument();
+    expect(within(intro).getByText("What buyers say.")).toBeInTheDocument();
+
+    const moduleCard = intro.closest('[data-testid="detail-module"]') as HTMLElement;
+    expect(moduleCard).not.toBeNull();
+    expect(moduleCard).toHaveClass("overflow-hidden", "bg-card", "-mx-4", "w-[calc(100%+2rem)]");
+    expect(moduleCard.className).toContain("sm:rounded-2xl");
+    expect(within(moduleCard).getByAltText("B")).toBeInTheDocument();
+    expect(moduleCard).not.toContainElement(screen.getByAltText("A"));
+
+    // The image fills the full-width module without breaking out a second time.
+    expect(within(moduleCard).getByAltText("B").className).toContain("w-full");
+    expect(within(moduleCard).getByAltText("B").className).not.toContain("-mx-4");
+    expect(screen.getByAltText("A").className).toContain("-mx-4");
   });
 
-  it("prints one copy block above a carousel group", () => {
+  it("prints one card with copy and the carousel group it introduces", () => {
     const { container } = render(
       <ProductDetailMedia
         blocks={[
@@ -242,7 +255,9 @@ describe("ProductDetailMedia module heading and intro", () => {
 
     const intros = container.querySelectorAll('[data-testid="detail-module-intro"]');
     expect(intros).toHaveLength(1);
-    expect(container.querySelector('[data-testid="detail-carousel"]')).not.toBeNull();
+    const moduleCard = intros[0]!.closest('[data-testid="detail-module"]') as HTMLElement;
+    expect(moduleCard).not.toBeNull();
+    expect(moduleCard.querySelector('[data-testid="detail-carousel"]')).not.toBeNull();
     expect(within(intros[0] as HTMLElement).getByText("Trusted by families")).toBeInTheDocument();
     expect(within(intros[0] as HTMLElement).getByText("Slide through real reviews.")).toBeInTheDocument();
     expect(screen.queryByText("Duplicate")).not.toBeInTheDocument();

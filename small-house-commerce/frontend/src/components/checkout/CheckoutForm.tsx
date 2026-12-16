@@ -34,6 +34,11 @@ import { CheckoutTrustStrip } from "./CheckoutTrustStrip";
 import { checkoutQueryString } from "./checkoutItems";
 import { PromoCodeField, type AppliedPromo } from "./PromoCodeField";
 import { CheckoutAddressDialog } from "./CheckoutAddressDialog";
+import { DeliveryAddressCard } from "./DeliveryAddressCard";
+import {
+  CUSTOMER_SERVICE_PHONE,
+  CUSTOMER_SERVICE_PHONE_TEL,
+} from "@/lib/support-contact";
 import { PAYMENT_METHOD_LABELS, PaymentMethodSelector, usePaymentMethods } from "./PaymentMethodSelector";
 import { NewsletterOfferPrompt } from "@/components/newsletter/NewsletterOfferPrompt";
 
@@ -102,7 +107,7 @@ function CheckoutLoading({ label }: { label: string }) {
 
 export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment }: CheckoutFormProps) {
   const router = useRouter();
-  const { messengerUrl, supportEmail, supportHours } = useSiteSettings();
+  const { messengerUrl, supportEmail } = useSiteSettings();
   const [errors, setErrors] = useState<Partial<Record<CheckoutField, string>>>({});
 
   const [form, setForm] = useState({
@@ -752,57 +757,32 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
             {supportEmail}
           </a>
           {" · "}
-          {supportHours}
+          <a href={CUSTOMER_SERVICE_PHONE_TEL} className="text-cta hover:underline">
+            {CUSTOMER_SERVICE_PHONE}
+          </a>
         </p>
       </div>
 
       <div className="flex flex-col gap-4">
         {/* 1. Delivery address — a compact card; the address itself is edited
             in the New Address dialog (Shopee layout). */}
-        <section className="overflow-hidden rounded-lg border border-border bg-card" aria-label="Delivery address">
-          <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2 sm:px-4">
-            <h2 className="flex items-center gap-1.5 text-[15px] font-semibold text-ink">
-              <svg viewBox="0 0 24 24" className="h-4 w-4 text-cta" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-                <path d="M12 21s7-5.1 7-11a7 7 0 1 0-14 0c0 5.9 7 11 7 11z" strokeLinejoin="round" />
-                <circle cx="12" cy="10" r="2.5" />
-              </svg>
-              Delivery Address
-            </h2>
-            <button
-              type="button"
-              data-testid="checkout-open-address"
-              onClick={() => {
-                addressOpenTriggerRef.current = "manual";
-                setAddressOpen(true);
-              }}
-              className="text-[13px] font-medium text-cta hover:underline"
-            >
-              {addressReady ? "Change" : "Add address"}
-            </button>
-          </div>
-          <div className="px-3 py-2.5 sm:px-4">
-            {addressReady ? (
-              <>
-                <p className="text-[13px] font-semibold text-ink">
-                  {form.name}
-                  <span className="font-normal text-ink-secondary"> · {form.phone}</span>
-                </p>
-                <p className="mt-0.5 text-[13px] leading-5 text-ink-secondary">
-                  {[form.streetAddress, form.barangay, form.city, form.province, form.postalCode]
-                    .filter(Boolean)
-                    .join(", ")}
-                </p>
-                {form.landmark ? (
-                  <p className="mt-0.5 text-xs text-ink-muted">Landmark: {form.landmark}</p>
-                ) : null}
-              </>
-            ) : (
-              <p className="text-[13px] text-ink-secondary">
-                No delivery address yet — add one to continue.
-              </p>
-            )}
-          </div>
-        </section>
+        <DeliveryAddressCard
+          values={{
+            name: form.name,
+            phone: form.phone,
+            province: form.province,
+            city: form.city,
+            barangay: form.barangay,
+            postalCode: form.postalCode,
+            streetAddress: form.streetAddress,
+            landmark: form.landmark,
+          }}
+          addressReady={addressReady}
+          onOpen={() => {
+            addressOpenTriggerRef.current = "manual";
+            setAddressOpen(true);
+          }}
+        />
 
         {/* 2. Order summary — a compact receipt by default; expanding reveals
             the full line detail, the remaining money rows and the offer. */}

@@ -7,7 +7,15 @@ import type { CheckoutLine } from "./checkoutItems";
 import { optimizedUploadImage } from "@/lib/image-url";
 import { videoPlaybackUrl } from "@/lib/video-url";
 
-function PreviewRow({ line, compact = false }: { line: CheckoutLine; compact?: boolean }) {
+function PreviewRow({
+  line,
+  compact = false,
+  showFullName = false,
+}: {
+  line: CheckoutLine;
+  compact?: boolean;
+  showFullName?: boolean;
+}) {
   // Structured option pairs are authoritative on the checkout line; the
   // legacy variant text is the fallback (legacy cart rows, optionless SKUs).
   const optionsText =
@@ -45,7 +53,7 @@ function PreviewRow({ line, compact = false }: { line: CheckoutLine; compact?: b
         <Link
           href={`/products/${line.slug}`}
           className={`${
-            compact ? "line-clamp-1" : "line-clamp-2"
+            showFullName ? "break-words" : compact ? "line-clamp-1" : "line-clamp-2"
           } text-sm font-medium text-ink hover:text-cta`}
         >
           {line.name}
@@ -82,9 +90,11 @@ function PreviewRow({ line, compact = false }: { line: CheckoutLine; compact?: b
 export function OrderPreview({
   lines,
   compact = false,
+  showFullName = false,
 }: {
   lines: CheckoutLine[];
   compact?: boolean;
+  showFullName?: boolean;
 }) {
   return (
     <ul
@@ -92,7 +102,7 @@ export function OrderPreview({
       className="divide-y divide-border"
     >
       {lines.map((line) => (
-        <PreviewRow key={line.key} line={line} compact={compact} />
+        <PreviewRow key={line.key} line={line} compact={compact} showFullName={showFullName} />
       ))}
     </ul>
   );

@@ -54,7 +54,7 @@ function MediaView({ media, id, detail }: { media: readonly LandingMedia[]; id: 
   // Detail media carries the editor's carousel groups; gallery stays a grid.
   if (detail) return <ProductDetailMedia blocks={media.map((item) => ({ type: item.type, url: item.url, altText: item.altText, heading: item.heading ?? null, intro: item.intro ?? null, groupKey: item.groupKey ?? null }))} />;
   return <>
-    <ProductGallery images={images} active={active} onSelect={setActive} onOpenLightbox={setLightbox} />
+    <ProductGallery images={images} active={active} paused={lightbox !== null} onSelect={setActive} onOpenLightbox={setLightbox} />
     {lightbox !== null && images.length > 0 && <ProductLightbox images={images} productName="Product gallery" index={lightbox} onClose={() => setLightbox(null)} onNavigate={setLightbox} />}
   </>;
 }

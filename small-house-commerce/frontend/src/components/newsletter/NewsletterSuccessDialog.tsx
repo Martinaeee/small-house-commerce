@@ -65,7 +65,7 @@ export function NewsletterSuccessDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/60 px-3 py-5 backdrop-blur-[2px] sm:px-4"
+      className="fixed inset-0 z-[85] flex items-center justify-center bg-ink/60 px-3 py-5 backdrop-blur-[2px] sm:px-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

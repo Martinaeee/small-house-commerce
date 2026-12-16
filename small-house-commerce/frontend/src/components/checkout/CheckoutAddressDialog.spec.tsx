@@ -77,18 +77,22 @@ describe("CheckoutAddressDialog barangay loading", () => {
     ).toBeInTheDocument();
   });
 
-  it("keeps the search and postal controls at 16px so iOS does not zoom on focus", async () => {
+  it("matches the region selector's field typography inside every input", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(barangayResponse(["Barangay 1"])));
     renderDialog();
     await openRegionPicker();
 
+    expect(screen.getByTestId("checkout-region-trigger")).toHaveClass("text-sm");
+    for (const id of [
+      "checkout-name",
+      "checkout-phone",
+      "checkout-address",
+      "checkout-postal-code",
+      "checkout-landmark",
+    ]) {
+      expect(document.getElementById(id)).toHaveClass("text-sm", "leading-5");
+    }
     expect(screen.getByPlaceholderText("Search barangay")).toHaveClass("text-base");
-    expect(document.getElementById("checkout-address")).toHaveClass(
-      "text-base",
-      "placeholder:text-base",
-    );
-    expect(document.getElementById("checkout-postal-code")).toHaveClass("text-base");
-    expect(document.getElementById("checkout-landmark")).toHaveClass("text-base");
   });
 
   it("records the region-picker funnel so blocked shoppers can be diagnosed", async () => {

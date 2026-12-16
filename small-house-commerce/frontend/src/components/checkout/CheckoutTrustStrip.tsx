@@ -1,5 +1,4 @@
 "use client";
-import { useSiteSettings } from "@/components/site/SiteSettingsProvider";
 
 // 24x24 viewBox 内联 SVG，stroke=currentColor，风格同 PdpClient 货车 glyph。
 const icons = {
@@ -9,24 +8,15 @@ const icons = {
   calendar: (
     <path d="M4 5h16v16H4z M4 9h16 M8 3v4 M16 3v4" />
   ),
-  bubble: (
-    <path d="M4 5h16v11H11l-4 4v-4H4z" />
-  ),
-  shield: (
-    <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z M9 12l2 2 4-4" />
-  ),
 } as const;
 
 interface TrustItem { icon: keyof typeof icons; label: string }
 const TRUST_ITEMS: TrustItem[] = [
   { icon: "banknote", label: "COD & Free Shipping" },
   { icon: "calendar", label: "Delivery {range}" },
-  { icon: "bubble", label: "Support {hours}" },
-  { icon: "shield", label: "Inspect at delivery · 48h exchange for defects" },
 ];
 
 export function CheckoutTrustStrip({ deliveryRange }: { deliveryRange: string }) {
-  const { supportHours } = useSiteSettings();
   return (
     <ul
       data-testid="checkout-trust-strip"
@@ -40,9 +30,7 @@ export function CheckoutTrustStrip({ deliveryRange }: { deliveryRange: string })
           <span>
             {item.label === "Delivery {range}"
               ? `Delivery ${deliveryRange}`
-              : item.label === "Support {hours}"
-                ? `Support ${supportHours}`
-                : item.label}
+              : item.label}
           </span>
         </li>
       ))}
