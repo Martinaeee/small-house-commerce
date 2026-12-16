@@ -1107,6 +1107,7 @@ export interface VariantCardImage {
 export interface VariantCardMedia {
   cover: VariantCardImage | null;
   hover: VariantCardImage | null;
+  thumbnail?: VariantCardImage | null;
 }
 
 export interface AdminVariant {

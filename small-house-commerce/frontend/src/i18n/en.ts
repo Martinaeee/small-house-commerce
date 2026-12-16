@@ -2437,6 +2437,7 @@ export const en: Record<ZhKey, string> = {
     "Duplicate SKU code {code} (two variants share the same code).",
   product_graph_swatch_invalid: "Swatch hex must be a #rrggbb color.",
   product_graph_thumbnail_invalid: "Option thumbnail must be a valid image URL.",
+  product_graph_variant_thumbnail_invalid: "Combination thumbnail must be a valid image URL.",
   product_graph_media_url_invalid:
     "Scoped media URL must be a valid http(s) or /uploads/… URL.",
 
@@ -2531,6 +2532,10 @@ export const en: Record<ZhKey, string> = {
   product_matrix_empty:
     "No candidates: enable an option group and add at least one value to list every combination.",
   product_matrix_col_variant: "Variant",
+  product_matrix_col_thumbnail: "Combination thumbnail",
+  product_matrix_thumbnail_aria: "Combination thumbnail for {name}",
+  product_matrix_thumbnail_hint: "Set one per specific combination (for example Black / 80X60cm). When empty, it falls back to the option thumbnail, then the product cover.",
+  product_matrix_thumbnail_help: "Combination thumbnail help",
   product_matrix_col_sku_code: "SKU code",
   product_matrix_col_price: "Price ₱",
   product_matrix_col_compare_at: "Compare-at ₱",

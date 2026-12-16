@@ -148,7 +148,7 @@ describe("pdp variant rows", () => {
     expect(variantRowMedia(withDriver, variant)).toEqual({
       url: "/white.jpg",
       altText: "white thumb",
-      isOptionThumbnail: true,
+      isVariantThumbnail: true,
     });
 
     const withoutDriverThumb = productWith(
@@ -177,7 +177,7 @@ describe("pdp variant rows", () => {
     expect(variantRowMedia(withoutDriverThumb, variant)).toEqual({
       url: "/size-90.jpg",
       altText: "90 thumb",
-      isOptionThumbnail: true,
+      isVariantThumbnail: true,
     });
 
     const noOptionThumb = productWith(
@@ -197,7 +197,60 @@ describe("pdp variant rows", () => {
     expect(variantRowMedia(noOptionThumb, variant)).toEqual({
       url: "/cover.jpg",
       altText: "Cover photo",
-      isOptionThumbnail: false,
+      isVariantThumbnail: false,
+    });
+  });
+
+  it("prefers the combination's own thumbnail over option thumbnails and cover", () => {
+    const variant = {
+      id: "combo",
+      name: "White / 90cm",
+      position: 0,
+      combinationKey: "color:white|size:90",
+      optionValueIds: ["white", "90"],
+      thumbnail: {
+        type: "IMAGE" as const,
+        url: "/combo-white-90.jpg",
+        altText: null,
+      },
+      sku: null,
+    };
+    const product = productWith(
+      [
+        {
+          id: "color",
+          kind: "COLOR",
+          name: "Color",
+          position: 0,
+          presentation: "SWATCH",
+          isMediaDriver: true,
+          values: values({ white: "/white.jpg" }),
+        },
+        {
+          id: "size",
+          kind: "SIZE",
+          name: "Size",
+          position: 1,
+          presentation: "IMAGE",
+          isMediaDriver: false,
+          values: values({ "90": "/size-90.jpg" }),
+        },
+      ],
+      [variant],
+    );
+    expect(variantRowMedia(product, variant)).toEqual({
+      url: "/combo-white-90.jpg",
+      altText: "White / 90cm",
+      isVariantThumbnail: true,
+    });
+
+    const withoutComboThumbnail = productWith(product.options, [
+      { ...variant, thumbnail: { type: "IMAGE", url: "", altText: null } },
+    ]);
+    expect(variantRowMedia(withoutComboThumbnail, withoutComboThumbnail.variants[0]!)).toEqual({
+      url: "/white.jpg",
+      altText: "white thumb",
+      isVariantThumbnail: true,
     });
   });
 });

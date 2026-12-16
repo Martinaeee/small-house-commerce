@@ -374,6 +374,51 @@ describe('ProductsService card media batches', () => {
     expect(result.variants[1]).not.toHaveProperty('cardMedia');
   });
 
+  it('exposes each variant combination thumbnail without leaking raw card media', async () => {
+    const row = cardProduct('combo');
+    const variants = row.variants as Array<{ id: string; cardMedia: VariantCardMedia }>;
+    variants[0]!.cardMedia.thumbnail = {
+      type: 'IMAGE', url: '/uploads/combo-red.webp', altText: 'Red 80',
+    };
+    variants[1]!.cardMedia.thumbnail = {
+      type: 'IMAGE', url: '/uploads/combo-blue.webp', altText: null,
+    };
+    const prisma = createPrismaMock([row], null, cardScopedMedia('combo'));
+    const [listed] = await createService(prisma).storefrontByIds(['combo']);
+    expect(listed.variants[0]).toMatchObject({
+      id: 'combo-red',
+      thumbnail: { type: 'IMAGE', url: '/uploads/combo-red.webp', altText: 'Red 80' },
+    });
+    expect(listed.variants[1]).toMatchObject({
+      id: 'combo-blue',
+      thumbnail: { type: 'IMAGE', url: '/uploads/combo-blue.webp', altText: null },
+    });
+    expect(listed.variants[2]).toHaveProperty('thumbnail', null);
+    for (const variant of listed.variants) expect(variant).not.toHaveProperty('cardMedia');
+    expect(listed.cardMedia).toMatchObject({
+      displayVariantId: 'combo-red',
+      unselected: { cover: { url: '/uploads/combo-red-card.webp' } },
+    });
+
+    const pdp = await createService(prisma).storefrontGetBySlug('combo');
+    expect(pdp.variants[0]).toMatchObject({
+      id: 'combo-red',
+      thumbnail: { type: 'IMAGE', url: '/uploads/combo-red.webp', altText: 'Red 80' },
+    });
+    for (const variant of pdp.variants) expect(variant).not.toHaveProperty('cardMedia');
+  });
+
+  it('rejects stored malformed thumbnails instead of exposing arbitrary card fields', async () => {
+    const row = cardProduct('bad-thumb');
+    const variants = row.variants as Array<{ id: string; cardMedia: VariantCardMedia }>;
+    variants[0]!.cardMedia.thumbnail = {
+      type: 'IMAGE', url: '/uploads/combo.webp', altText: null, supplierCost: 1,
+    } as VariantCardMedia['thumbnail'];
+    const [listed] = await createService(createPrismaMock([row], null, cardScopedMedia('bad-thumb'))).storefrontByIds(['bad-thumb']);
+    expect(listed.variants[0]).toHaveProperty('thumbnail', null);
+    expect(JSON.stringify(listed)).not.toContain('supplierCost');
+  });
+
   it('strips editing snapshots from PDP variants while keeping the PDP gallery response', async () => {
     const row = cardProduct('pdp');
     row.images = [...row.images as MockScopedMedia[], ...cardScopedMedia('pdp')];

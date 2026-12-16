@@ -339,11 +339,11 @@ export function PdpMobileVariantDrawer({
         sortOrder: 0,
       }
     : null;
-  const activeOptionImage =
-    activeRow?.media?.isOptionThumbnail ? rowImage : null;
-  const summaryImage = activeOptionImage ?? image ?? rowImage;
-  const viewerImages = activeOptionImage
-    ? [activeOptionImage]
+  const activeVariantThumbnail =
+    activeRow?.media?.isVariantThumbnail ? rowImage : null;
+  const summaryImage = activeVariantThumbnail ?? image ?? rowImage;
+  const viewerImages = activeVariantThumbnail
+    ? [activeVariantThumbnail]
     : galleryImages.length > 0
       ? galleryImages
       : summaryImage

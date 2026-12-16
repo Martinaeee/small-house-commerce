@@ -131,6 +131,49 @@ describe("VariantMatrix", () => {
     return initial;
   }
 
+  it("saves a combination thumbnail per candidate row without overwriting another combination", async () => {
+    const user = userEvent.setup();
+    const initial = dimensionGraph(2);
+    initial.variants = initial.variants.slice(0, 1);
+    initial.variants[0]!.cardMedia = {
+      cover: { type: "IMAGE", url: "/uploads/red-cover.webp", altText: "Red cover" },
+      hover: null,
+    };
+    render(
+      <Harness
+        candidates={buildVariantCandidates(initial)}
+        initial={initial}
+      />,
+    );
+
+    const redInput = screen.getByLabelText("Variant 1 的组合缩略图");
+    await user.type(redInput, "/uploads/red-combo.webp");
+    expect(draftVariants()).toHaveLength(1);
+    expect(draftVariants()[0]!.cardMedia).toEqual({
+      cover: { type: "IMAGE", url: "/uploads/red-cover.webp", altText: "Red cover" },
+      hover: null,
+      thumbnail: { type: "IMAGE", url: "/uploads/red-combo.webp", altText: null },
+    });
+
+    const blueInput = screen.getByLabelText("Variant 2 的组合缩略图");
+    await user.type(blueInput, "/uploads/blue-combo.webp");
+    const rows = draftVariants();
+    expect(rows).toHaveLength(2);
+    const red = rows.find((row) => row.id === "variant-1")!;
+    const blue = rows.find((row) => row.id === undefined)!;
+    expect(blue.cardMedia).toEqual({
+      cover: null,
+      hover: null,
+      thumbnail: { type: "IMAGE", url: "/uploads/blue-combo.webp", altText: null },
+    });
+    expect(blue.combinationKey).not.toBe(red.combinationKey);
+    expect(red.cardMedia).toEqual({
+      cover: { type: "IMAGE", url: "/uploads/red-cover.webp", altText: "Red cover" },
+      hover: null,
+      thumbnail: { type: "IMAGE", url: "/uploads/red-combo.webp", altText: null },
+    });
+  });
+
   describe("SKU product dimension editing", () => {
     const parent = { width: 100, depth: 50, height: 70 };
     const dimensions = { productWidth: 120, productDepth: 60, productHeight: 75 };

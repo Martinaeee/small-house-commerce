@@ -603,14 +603,16 @@ export function cardGraphFromLegacyForm(value: ProductFormValue): AdminCatalogGr
 export function setVariantCardImage(
   draft: AdminCatalogGraphDraft,
   variantRef: EntityRef,
-  slot: "cover" | "hover",
+  slot: "cover" | "hover" | "thumbnail",
   image: VariantCardImage | null,
 ): void {
   const variant = draft.variants.find(row => rowKey(row) === rowKey(variantRef));
   if (!variant) return;
+  const existing = variant.cardMedia;
   variant.cardMedia = {
-    cover: variant.cardMedia?.cover ?? null,
-    hover: variant.cardMedia?.hover ?? null,
+    cover: existing?.cover ?? null,
+    hover: existing?.hover ?? null,
+    ...(existing?.thumbnail !== undefined ? { thumbnail: existing.thumbnail } : {}),
     [slot]: image === null ? null : structuredClone(image),
   };
 }
@@ -955,7 +957,7 @@ export function removeSupersededDefaultVariant(draft: AdminCatalogGraphDraft): v
       value === null || value === undefined,
     )
   )) return;
-  if (variant.cardMedia?.cover || variant.cardMedia?.hover) return;
+  if (variant.cardMedia?.cover || variant.cardMedia?.hover || variant.cardMedia?.thumbnail) return;
   if (draft.media.some(row => row.variantRef?.clientKey === "variant-")) return;
 
   // The no-options candidate is hidden once real option combinations exist.
@@ -1210,7 +1212,7 @@ function cardMediaChanged(
 ): boolean {
   if (draft === undefined) return false;
   if (original == null || draft === null) return (original ?? null) !== draft;
-  return (["cover", "hover"] as const).some(slot => {
+  return (["cover", "hover", "thumbnail"] as const).some(slot => {
     const before = original[slot];
     const after = draft[slot];
     return before?.type !== after?.type || before?.url !== after?.url || before?.altText !== after?.altText;

@@ -2578,6 +2578,62 @@ describe("mobile PDP purchase layout", () => {
     expect(within(redViewer).getByRole("img", { name: "Red fabric" })).toBeVisible();
   });
 
+  it("uses each combination's own thumbnail before a shared option thumbnail", async () => {
+    installDesktopViewport(false);
+    installMediaFetch();
+    const user = userEvent.setup();
+    const comboThumbs = structuredClone(product);
+    comboThumbs.variants.find((variant) => variant.id === "red-small")!.thumbnail = {
+      type: "IMAGE",
+      url: "/red-small-combo.jpg",
+      altText: "Red small combo",
+    };
+    comboThumbs.variants.find((variant) => variant.id === "blue-large")!.thumbnail = {
+      type: "IMAGE",
+      url: "/blue-large-combo.jpg",
+      altText: null,
+    };
+    renderPdp({ item: comboThumbs, variantId: "red-small" });
+
+    await user.click(screen.getByRole("button", { name: "Choose product options" }));
+    const dialog = screen.getByRole("dialog");
+    const summary = within(dialog).getByTestId("drawer-summary");
+    expect(within(summary).getByRole("img", { name: "Red small combo" })).toHaveAttribute(
+      "src",
+      expect.stringContaining("red-small-combo.jpg"),
+    );
+    expect(within(summary).queryByRole("img", { name: "Red fabric" })).toBeNull();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "View larger image of Red / Small" }),
+    );
+    let viewer = screen.getByRole("dialog", { name: "Chair images" });
+    expect(within(viewer).getByText("1 / 1")).toBeInTheDocument();
+    expect(within(viewer).getByRole("img", { name: "Red small combo" })).toBeVisible();
+    await user.click(within(viewer).getByRole("button", { name: "Close image gallery" }));
+
+    await user.click(within(dialog).getByRole("button", { name: "Blue / Large" }));
+    await waitFor(() =>
+      expect(
+        within(within(dialog).getByTestId("drawer-summary")).getByRole("img", { name: "Blue / Large" }),
+      ).toHaveAttribute("src", expect.stringContaining("blue-large-combo.jpg")),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "View larger image of Blue / Large" }),
+    );
+    viewer = screen.getByRole("dialog", { name: "Chair images" });
+    expect(within(viewer).getByText("1 / 1")).toBeInTheDocument();
+    expect(within(viewer).getByRole("img", { name: "Blue / Large" })).toBeVisible();
+    await user.click(within(viewer).getByRole("button", { name: "Close image gallery" }));
+
+    await user.click(within(dialog).getByRole("button", { name: "Red / Large" }));
+    await waitFor(() =>
+      expect(
+        within(within(dialog).getByTestId("drawer-summary")).getByRole("img", { name: "Red fabric" }),
+      ).toHaveAttribute("src", expect.stringContaining("red-thumb.jpg")),
+    );
+  });
+
   it("falls back to product gallery images when the active style has no option thumbnail", async () => {
     installDesktopViewport(false);
     installMediaFetch();

@@ -5,8 +5,8 @@ import { comparePositionThenId } from "@/lib/product-selection";
 export interface VariantRowMedia {
   url: string;
   altText: string | null;
-  /** True when the image comes from the variant's option value, not the product cover. */
-  isOptionThumbnail: boolean;
+  /** True when the image is specific to the variant, not the product cover. */
+  isVariantThumbnail: boolean;
 }
 
 export interface VariantRow {
@@ -19,13 +19,23 @@ export interface VariantRow {
 }
 
 /**
- * Row thumbnail: the media-driver option value's image first, then any option
- * value image on the variant (e.g. SIZE diagrams), then the product cover.
+ * Row thumbnail: the combination's own thumbnail first, then the media-driver
+ * option value's image, then any option value image on the variant (e.g. SIZE
+ * diagrams), then the product cover.
  */
 export function variantRowMedia(
   product: Product,
   variant: StorefrontProductVariant,
 ): VariantRowMedia | null {
+  const combinationThumbnailUrl = variant.thumbnail?.url?.trim();
+  if (combinationThumbnailUrl) {
+    return {
+      url: combinationThumbnailUrl,
+      altText: variant.thumbnail?.altText ?? variant.name,
+      isVariantThumbnail: true,
+    };
+  }
+
   const options = [...product.options].sort(comparePositionThenId);
   const candidates = options
     .map((option) => ({
@@ -42,13 +52,13 @@ export function variantRowMedia(
     return {
       url: chosen.value.thumbnailUrl,
       altText: chosen.value.thumbnailAlt ?? chosen.value.label,
-      isOptionThumbnail: true,
+      isVariantThumbnail: true,
     };
   }
 
   const cover = productCoverMedia(product);
   return cover
-    ? { url: cover.url, altText: cover.altText, isOptionThumbnail: false }
+    ? { url: cover.url, altText: cover.altText, isVariantThumbnail: false }
     : null;
 }
 

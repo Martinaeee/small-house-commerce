@@ -30,6 +30,7 @@ const MESSAGES: Record<AdminProductIssueMessageKey, string> = {
   product_graph_superseded_default: "「{name}」是加选项前遗留的款式，不匹配当前选项；请在款式矩阵中检查并移除。不要为它补填 SKU。",
   product_graph_swatch_invalid: "色块颜色必须是 #rrggbb 格式。",
   product_graph_thumbnail_invalid: "选项缩略图必须是有效的图片网址。",
+  product_graph_variant_thumbnail_invalid: "组合缩略图必须是有效的图片网址。",
   product_graph_media_url_invalid: "作用域媒体网址必须是有效的链接。",
   product_issue_detail_active_value_required: "前台至少需要一个可选项。",
   product_issue_detail_duplicate_value_label: "重名说明。",
@@ -212,6 +213,40 @@ describe("collectGraphIssues", () => {
     expect(issues[0].tab).toBe("media");
     expect(issues[0].highlightKey).toBe("media-1");
     expect(issues[0].message).toBe("作用域媒体网址必须是有效的链接。");
+  });
+
+  it("flags an invalid combination thumbnail against its variant row", () => {
+    const issues = collectGraphIssues(
+      draft({
+        options: [],
+        variants: [
+          {
+            clientKey: "variant-k0",
+            name: "Variant 1",
+            position: 0,
+            combinationKey: "k0",
+            optionValueRefs: [],
+            cardMedia: {
+              cover: null,
+              hover: null,
+              thumbnail: { type: "IMAGE", url: "not-a-url", altText: null },
+            },
+            sku: skuDraft("COMBO-1"),
+          },
+        ],
+      }),
+      t,
+    );
+
+    expect(issues).toEqual([
+      {
+        id: "variant-thumbnail:variant-k0",
+        message: "组合缩略图必须是有效的图片网址。",
+        tab: "variants",
+        highlightKey: "variant-k0",
+        actions: [],
+      },
+    ]);
   });
 
   it("flags a priced row without a SKU code against that variant", () => {

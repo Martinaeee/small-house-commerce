@@ -9,8 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { type Product, type StorefrontProductVariant } from "@/lib/api";
-import { productCoverMedia } from "@/lib/product-cover";
+import { type StorefrontProductVariant } from "@/lib/api";
+import { variantRowMedia } from "./pdp-variant-rows";
 import {
   defaultPreferredDeliveryDate,
   manilaWallDate,
@@ -85,31 +85,6 @@ interface CodRow {
   compareAt: number | null;
   available: number;
   media: { url: string; altText: string | null } | null;
-}
-
-/**
- * Row thumbnail: the media-driver option value's thumbnail for the variant's
- * combination, then the product's effective cover — the same resolution the
- * drawer picker uses. Exact variant media is not part of this payload.
- */
-function variantRowMedia(
-  product: Product,
-  variant: StorefrontProductVariant,
-): { url: string; altText: string | null } | null {
-  for (const option of product.options) {
-    if (!option.isMediaDriver) continue;
-    const value = option.values.find((candidate) =>
-      variant.optionValueIds.includes(candidate.id),
-    );
-    if (value?.thumbnailUrl) {
-      return {
-        url: value.thumbnailUrl,
-        altText: value.thumbnailAlt ?? value.label,
-      };
-    }
-  }
-  const cover = productCoverMedia(product);
-  return cover ? { url: cover.url, altText: cover.altText } : null;
 }
 
 function FieldError({

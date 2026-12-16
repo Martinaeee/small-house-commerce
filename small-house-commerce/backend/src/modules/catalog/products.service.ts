@@ -29,7 +29,7 @@ import { presentCatalogGraph } from './catalog-compat.js';
 import { legacyUnmappedCombinationKey } from './catalog-graph.js';
 import { prepareLegacySceneImages } from './product-scene-policy.js';
 import { buildProductCardMedia, type ProductCardMedia } from './product-card-media.js';
-import type { VariantCardMedia } from './variant-card-media.js';
+import { readVariantThumbnail, type VariantCardMedia } from './variant-card-media.js';
 import { validateProductCardReadiness } from './product-card-readiness.js';
 import { validateBundlePublishReadiness } from './bundle-readiness.js';
 import { getBundleAvailabilityForSkus } from '../inventory/bundle-inventory.js';
@@ -1492,7 +1492,10 @@ export class ProductsService {
         ...product,
         ...graph,
         images: graph.images.map(publicStorefrontMedia),
-        variants: graph.variants.map(({ cardMedia: _cardMedia, ...variant }) => variant),
+        variants: graph.variants.map(({ cardMedia, ...variant }) => ({
+          ...variant,
+          thumbnail: readVariantThumbnail(cardMedia),
+        })),
         cardMedia: presentation!.cardMedia,
         effectiveCoverMedia:
           presentation?.effectiveCoverMedia ?? graph.effectiveCoverMedia,
@@ -1807,8 +1810,10 @@ export class ProductsService {
       ...publicProduct,
       ...presented,
       images: presented.images.map(publicStorefrontMedia),
-      variants: presented.variants.map(({ cardMedia: _cardMedia, ...variant }) => ({
-        ...variant, sku: skuByVariant.get(variant.id) ?? null,
+      variants: presented.variants.map(({ cardMedia, ...variant }) => ({
+        ...variant,
+        thumbnail: readVariantThumbnail(cardMedia),
+        sku: skuByVariant.get(variant.id) ?? null,
       })),
       cardMedia: buildProductCardMedia(product.variants.map(variant => ({
         id: variant.id, cardMedia: variant.cardMedia as VariantCardMedia | null,

@@ -2361,6 +2361,7 @@ export const zh = {
   product_graph_sku_code_duplicate: "SKU 编码 {code} 重复（两个款式用了同一个编码）。",
   product_graph_swatch_invalid: "色块颜色必须是 #rrggbb 格式。",
   product_graph_thumbnail_invalid: "选项缩略图必须是有效的图片网址。",
+  product_graph_variant_thumbnail_invalid: "组合缩略图必须是有效的图片网址。",
   product_graph_media_url_invalid: "作用域媒体网址必须是有效的 http(s) 或 /uploads/… 链接。",
 
   // --- Product form: persistent error rail ---
@@ -2477,6 +2478,10 @@ export const zh = {
   product_matrix_bulk_stock_error: "批量库存必须是 0 以上的整数。",
   product_matrix_empty: "没有候选款式：启用选项组并至少添加一个值后，这里会列出全部组合。",
   product_matrix_col_variant: "款式",
+  product_matrix_col_thumbnail: "组合缩略图",
+  product_matrix_thumbnail_aria: "{name} 的组合缩略图",
+  product_matrix_thumbnail_hint: "按具体组合单独设置（例如 Black / 80X60cm）。留空时依次回退到选项小图和商品封面。",
+  product_matrix_thumbnail_help: "组合缩略图说明",
   product_matrix_col_sku_code: "SKU 编码",
   product_matrix_col_price: "售价 ₱",
   product_matrix_col_compare_at: "划线价 ₱",

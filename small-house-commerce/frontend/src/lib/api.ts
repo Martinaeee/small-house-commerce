@@ -188,6 +188,12 @@ export interface StorefrontProductVariant {
   position: number;
   combinationKey: string;
   optionValueIds: string[];
+  /** Optional per-combination image chosen in admin; falls back to option thumbnails. */
+  thumbnail?: {
+    type: "IMAGE";
+    url: string;
+    altText: string | null;
+  } | null;
   sku: StorefrontSku | null;
 }
 
