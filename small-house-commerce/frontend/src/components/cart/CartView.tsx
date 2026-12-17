@@ -619,85 +619,80 @@ export function CartView() {
                               </div>
 
                               <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-start gap-x-2 gap-y-1.5">
-                                  <div className="min-w-0 max-w-full">
-                                    <button
-                                      type="button"
-                                      onClick={(event) =>
-                                        void openVariantPicker(item, event.currentTarget)
-                                      }
-                                      disabled={
-                                        busyId === item.itemId ||
-                                        bulkBusy ||
-                                        item.unavailableReason === "DELISTED"
-                                      }
-                                      aria-label={`Change options for ${item.productName}: ${lineOptionsLabel(item)}, quantity ${item.quantity}`}
-                                      aria-busy={opening || undefined}
-                                      data-testid={`line-options-button-${item.itemId}`}
-                                      className={`inline-flex max-w-full items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 py-1 text-left text-xs text-ink-secondary transition-colors hover:border-cta hover:text-cta disabled:cursor-not-allowed disabled:opacity-50 ${
-                                        opening ? "opacity-60" : ""
-                                      }`}
+                                <div className="min-w-0 max-w-full">
+                                  <button
+                                    type="button"
+                                    onClick={(event) =>
+                                      void openVariantPicker(item, event.currentTarget)
+                                    }
+                                    disabled={
+                                      busyId === item.itemId ||
+                                      bulkBusy ||
+                                      item.unavailableReason === "DELISTED"
+                                    }
+                                    aria-label={`Change options for ${item.productName}: ${lineOptionsLabel(item)}, quantity ${item.quantity}`}
+                                    aria-busy={opening || undefined}
+                                    data-testid={`line-options-button-${item.itemId}`}
+                                    className={`inline-flex max-w-full items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 py-1 text-left text-xs text-ink-secondary transition-colors hover:border-cta hover:text-cta disabled:cursor-not-allowed disabled:opacity-50 ${
+                                      opening ? "opacity-60" : ""
+                                    }`}
+                                  >
+                                    <span
+                                      className="min-w-0 break-words"
+                                      data-testid={`line-options-${item.itemId}`}
                                     >
-                                      <span
-                                        className="min-w-0 break-words"
-                                        data-testid={`line-options-${item.itemId}`}
-                                      >
-                                        {lineOptionsLabel(item)}
-                                        <span className="sr-only"> · SKU: {item.skuCode}</span>
-                                      </span>
-                                      <span
-                                        className="shrink-0 font-semibold text-ink"
-                                        data-testid={`line-quantity-${item.itemId}`}
-                                      >
-                                        ×{item.quantity}
-                                      </span>
-                                      <svg
-                                        viewBox="0 0 16 16"
-                                        className="h-3 w-3 shrink-0"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        strokeWidth="1.8"
-                                        aria-hidden="true"
-                                      >
-                                        <path
-                                          d="m6 3.5 4.5 4.5L6 12.5"
-                                          strokeLinecap="round"
-                                          strokeLinejoin="round"
-                                        />
-                                      </svg>
-                                    </button>
-                                    {statusLabel && (
-                                      <p
-                                        className="mt-1 text-xs font-semibold text-sale"
-                                        data-testid={`item-status-${item.itemId}`}
-                                      >
-                                        {statusLabel}
-                                      </p>
-                                    )}
-                                  </div>
-
-                                  <div className="ml-auto shrink-0 text-right">
-                                    {linePrice !== null && (
-                                      <>
-                                        <div className="text-[15px] font-bold leading-tight text-sale">
-                                          {formatPrice(linePrice)}
-                                        </div>
-                                        {compareLinePrice !== null && (
-                                          <div
-                                            data-testid={`line-compare-${item.itemId}`}
-                                            className="mt-0.5 text-[11px] text-ink-muted line-through"
-                                          >
-                                            {formatPrice(compareLinePrice)}
-                                          </div>
-                                        )}
-                                      </>
-                                    )}
-                                  </div>
+                                      {lineOptionsLabel(item)}
+                                      <span className="sr-only"> · SKU: {item.skuCode}</span>
+                                    </span>
+                                    <span
+                                      className="shrink-0 font-semibold text-ink"
+                                      data-testid={`line-quantity-${item.itemId}`}
+                                    >
+                                      ×{item.quantity}
+                                    </span>
+                                    <svg
+                                      viewBox="0 0 16 16"
+                                      className="h-3 w-3 shrink-0"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="1.8"
+                                      aria-hidden="true"
+                                    >
+                                      <path
+                                        d="m6 3.5 4.5 4.5L6 12.5"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                      />
+                                    </svg>
+                                  </button>
+                                  {statusLabel && (
+                                    <p
+                                      className="mt-1 text-xs font-semibold text-sale"
+                                      data-testid={`item-status-${item.itemId}`}
+                                    >
+                                      {statusLabel}
+                                    </p>
+                                  )}
                                 </div>
 
-                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-muted">
+                                <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                                  {linePrice !== null && (
+                                    <span className="text-[15px] font-bold leading-tight text-sale">
+                                      {formatPrice(linePrice)}
+                                    </span>
+                                  )}
+                                  {compareLinePrice !== null && (
+                                    <span
+                                      data-testid={`line-compare-${item.itemId}`}
+                                      className="text-[11px] text-ink-muted line-through"
+                                    >
+                                      {formatPrice(compareLinePrice)}
+                                    </span>
+                                  )}
                                   {item.unitPrice !== null && item.quantity > 1 && (
-                                    <span>{formatPrice(item.unitPrice)} each</span>
+                                    <span className="text-[11px] text-ink-muted">
+                                      {formatPrice(item.unitPrice)} each
+                                    </span>
                                   )}
                                   <button
                                     type="button"
