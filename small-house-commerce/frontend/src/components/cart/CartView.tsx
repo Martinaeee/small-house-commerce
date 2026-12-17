@@ -340,7 +340,7 @@ export function CartView() {
       <div className="mx-auto flex max-w-[600px] flex-col items-center gap-4 px-4 py-16 text-center">
         <h1 className="text-3xl font-semibold text-ink">Your Cart</h1>
         <p className="text-ink-secondary">Your cart is empty.</p>
-        <ButtonLink href="/collections" variant="primary">
+        <ButtonLink href="/collections/best-sellers" variant="primary">
           Start Shopping
         </ButtonLink>
       </div>
