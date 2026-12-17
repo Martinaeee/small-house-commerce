@@ -807,11 +807,16 @@ export function PdpClient({
         });
         return;
       }
+      const singleVariantDirect =
+        selectableCount === 1 && resolvedVariant !== null;
       if (
-        primaryDerived.purchaseConfirmed &&
+        (primaryDerived.purchaseConfirmed || singleVariantDirect) &&
         resolvedVariant &&
         (intent === "ADD_TO_CART" || primaryDerived.purchasableVariant)
       ) {
+        if (!primaryDerived.purchaseConfirmed) {
+          confirmLine(primaryLine.clientLineId);
+        }
         if (intent === "ADD_TO_CART") void executeAddToCart();
         else executeOrderNow();
         return;
@@ -820,6 +825,7 @@ export function PdpClient({
     },
     [
       purchaseBusy,
+      confirmLine,
       executeAddToCart,
       executeOrderNow,
       openPicker,
@@ -827,6 +833,7 @@ export function PdpClient({
       desktop,
       primaryDerived.purchaseConfirmed,
       primaryDerived.purchasableVariant,
+      primaryLine.clientLineId,
       primaryLine.quantity,
       product,
       resolvedVariant,

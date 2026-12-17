@@ -1586,6 +1586,67 @@ describe("PDP option confirmation and deep links", () => {
     expect(screen.queryByRole("dialog", { name: "Confirm your options" })).not.toBeInTheDocument();
   });
 
+  it("adds a deep-linked single selectable SKU directly without asking to confirm options", async () => {
+    const single = {
+      ...product,
+      id: "single-product",
+      variants: [product.variants[0]],
+      options: product.options.map((option) => ({
+        ...option,
+        values: option.values.filter((value) =>
+          product.variants[0].optionValueIds.includes(value.id),
+        ),
+      })),
+      availableMediaScopes: { optionValueIds: [], variantIds: [] },
+    };
+    installMediaFetch();
+    navigation.search = new URLSearchParams("variant=red-small");
+    window.history.replaceState({}, "", "/products/chair?variant=red-small");
+    const user = userEvent.setup();
+    renderPdp({ item: single, variantId: "red-small" });
+
+    await user.click(screen.getByTestId("add-to-cart"));
+
+    await waitFor(() =>
+      expect(cart.addItem).toHaveBeenCalledWith({
+        skuId: "sku-red-small",
+        quantity: 1,
+      }),
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Confirm your options" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("sends a deep-linked single selectable SKU Order Now straight to checkout", async () => {
+    const single = {
+      ...product,
+      id: "single-product",
+      variants: [product.variants[0]],
+      options: product.options.map((option) => ({
+        ...option,
+        values: option.values.filter((value) =>
+          product.variants[0].optionValueIds.includes(value.id),
+        ),
+      })),
+      availableMediaScopes: { optionValueIds: [], variantIds: [] },
+    };
+    installMediaFetch();
+    navigation.search = new URLSearchParams("variant=red-small");
+    window.history.replaceState({}, "", "/products/chair?variant=red-small");
+    const user = userEvent.setup();
+    renderPdp({ item: single, variantId: "red-small" });
+
+    await user.click(screen.getByTestId("order-now"));
+
+    expect(navigation.push).toHaveBeenCalledWith(
+      "/checkout?skuId=sku-red-small&qty=1&slug=chair",
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Confirm your options" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("routes a mobile single-SKU add through the product drawer so quantity stays explicit", async () => {
     const single = {
       ...product,
