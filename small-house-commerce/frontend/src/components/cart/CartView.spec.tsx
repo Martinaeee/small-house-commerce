@@ -12,8 +12,8 @@ import { CartView } from "./CartView";
  * - lines wear the enriched summary's structured option values, SKU,
  *   quantity badge, and thumbnail (IMAGE or VIDEO) — no product-by-slug image
  *   recovery;
- * - same-product lines are grouped under one title/image with a single
- *   "Add another variant" entry;
+ * - each variant is its own product card with its own title/thumbnail and a
+ *   checkbox placed before the product, plus an "Add another variant" entry;
  * - clicking a variant pill opens the Add to Cart picker prefilled with the
  *   line's variant + quantity (QuickAddView in the desktop drawer; the PDP
  *   phone bottom sheet on mobile), and Confirm replaces the line with one PATCH;
@@ -303,7 +303,7 @@ describe("CartView structured lines", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("groups same-product variants under one product block with one Add another entry", async () => {
+  it("renders same-product variants as separate product cards with the checkbox before the product", async () => {
     apiMock.getCart.mockResolvedValue(
       summary([
         item(),
@@ -325,27 +325,45 @@ describe("CartView structured lines", () => {
     );
     renderCart();
 
-    await screen.findByText("Chair");
-    expect(screen.getAllByTestId(/^cart-group-/)).toHaveLength(2);
-    const chair = screen.getByTestId("cart-group-chair");
-    expect(within(chair).getAllByTestId(/^cart-line-/)).toHaveLength(2);
-    expect(within(chair).getByTestId("add-another-chair")).toHaveTextContent(
+    await screen.findByTestId("cart-line-item-1");
+    // No product-group wrapper: every variant is its own card/row.
+    expect(screen.queryByTestId(/^cart-group-/)).not.toBeInTheDocument();
+    const lines = screen.getAllByTestId(/^cart-line-/);
+    expect(lines).toHaveLength(3);
+
+    const first = screen.getByTestId("cart-line-item-1");
+    const second = screen.getByTestId("cart-line-item-2");
+    const firstCheckbox = within(first).getByRole("checkbox");
+    const firstThumb = first.querySelector("img");
+    expect(firstThumb).not.toBeNull();
+    // DOM order matches the visual order: checkbox -> product thumbnail/title.
+    expect(
+      firstCheckbox.compareDocumentPosition(firstThumb!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(first).getByTestId("add-another-item-1")).toHaveTextContent(
       "Add another variant",
     );
-    expect(within(chair).getByTestId("line-quantity-item-1")).toHaveTextContent("×1");
-    expect(within(chair).getByTestId("line-quantity-item-2")).toHaveTextContent("×1");
-    expect(within(chair).getByTestId("line-options-item-2")).toHaveTextContent(
+    expect(within(first).getByTestId("line-options-item-1")).toHaveTextContent(
+      "Color: Red · Size: Small · SKU: RED-SMALL",
+    );
+    expect(within(first).getByTestId("line-quantity-item-1")).toHaveTextContent("×1");
+    expect(within(second).getByTestId("add-another-item-2")).toBeInTheDocument();
+    expect(within(second).getByTestId("line-quantity-item-2")).toHaveTextContent("×1");
+    expect(within(second).getByTestId("line-options-item-2")).toHaveTextContent(
       "Color: Blue · Size: Large · SKU: BLUE-LARGE",
     );
+    // Each card carries its own product thumbnail.
+    expect(second.querySelector('img[src="/blue-thumb.jpg"]')).not.toBeNull();
   });
 
-  it("renders compact flat product groups with Free Shipping and hides the order summary on phones", async () => {
+  it("renders compact flat product rows with Free Shipping and hides the order summary on phones", async () => {
     renderCart();
 
     await screen.findByText("Chair");
-    const group = screen.getByTestId("cart-group-chair");
-    expect(group).toHaveClass("border-b", "py-4");
-    expect(group).not.toHaveClass("rounded-lg", "bg-card");
+    const row = screen.getByTestId("cart-line-item-1");
+    expect(row).toHaveClass("border-b", "py-4");
+    expect(row).not.toHaveClass("rounded-lg", "bg-card");
     expect(screen.getByTestId("line-shipping-item-1")).toHaveTextContent("Free Shipping");
     expect(screen.getByTestId("line-compare-item-1")).toHaveTextContent("₱130.00");
     expect(screen.getByTestId("mobile-checkout")).toBeInTheDocument();
@@ -496,7 +514,7 @@ describe("CartView change options flow (mobile bottom sheet)", () => {
     renderCart();
 
     await screen.findByText("Chair");
-    const addTrigger = screen.getByTestId("add-another-chair");
+    const addTrigger = screen.getByTestId("add-another-item-1");
     await user.click(addTrigger);
 
     const sheet = await screen.findByRole("dialog", { name: "Chair" });
@@ -522,12 +540,12 @@ describe("CartView change options flow (mobile bottom sheet)", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Chair" })).not.toBeInTheDocument(),
     );
-    const chair = screen.getByTestId("cart-group-chair");
-    expect(within(chair).getAllByTestId(/^cart-line-/)).toHaveLength(2);
-    expect(within(chair).getByTestId("line-options-item-new")).toHaveTextContent(
+    expect(screen.getAllByTestId(/^cart-line-/)).toHaveLength(2);
+    expect(screen.getByTestId("line-options-item-new")).toHaveTextContent(
       "Color: Blue · Size: Large · SKU: BLUE-LARGE",
     );
-    expect(within(chair).getByTestId("line-quantity-item-new")).toHaveTextContent("×1");
+    expect(screen.getByTestId("line-quantity-item-new")).toHaveTextContent("×1");
+    expect(screen.getByTestId("add-another-item-new")).toBeInTheDocument();
     await waitFor(() => expect(addTrigger).toHaveFocus());
   });
 });
@@ -627,7 +645,7 @@ describe("CartView change options flow (desktop drawer)", () => {
     renderCart();
 
     await screen.findByText("Chair");
-    const addTrigger = screen.getByTestId("add-another-chair");
+    const addTrigger = screen.getByTestId("add-another-item-1");
     await user.click(addTrigger);
 
     const picker = await screen.findByRole("dialog", { name: "Add to cart" });
@@ -651,12 +669,12 @@ describe("CartView change options flow (desktop drawer)", () => {
       expect(screen.queryByRole("dialog", { name: "Add to cart" })).not.toBeInTheDocument(),
     );
     expect(screen.queryByRole("dialog", { name: "Added to cart" })).not.toBeInTheDocument();
-    const chair = screen.getByTestId("cart-group-chair");
-    expect(within(chair).getAllByTestId(/^cart-line-/)).toHaveLength(2);
-    expect(within(chair).getByTestId("line-options-item-new")).toHaveTextContent(
+    expect(screen.getAllByTestId(/^cart-line-/)).toHaveLength(2);
+    expect(screen.getByTestId("line-options-item-new")).toHaveTextContent(
       "Color: Blue · Size: Large · SKU: BLUE-LARGE",
     );
-    expect(within(chair).getByTestId("line-quantity-item-new")).toHaveTextContent("×1");
+    expect(screen.getByTestId("line-quantity-item-new")).toHaveTextContent("×1");
+    expect(screen.getByTestId("add-another-item-new")).toBeInTheDocument();
     await waitFor(() => expect(addTrigger).toHaveFocus());
   });
 });
@@ -730,7 +748,7 @@ describe("CartView delisted lines", () => {
     ).toHaveTextContent("Delisted");
     expect(screen.queryByText("Only 6 available")).not.toBeInTheDocument();
     expect(screen.getByTestId("line-options-button-item-delisted")).toBeDisabled();
-    expect(screen.getByTestId("add-another-chair")).toBeDisabled();
+    expect(screen.getByTestId("add-another-item-delisted")).toBeDisabled();
   });
 
   it("removes every unavailable line from one action", async () => {
