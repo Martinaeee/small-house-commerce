@@ -13,6 +13,7 @@ export function StorefrontHeaderChrome({ children }: { children: ReactNode }) {
   // The checkout gets a darker, quieter header (Lowe's-style chrome); the
   // announcement strip hides itself on the same routes.
   const onCheckout = pathname?.startsWith("/checkout") ?? false;
+  const onCart = pathname === "/cart";
   // Product detail (including landing pages that reuse the PDP layout) swaps
   // the wordmark for a short bar once the shopper starts scrolling.
   const onProductDetail =
@@ -53,7 +54,7 @@ export function StorefrontHeaderChrome({ children }: { children: ReactNode }) {
       ref={ref}
       data-checkout-header={onCheckout ? "true" : undefined}
       data-header-condensed={onProductDetail ? "false" : undefined}
-      className={`${styles.chrome} sticky top-0 z-40 ${onCheckout ? "hidden lg:block" : ""}`}
+      className={`${styles.chrome} sticky top-0 z-40 ${onCheckout || onCart ? "hidden lg:block" : ""}`}
     >
       {children}
     </div>

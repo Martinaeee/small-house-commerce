@@ -682,7 +682,7 @@ export function PdpMobileVariantDrawer({
               <>
                 {intent !== "ORDER_NOW" && (
                   <Button
-                    variant="secondary"
+                    variant="primary"
                     disabled={busy || selectedItems.length === 0}
                     onClick={handleAddToCart}
                   >

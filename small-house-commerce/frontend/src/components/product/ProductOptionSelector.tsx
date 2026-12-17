@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import type {
   StorefrontProductOption,
@@ -176,6 +176,7 @@ export function ProductOptionSelector({
   preview = false,
   sizeCards = false,
   imageCards = false,
+  sizeGuide,
 }: {
   lineId: string;
   instanceId?: string;
@@ -184,6 +185,8 @@ export function ProductOptionSelector({
   sizeCards?: boolean;
   /** Compact, real option-image cards in the mobile PDP drawer. */
   imageCards?: boolean;
+  /** Desktop PDP size-guide trigger, placed beside the size/first option. */
+  sizeGuide?: ReactNode;
 }) {
   const selectorId = useId();
   // Size-option thumbnail opened in the full-screen viewer, if any.
@@ -205,6 +208,9 @@ export function ProductOptionSelector({
   const options = [...product.options].sort(
     (left, right) => left.position - right.position || left.id.localeCompare(right.id),
   );
+  const sizeGuideOptionId = sizeGuide
+    ? (options.find((option) => option.kind === "SIZE")?.id ?? options[0]?.id)
+    : undefined;
 
   return (
     <>
@@ -242,7 +248,12 @@ export function ProductOptionSelector({
         return (
           <fieldset key={option.id} className={asSizeCards ? "@container flex min-w-0 flex-col gap-2" : "flex flex-col gap-2"}>
             <legend className="text-sm font-medium text-ink-secondary">
-              {option.name}: {selectedDisplayName ?? `Choose ${option.name}`}
+              <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>
+                  {option.name}: {selectedDisplayName ?? `Choose ${option.name}`}
+                </span>
+                {sizeGuide && option.id === sizeGuideOptionId ? sizeGuide : null}
+              </span>
             </legend>
             <div
               role="group"

@@ -23,6 +23,19 @@ describe("StorefrontHeaderChrome", () => {
     expect(wrapper).not.toHaveAttribute("data-header-theme");
   });
 
+  it("hides the cart header on mobile while keeping the desktop one", () => {
+    pathState.current = "/cart";
+    render(
+      <StorefrontHeaderChrome>
+        <header data-testid="chrome-header" />
+      </StorefrontHeaderChrome>,
+    );
+
+    const wrapper = screen.getByTestId("chrome-header").parentElement!;
+    expect(wrapper).not.toHaveAttribute("data-checkout-header");
+    expect(wrapper).toHaveClass("hidden", "lg:block");
+  });
+
   it("keeps the regular header on storefront pages", () => {
     pathState.current = "/products/chair";
     render(

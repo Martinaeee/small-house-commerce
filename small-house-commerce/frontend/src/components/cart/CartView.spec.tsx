@@ -253,6 +253,20 @@ describe("CartView structured lines", () => {
     );
   });
 
+  it("renders compact flat rows with Free Shipping and hides the order summary on phones", async () => {
+    renderCart();
+
+    await screen.findByText("Chair");
+    const row = screen.getByTestId("cart-line-item-1");
+    expect(row).toHaveClass("border-b", "py-4");
+    expect(row).not.toHaveClass("rounded-lg", "bg-card");
+    expect(screen.getByTestId("line-shipping-item-1")).toHaveTextContent("Free Shipping");
+    expect(screen.getByTestId("line-compare-item-1")).toHaveTextContent("₱130.00");
+    expect(screen.getByTestId("mobile-checkout")).toBeInTheDocument();
+    const summary = screen.getByRole("heading", { name: "Order Summary" }).closest("aside")!;
+    expect(summary).toHaveClass("hidden", "lg:block");
+  });
+
   it("falls back to variantName for legacy lines without option values", async () => {
     apiMock.getCart.mockResolvedValue(
       summary([item({ optionValues: [] })]),

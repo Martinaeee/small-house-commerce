@@ -840,8 +840,8 @@ describe("PDP conversion hero", () => {
     pills.forEach((pill) => expect(pill.querySelector("svg")).not.toBeNull());
     expect(sellingPoints.textContent ?? "").not.toMatch(/\p{Extended_Pictographic}/u);
 
-    // One compact dimension line with the size guide right beside it; no
-    // folded line and no framed card in the hero.
+    // One compact dimension line, while the size guide sits beside the Size
+    // option instead of inside the dimensions row.
     expect(within(hero).getByTestId("pdp-dimensions-line")).toHaveTextContent(
       "Dimensions: 120W × 74H × 60D cm",
     );
@@ -849,10 +849,17 @@ describe("PDP conversion hero", () => {
     expect(
       within(hero).queryByRole("link", { name: "View full dimensions →" }),
     ).not.toBeInTheDocument();
-    expectDocumentOrder([
-      within(dimensions).getByTestId("pdp-dimensions-line"),
-      within(dimensions).getByRole("button", { name: "Size guide" }),
-    ]);
+    expect(
+      within(dimensions).queryByRole("button", { name: "Size guide" }),
+    ).toBeNull();
+    const sizeGroup = within(hero).getByRole("group", { name: "Size" });
+    const sizeLegend = sizeGroup.closest("fieldset")!.querySelector("legend")!;
+    expect(
+      within(sizeLegend as HTMLElement).getByRole("button", { name: "Size guide" }),
+    ).toBeVisible();
+    expect(
+      within(options.closest("fieldset")!).queryByRole("button", { name: "Size guide" }),
+    ).toBeNull();
 
     // Service assurances stand on their own: no delivery estimate beside
     // them and no card drawn around them.
@@ -860,7 +867,7 @@ describe("PDP conversion hero", () => {
     expect(within(assurances).getByText("COD & Free Shipping")).toBeVisible();
     expect(within(assurances).getByText("Arrives as fast as 7 days")).toBeVisible();
     expect(
-      within(assurances).getByText("7-Day Free Return & Exchange"),
+      within(assurances).getByText("7-Day Return & Exchange"),
     ).toBeVisible();
     expect(within(hero).queryByText(/Estimated delivery/i)).toBeNull();
     expect(within(hero).queryByText(/Metro Manila/)).toBeNull();
@@ -873,6 +880,43 @@ describe("PDP conversion hero", () => {
 
     expect(orderNow).toHaveClass("bg-cta");
     expect(addToCart).not.toHaveClass("bg-cta");
+  });
+
+  it("places the desktop size guide beside the first option when there is no Size option", async () => {
+    const item = structuredClone(product);
+    item.options = [item.options.find((option) => option.id === "color")!];
+    item.variants = [
+      { ...item.variants[0], id: "red", name: "Red", combinationKey: "color:red", optionValueIds: ["red"] },
+      { ...item.variants[2], id: "blue", name: "Blue", combinationKey: "color:blue", optionValueIds: ["blue"] },
+    ];
+    item.defaultDisplayVariantId = "red";
+    Object.assign(item, { width: 120, height: 74, depth: 60 });
+    const user = userEvent.setup();
+    renderPdp({ item, variantId: "red" });
+
+    const colorGroup = screen.getByRole("group", { name: "Color" });
+    const colorLegend = colorGroup.closest("fieldset")!.querySelector("legend")!;
+    const guide = within(colorLegend as HTMLElement).getByRole("button", { name: "Size guide" });
+    expect(guide).toBeVisible();
+    expect(screen.getByTestId("pdp-dimensions-summary")).not.toContainElement(guide);
+    await user.click(guide);
+    expect(screen.getByRole("dialog", { name: "Product details" })).toBeInTheDocument();
+  });
+
+  it("keeps the desktop size guide in the dimensions row when the product has no options", () => {
+    const item = structuredClone(product);
+    item.options = [];
+    item.variants = [
+      { ...item.variants[0], id: "default", name: "Default", combinationKey: "", optionValueIds: [] },
+    ];
+    item.defaultDisplayVariantId = "default";
+    Object.assign(item, { width: 120, height: 74, depth: 60 });
+    renderPdp({ item, variantId: "default" });
+
+    const summary = screen.getByTestId("pdp-dimensions-summary");
+    expect(within(summary).getByRole("button", { name: "Size guide" })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Size guide" })).toHaveLength(1);
+    expect(document.querySelector("fieldset")).toBeNull();
   });
 
   it("hides the selling-point row when the product carries no solution tags", () => {
@@ -2492,8 +2536,11 @@ describe("mobile PDP purchase layout", () => {
     expect(screen.queryByTestId("pdp-buy-row")).not.toBeInTheDocument();
     await user.click(screen.getByTestId("sticky-add-to-cart"));
     const dialog = screen.getByRole("dialog");
+    const addButton = within(dialog).getByRole("button", { name: "ADD TO CART" });
+    expect(addButton).toHaveClass("bg-cta", "text-cta-foreground");
+    expect(addButton).not.toHaveClass("bg-transparent");
     await user.click(within(dialog).getByRole("button", { name: "Increase Red / Small quantity" }));
-    await user.click(within(dialog).getByRole("button", { name: "ADD TO CART" }));
+    await user.click(addButton);
     await waitFor(() => expect(cart.addItem).toHaveBeenCalledWith(
       { skuId: "sku-red-small", quantity: 2 },
       expect.anything(),
@@ -2793,7 +2840,7 @@ describe("mobile PDP purchase layout", () => {
     ).toBeTruthy();
 
     const shipping = within(info).getByRole("link", { name: /Free Shipping/ });
-    const returns = within(info).getByRole("link", { name: /7-Day Free Return/ });
+    const returns = within(info).getByRole("link", { name: /7-Day Return/ });
     expect(heading.parentElement).toContainElement(shipping);
     expect(heading.parentElement).toContainElement(returns);
   });

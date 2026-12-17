@@ -430,8 +430,8 @@ export function CartView() {
   }
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 pb-28 py-8 sm:px-6 md:pb-8">
-      <h1 className="mb-6 text-3xl font-semibold text-ink">Your Cart</h1>
+    <div className="mx-auto max-w-[1200px] px-4 pb-28 pt-5 sm:px-6 sm:pt-8 md:pb-10">
+      <h1 className="mb-4 text-3xl font-semibold text-ink lg:mb-6">Your Cart</h1>
 
       {loadError && (
         <p
@@ -456,10 +456,10 @@ export function CartView() {
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-        <div className="flex flex-col gap-3 lg:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:gap-8">
+        <div className="flex flex-col lg:col-span-2">
           {/* Select-all toolbar */}
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3">
+          <div className="flex items-center gap-3 border-b border-border pb-3">
             <CheckBox
               state={allState}
               onToggle={toggleAll}
@@ -472,7 +472,7 @@ export function CartView() {
           </div>
 
           {unavailableCount > 0 && (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-sale/40 bg-sale/5 px-4 py-3">
+            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-sale/40 bg-sale/5 px-4 py-3">
               <p className="min-w-0 flex-1 text-sm text-sale">
                 {unavailableCount === 1
                   ? "1 item can't be checked out."
@@ -490,18 +490,25 @@ export function CartView() {
             </div>
           )}
 
-          <ul className="flex flex-col gap-3">
+          <ul className="flex flex-col">
             {cart.items.map((item) => {
               const statusLabel = unavailableLabel(item);
               const selected = selection.has(item.itemId);
+              const linePrice =
+                item.unitPrice === null ? null : item.unitPrice * item.quantity;
+              const compareLinePrice =
+                item.unitPrice !== null &&
+                item.compareAtPrice !== null &&
+                item.compareAtPrice > item.unitPrice
+                  ? item.compareAtPrice * item.quantity
+                  : null;
               return (
                 <li
                   key={item.itemId}
-                  className={`flex gap-3 rounded-lg border bg-card p-3 sm:gap-4 sm:p-4 ${
-                    selected ? "border-cta/50" : "border-border"
-                  }`}
+                  data-testid={`cart-line-${item.itemId}`}
+                  className="flex gap-3 border-b border-border py-4 last:border-b-0 sm:gap-4 sm:py-5"
                 >
-                  <div className="pt-1">
+                  <div className="flex items-center self-center">
                     <CheckBox
                       state={selected}
                       disabled={item.unavailable}
@@ -515,16 +522,33 @@ export function CartView() {
                   <div className="flex min-w-0 flex-1 flex-col">
                     <Link
                       href={`/products/${item.productSlug}`}
-                      className="line-clamp-2 text-sm font-semibold text-ink hover:text-cta"
+                      className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink hover:text-cta"
                     >
                       {item.productName}
                     </Link>
-                    <span
-                      className="mt-0.5 truncate text-xs text-ink-muted"
-                      data-testid={`line-options-${item.itemId}`}
-                    >
-                      {lineOptionsLabel(item)} · SKU: {item.skuCode}
-                    </span>
+                    <div className="mt-1.5 flex w-fit max-w-full items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 py-1 text-xs text-ink-secondary">
+                      <span
+                        className="truncate"
+                        data-testid={`line-options-${item.itemId}`}
+                      >
+                        {lineOptionsLabel(item)}
+                        <span className="sr-only"> · SKU: {item.skuCode}</span>
+                      </span>
+                      <svg
+                        viewBox="0 0 16 16"
+                        className="h-3 w-3 shrink-0"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="m6 3.5 4.5 4.5L6 12.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </div>
                     {statusLabel && (
                       <span
                         className="mt-1 text-xs font-semibold text-sale"
@@ -534,8 +558,61 @@ export function CartView() {
                       </span>
                     )}
 
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => openChangeOptions(item)}
+                        disabled={busyId === item.itemId || bulkBusy || item.unavailableReason === "DELISTED"}
+                        aria-label={`Change options for ${item.productName}`}
+                        className="inline-flex items-center gap-0.5 font-medium text-ink-secondary transition-colors hover:text-cta disabled:opacity-50"
+                      >
+                        Change options
+                        <span aria-hidden="true">+</span>
+                      </button>
+                      <span
+                        data-testid={`line-shipping-${item.itemId}`}
+                        className="inline-flex items-center gap-1 rounded bg-primary-light/50 px-1.5 py-0.5 text-[11px] font-medium text-cta"
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          className="h-3 w-3 shrink-0"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          aria-hidden="true"
+                        >
+                          <path d="M1 4h14v13H1zM15 9h4l4 5v3h-8" strokeLinejoin="round" />
+                          <circle cx="5" cy="19" r="2" />
+                          <circle cx="19" cy="19" r="2" />
+                        </svg>
+                        Free Shipping
+                      </span>
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+                      <div className="min-w-0">
+                        {linePrice !== null && (
+                          <div className="flex flex-wrap items-baseline gap-x-1.5">
+                            <span className="text-[17px] font-bold leading-none text-sale">
+                              {formatPrice(linePrice)}
+                            </span>
+                            {compareLinePrice !== null && (
+                              <span
+                                data-testid={`line-compare-${item.itemId}`}
+                                className="text-xs text-ink-muted line-through"
+                              >
+                                {formatPrice(compareLinePrice)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {item.unitPrice !== null && item.quantity > 1 && (
+                          <p className="mt-0.5 text-[11px] text-ink-muted">
+                            {formatPrice(item.unitPrice)} each
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
                         <QtyControl
                           item={item}
                           busy={busyId === item.itemId || bulkBusy}
@@ -545,7 +622,7 @@ export function CartView() {
                           type="button"
                           onClick={() => remove(item)}
                           disabled={busyId === item.itemId || bulkBusy}
-                          className={`text-sm disabled:opacity-50 ${
+                          className={`text-xs disabled:opacity-50 ${
                             item.unavailable
                               ? "font-semibold text-sale hover:underline"
                               : "text-ink-muted hover:text-sale"
@@ -553,27 +630,6 @@ export function CartView() {
                         >
                           Remove
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openChangeOptions(item)}
-                          disabled={busyId === item.itemId || bulkBusy || item.unavailableReason === "DELISTED"}
-                          aria-label={`Change options for ${item.productName}`}
-                          className="text-sm text-ink-muted hover:text-cta disabled:opacity-50"
-                        >
-                          Change options
-                        </button>
-                      </div>
-                      <div className="text-right">
-                        {item.unitPrice !== null && (
-                          <p className="text-sm font-semibold text-ink">
-                            {formatPrice(item.unitPrice * item.quantity)}
-                          </p>
-                        )}
-                        {item.unitPrice !== null && item.quantity > 1 && (
-                          <p className="text-xs text-ink-muted">
-                            {formatPrice(item.unitPrice)} each
-                          </p>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -585,8 +641,8 @@ export function CartView() {
           <CartRecommendations />
         </div>
 
-        {/* Summary — selected lines only */}
-        <aside className="h-fit rounded-lg border border-border bg-card p-5 lg:sticky lg:top-24">
+        {/* Summary — selected lines only, desktop only */}
+        <aside className="hidden h-fit rounded-lg border border-border bg-card p-5 lg:sticky lg:top-24 lg:block">
           <h2 className="mb-4 text-lg font-semibold text-ink">Order Summary</h2>
           <dl className="flex flex-col gap-2 text-sm">
             <div className="flex justify-between">

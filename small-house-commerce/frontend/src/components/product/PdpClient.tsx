@@ -66,6 +66,19 @@ function RulerGlyph() {
   );
 }
 
+function SizeGuideButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-1.5 font-medium text-cta underline-offset-2 hover:underline"
+    >
+      <RulerGlyph />
+      Size guide
+    </button>
+  );
+}
+
 /**
  * Service assurances shown beside the delivery estimate. Current policy only —
  * never invent a guarantee the shop does not honour.
@@ -73,7 +86,7 @@ function RulerGlyph() {
 const SERVICE_ASSURANCES = [
   "COD & Free Shipping",
   "Arrives as fast as 7 days",
-  "7-Day Free Return & Exchange",
+  "7-Day Return & Exchange",
 ] as const;
 
 type PurchaseIntent = "ADD_TO_CART" | "ORDER_NOW";
@@ -275,6 +288,12 @@ export function PdpClient({
   const hasGuideMeasurements = specificationModel.rows.some((row) => row.cells.dimensions.status !== "missing") ||
     primaryDerived.selectableVariants.some((variant) => pdpFoldedEntries(product, variant.sku).length > 0);
   const hasSizeGuide = hasGuideMeasurements || pdpInformationVisible(product);
+  const sizeGuideInOptions =
+    desktop &&
+    hasSizeGuide &&
+    product.options.length > 0 &&
+    selectableCount > 0 &&
+    !(selectableCount === 1 && resolvedVariant !== null);
   const dimensionLine = !resolvedVariant
     ? hasGuideMeasurements ? { label: "Dimensions:", value: "Select a configuration" } : null
     : componentSummary
@@ -1007,9 +1026,19 @@ export function PdpClient({
             <p className="text-sm font-semibold text-sale" data-testid="stock-state">{stockLabel}</p>
           )}
 
-          <ProductOptionSelector lineId={primaryLine.clientLineId} instanceId="pdp" preview={preview} sizeCards />
+          <ProductOptionSelector
+            lineId={primaryLine.clientLineId}
+            instanceId="pdp"
+            preview={preview}
+            sizeCards
+            sizeGuide={
+              sizeGuideInOptions ? (
+                <SizeGuideButton onClick={() => setDetailsOpen(true)} />
+              ) : undefined
+            }
+          />
 
-          {hasSizeGuide && (
+          {(dimensionLine || (hasSizeGuide && !sizeGuideInOptions)) && (
             <div
               data-testid="pdp-dimensions-summary"
               className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
@@ -1021,14 +1050,9 @@ export function PdpClient({
                 <span className="font-semibold text-ink">{dimensionLine.label}</span>{" "}
                 {dimensionLine.value}
               </p>}
-              <button
-                type="button"
-                onClick={() => setDetailsOpen(true)}
-                className="inline-flex items-center gap-1.5 font-medium text-cta underline-offset-2 hover:underline"
-              >
-                <RulerGlyph />
-                Size guide
-              </button>
+              {hasSizeGuide && !sizeGuideInOptions && (
+                <SizeGuideButton onClick={() => setDetailsOpen(true)} />
+              )}
             </div>
           )}
 
