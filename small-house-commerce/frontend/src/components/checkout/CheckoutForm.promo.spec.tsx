@@ -742,3 +742,26 @@ describe("CheckoutForm Buy Now item load failure", () => {  it("offers an explic
     expect(retry).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("CheckoutForm empty cart", () => {
+  it("sends Start shopping to best sellers", () => {
+    checkoutLinesMock.mockReturnValue({
+      isBuyNow: false,
+      cartLoading: false,
+      product: null,
+      productError: null,
+      cartBlocked: false,
+      buyNowMatchedSku: true,
+      ready: false,
+      lines: [],
+      orderItems: [],
+      totals: { compareAtTotal: 0, subtotal: 0, savings: 0, discount: 0, total: 0 },
+      total: 0,
+    });
+    render(<CheckoutForm itemsParam="item-1" />);
+
+    expect(
+      screen.getByRole("link", { name: "Start shopping" }),
+    ).toHaveAttribute("href", "/collections/best-sellers");
+  });
+});

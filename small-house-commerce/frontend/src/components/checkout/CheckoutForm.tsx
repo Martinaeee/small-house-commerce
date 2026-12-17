@@ -703,7 +703,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
     return (
       <div className="py-16 text-center">
         <p className="mb-4 text-ink-secondary">Your cart is empty.</p>
-        <Link href="/collections" className="text-sm text-cta hover:underline">
+        <Link href="/collections/best-sellers" className="text-sm text-cta hover:underline">
           Start shopping
         </Link>
       </div>

@@ -296,6 +296,16 @@ describe("CartView structured lines", () => {
   });
 });
 
+describe("CartView empty state", () => {
+  it("sends Start Shopping to best sellers", async () => {
+    apiMock.getCart.mockResolvedValue(summary([]));
+    renderCart();
+
+    const link = await screen.findByRole("link", { name: "Start Shopping" });
+    expect(link).toHaveAttribute("href", "/collections/best-sellers");
+  });
+});
+
 describe("CartView change options flow", () => {
   it("replaces the SKU with exactly one PATCH and adopts the merged response", async () => {
     // The backend merges into an existing blue-large line: source row gone,
