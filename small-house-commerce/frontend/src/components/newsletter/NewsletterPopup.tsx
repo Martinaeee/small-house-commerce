@@ -8,6 +8,18 @@ import { NewsletterSuccessDialog } from "./NewsletterSuccessDialog";
 import { onNewsletterOfferRequest } from "./newsletterOfferChannel";
 
 const SEEN_KEY = "luwag_newsletter_popup_seen";
+const IDLE_AUTO_CLOSE_MS = 5_000;
+const ACTIVITY_EVENTS = [
+  "pointerdown",
+  "pointermove",
+  "keydown",
+  "input",
+  "click",
+  "wheel",
+  "touchstart",
+  "focusin",
+  "scroll",
+] as const;
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -121,6 +133,32 @@ export function NewsletterPopup() {
       document.removeEventListener("keydown", onKeyDown, true);
       document.body.style.overflow = previousOverflow;
       openerRef.current?.focus?.();
+    };
+  }, [open, close, successCode]);
+
+  // Auto-close the subscribe popup after 5s without user activity; any
+  // pointer/keyboard/scroll activity starts a fresh 5s window.
+  useEffect(() => {
+    if (!open || successCode !== undefined) return;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleIdleClose = () => {
+      if (idleTimer !== null) clearTimeout(idleTimer);
+      idleTimer = setTimeout(close, IDLE_AUTO_CLOSE_MS);
+    };
+    for (const eventName of ACTIVITY_EVENTS) {
+      window.addEventListener(eventName, scheduleIdleClose, {
+        capture: true,
+        passive: true,
+      });
+    }
+    scheduleIdleClose();
+    return () => {
+      if (idleTimer !== null) clearTimeout(idleTimer);
+      for (const eventName of ACTIVITY_EVENTS) {
+        window.removeEventListener(eventName, scheduleIdleClose, {
+          capture: true,
+        });
+      }
     };
   }, [open, close, successCode]);
 

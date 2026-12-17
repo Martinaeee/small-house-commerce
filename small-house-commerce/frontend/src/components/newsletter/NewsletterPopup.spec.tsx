@@ -86,6 +86,49 @@ describe("NewsletterPopup", () => {
     expect(screen.queryByText("$5 off")).toBeNull();
   });
 
+  it("auto-closes after 5 seconds without user activity and records it as seen", () => {
+    renderPopup(live);
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(screen.getByTestId("newsletter-popup")).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(4_999);
+    });
+    expect(screen.getByTestId("newsletter-popup")).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByTestId("newsletter-popup")).toBeNull();
+    expect(window.localStorage.getItem(SEEN_KEY)).toBe("1");
+  });
+
+  it("resets the inactivity countdown when the shopper interacts", () => {
+    renderPopup(live);
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(4_000);
+    });
+    fireEvent.input(screen.getByTestId("newsletter-subscribe-email"), {
+      target: { value: "shopper@example.com" },
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(4_999);
+    });
+    expect(screen.getByTestId("newsletter-popup")).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByTestId("newsletter-popup")).toBeNull();
+  });
+
   it("stays closed for a browser that has already seen it", () => {
     window.localStorage.setItem(SEEN_KEY, "1");
     renderPopup(live);
