@@ -58,6 +58,11 @@ interface CartContextValue {
   pickerInitialQuantity: number | null;
   /** What the picker view confirms into (add to cart, or straight to checkout). */
   pickerIntent: PickerIntent;
+  /**
+   * Cart-page pickers return straight to the cart after a successful confirm
+   * instead of landing on the "Added to cart" confirmation.
+   */
+  pickerCloseOnAdded: boolean;
   /** The cart line whose options are being changed (view === "change"). */
   changeTarget: CartItem | null;
   /** Open the drawer in the variant-picker view for the given product. */
@@ -67,13 +72,15 @@ interface CartContextValue {
       initialVariantId?: string | null;
       initialQuantity?: number;
       intent?: PickerIntent;
+      closeOnAdded?: boolean;
+      opener?: HTMLElement | null;
     },
   ) => void;
   /**
    * Open the drawer in the Change Options view for the given cart line.
    * Usable from the drawer's own cart view or from the cart page.
    */
-  openChangeOptions: (item: CartItem) => void;
+  openChangeOptions: (item: CartItem, opener?: HTMLElement | null) => void;
   /** Switch an open drawer back to the cart view (after a picker resolves). */
   goToCartView: () => void;
   /** Show the "Added to cart" confirmation in the same drawer. */
@@ -123,6 +130,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     number | null
   >(null);
   const [pickerIntent, setPickerIntent] = useState<PickerIntent>("ADD_TO_CART");
+  const [pickerCloseOnAdded, setPickerCloseOnAdded] = useState(false);
   const [changeTarget, setChangeTarget] = useState<CartItem | null>(null);
   // Captured synchronously in the add-to-cart click task — before the busy
   // rerender disables the trigger and Chrome moves focus to <body> — and
@@ -130,9 +138,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const drawerOpenerRef = useRef<HTMLElement | null>(null);
   const captureOpener = useCallback(() => {
     const active = document.activeElement;
-    if (active instanceof HTMLElement && active !== document.body) {
-      drawerOpenerRef.current = active;
-    }
+    drawerOpenerRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null;
   }, []);
   const openCart = useCallback(() => {
     captureOpener();
@@ -140,6 +147,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setPickerInitialVariantId(null);
     setPickerInitialQuantity(null);
     setPickerIntent("ADD_TO_CART");
+    setPickerCloseOnAdded(false);
     setChangeTarget(null);
     setView("cart");
     setIsOpen(true);
@@ -151,13 +159,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
         initialVariantId?: string | null;
         initialQuantity?: number;
         intent?: PickerIntent;
+        closeOnAdded?: boolean;
+        opener?: HTMLElement | null;
       },
     ) => {
-      captureOpener();
+      if (options?.opener) drawerOpenerRef.current = options.opener;
+      else captureOpener();
       setPickerProduct(product);
       setPickerInitialVariantId(options?.initialVariantId ?? null);
       setPickerInitialQuantity(options?.initialQuantity ?? null);
       setPickerIntent(options?.intent ?? "ADD_TO_CART");
+      setPickerCloseOnAdded(options?.closeOnAdded ?? false);
       setChangeTarget(null);
       setView("picker");
       setIsOpen(true);
@@ -165,11 +177,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [captureOpener],
   );
   const openChangeOptions = useCallback(
-    (item: CartItem) => {
-      captureOpener();
+    (item: CartItem, opener?: HTMLElement | null) => {
+      if (opener) drawerOpenerRef.current = opener;
+      else captureOpener();
       setPickerProduct(null);
       setPickerInitialVariantId(null);
       setPickerInitialQuantity(null);
+      setPickerCloseOnAdded(false);
       setChangeTarget(item);
       setView("change");
       setIsOpen(true);
@@ -181,6 +195,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setView("cart");
   }, []);
   const showAddedView = useCallback(() => {
+    setPickerCloseOnAdded(false);
     setChangeTarget(null);
     setView("added");
   }, []);
@@ -189,6 +204,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setPickerProduct(null);
     setPickerInitialVariantId(null);
     setPickerInitialQuantity(null);
+    setPickerCloseOnAdded(false);
     setChangeTarget(null);
     setView("cart");
   }, []);
@@ -378,6 +394,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     pickerInitialVariantId,
     pickerInitialQuantity,
     pickerIntent,
+    pickerCloseOnAdded,
     changeTarget,
     openPicker,
     openChangeOptions,
@@ -406,7 +423,7 @@ function rejectPreviewAction(): never {
 const previewCart: CartContextValue = {
   cart: null, loading: false, error: null, isOpen: false, view: "cart",
   pickerProduct: null, pickerInitialVariantId: null, pickerInitialQuantity: null,
-  pickerIntent: "ADD_TO_CART",
+  pickerIntent: "ADD_TO_CART", pickerCloseOnAdded: false,
   changeTarget: null, itemKindCount: 0,
   openPicker: rejectPreviewAction, openChangeOptions: rejectPreviewAction,
   goToCartView: rejectPreviewAction, showAddedView: rejectPreviewAction,

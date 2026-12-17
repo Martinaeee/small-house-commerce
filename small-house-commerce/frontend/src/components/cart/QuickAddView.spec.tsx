@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
+  CartItem,
   Product,
   StorefrontProductOption,
   StorefrontProductVariant,
@@ -16,7 +17,7 @@ import { QuickAddView } from "./QuickAddView";
  * successful confirm — never on cancel or media browsing.
  */
 
-const cart = vi.hoisted(() => ({ addItem: vi.fn() }));
+const cart = vi.hoisted(() => ({ addItem: vi.fn(), replaceItem: vi.fn() }));
 const tracking = vi.hoisted(() => ({ track: vi.fn(), trackCustom: vi.fn() }));
 const router = vi.hoisted(() => ({
   push: vi.fn(),
@@ -38,7 +39,7 @@ vi.mock("@/lib/tracking", () => ({
   trackCustom: tracking.trackCustom,
 }));
 vi.mock("@/components/cart/CartContext", () => ({
-  useCart: () => ({ addItem: cart.addItem }),
+  useCart: () => ({ addItem: cart.addItem, replaceItem: cart.replaceItem }),
 }));
 
 const cover = {
@@ -197,6 +198,7 @@ describe("QuickAddView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     cart.addItem.mockResolvedValue(undefined);
+    cart.replaceItem.mockResolvedValue(undefined);
   });
 
   it("does not preselect a SKU for multi-SKU products", () => {
@@ -585,5 +587,101 @@ describe("QuickAddView", () => {
       }),
     );
     expect(tracking.track).not.toHaveBeenCalled();
+  });
+
+  it("edits an existing cart line with replaceItem and the quantity chosen in the picker", async () => {
+    const user = userEvent.setup();
+    const onAdded = vi.fn();
+    const changeItem: CartItem = {
+      itemId: "item-1",
+      skuId: "sku-red-small",
+      skuCode: "RED-SMALL",
+      productName: "Chair",
+      productSlug: "chair",
+      variantName: "Red / Small",
+      quantity: 2,
+      unitPrice: 100,
+      compareAtPrice: 130,
+      lineTotal: 200,
+      availableInventory: 4,
+      unavailable: false,
+      optionValues: [],
+      thumbnail: null,
+    };
+    render(
+      <QuickAddView
+        product={swatchProduct}
+        initialVariantId="red-small"
+        initialQuantity={2}
+        changeItem={changeItem}
+        onAdded={onAdded}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("picker-qty-chair")).toHaveTextContent("2");
+    await user.click(screen.getByRole("button", { name: "Increase quantity" }));
+    expect(screen.getByTestId("picker-qty-chair")).toHaveTextContent("3");
+    await user.click(screen.getByRole("button", { name: "Large" }));
+    await user.click(screen.getByRole("button", { name: "Blue" }));
+    await user.click(screen.getByTestId("picker-confirm-chair"));
+
+    await waitFor(() => expect(cart.replaceItem).toHaveBeenCalledTimes(1));
+    expect(cart.replaceItem).toHaveBeenCalledWith({
+      itemId: "item-1",
+      skuId: "sku-blue-large",
+      quantity: 3,
+    });
+    expect(cart.addItem).not.toHaveBeenCalled();
+    expect(tracking.track).not.toHaveBeenCalled();
+    expect(tracking.trackCustom).toHaveBeenLastCalledWith(
+      "variant_confirm",
+      expect.objectContaining({
+        variant_id: "blue-large",
+        sku_id: "sku-blue-large",
+        source: "CART_CHANGE",
+      }),
+    );
+    expect(onAdded).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces the replace failure over the preserved cart without closing", async () => {
+    cart.replaceItem.mockRejectedValueOnce(new Error("Target SKU is no longer available"));
+    const user = userEvent.setup();
+    const onAdded = vi.fn();
+    const changeItem: CartItem = {
+      itemId: "item-1",
+      skuId: "sku-red-small",
+      skuCode: "RED-SMALL",
+      productName: "Chair",
+      productSlug: "chair",
+      variantName: "Red / Small",
+      quantity: 1,
+      unitPrice: 100,
+      compareAtPrice: 130,
+      lineTotal: 100,
+      availableInventory: 4,
+      unavailable: false,
+      optionValues: [],
+      thumbnail: null,
+    };
+    render(
+      <QuickAddView
+        product={swatchProduct}
+        initialVariantId="red-small"
+        initialQuantity={1}
+        changeItem={changeItem}
+        onAdded={onAdded}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId("picker-confirm-chair"));
+
+    expect(await screen.findByTestId("picker-error-chair")).toHaveTextContent(
+      "Target SKU is no longer available",
+    );
+    expect(onAdded).not.toHaveBeenCalled();
+    expect(screen.getByTestId("picker-confirm-chair")).toBeEnabled();
   });
 });

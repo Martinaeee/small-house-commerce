@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { Product, ProductMedia } from "@/lib/api";
+import type { CartItem, Product, ProductMedia } from "@/lib/api";
 import { useCart, type PickerIntent } from "./CartContext";
 import {
   addToCartEvent,
@@ -38,6 +38,11 @@ interface QuickAddViewProps {
    * its purchase actions so the two stay identical.
    */
   intent?: PickerIntent;
+  /**
+   * When present the picker edits an existing cart line: Confirm replaces
+   * that line (new SKU and quantity) instead of adding a new one.
+   */
+  changeItem?: CartItem | null;
   /** Called exactly once after a successful add; the drawer swaps to cart. */
   onAdded: () => void;
   /** Close the whole drawer (product link, or an order-now handoff). */
@@ -59,6 +64,7 @@ export function QuickAddView({
   initialVariantId = null,
   initialQuantity = null,
   intent = "ADD_TO_CART",
+  changeItem = null,
   onAdded,
   onClose,
 }: QuickAddViewProps) {
@@ -71,6 +77,7 @@ export function QuickAddView({
       <QuickAddPicker
         product={product}
         intent={intent}
+        changeItem={changeItem}
         onAdded={onAdded}
         onClose={onClose}
       />
@@ -113,11 +120,12 @@ function activeDriverMedia(
 function QuickAddPicker({
   product,
   intent,
+  changeItem,
   onAdded,
   onClose,
 }: QuickAddViewProps) {
   const router = useRouter();
-  const { addItem } = useCart();
+  const { addItem, replaceItem } = useCart();
   const { primaryLine, primaryDerived, confirmLine, setQuantity } =
     usePdpPurchase();
   const [busy, setBusy] = useState(false);
@@ -194,6 +202,25 @@ function QuickAddPicker({
     // combination (single-SKU products resolve and confirm automatically).
     confirmLine(primaryLine.clientLineId);
     try {
+      if (changeItem) {
+        await replaceItem({
+          itemId: changeItem.itemId,
+          skuId: sku.id,
+          quantity: primaryLine.quantity,
+        });
+        // A replace is a swap, not an add — only the confirmed SKU is named.
+        emitCommerceEvent(
+          variantConfirmEvent({
+            productId: product.id,
+            variantId: resolvedVariant.id,
+            skuId: sku.id,
+            source: "CART_CHANGE",
+          }),
+        );
+        if (!aliveRef.current) return;
+        onAdded();
+        return;
+      }
       await addItem(
         { skuId: sku.id, quantity: primaryLine.quantity },
         { openDrawer: false },
@@ -224,9 +251,15 @@ function QuickAddPicker({
       );
       if (!aliveRef.current) return;
       onAdded();
-    } catch {
+    } catch (err) {
       if (!aliveRef.current) return;
-      setError("Sorry, we couldn't add that right now. Please try again.");
+      setError(
+        changeItem
+          ? err instanceof Error && err.message.trim() !== ""
+            ? err.message
+            : "Sorry, we couldn't update that item. Please try again."
+          : "Sorry, we couldn't add that right now. Please try again.",
+      );
       setBusy(false);
     }
   }
@@ -359,7 +392,7 @@ function QuickAddPicker({
           {busy ? (
             <>
               <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-              Adding…
+              {changeItem ? "Saving…" : "Adding…"}
             </>
           ) : intent === "ORDER_NOW" ? (
             "ORDER NOW"

@@ -158,12 +158,13 @@ function initialQuantities(
   draft: CheckoutDraft | null,
   resolvedVariantId: string | null,
   primaryQuantity: number,
+  singleSelection: boolean,
 ): Record<string, number> {
   const quantities: Record<string, number> = {};
   for (const row of rows) quantities[row.variant.id] = 0;
 
   const draftSelection = matchingDraftSelection(draft, productSlug);
-  if (draftSelection) {
+  if (draftSelection && !singleSelection) {
     let restored = false;
     for (const item of draftSelection.items) {
       const row = rows.find((candidate) => candidate.skuId === item.skuId);
@@ -209,6 +210,10 @@ export function PdpMobileVariantDrawer({
   onIntent,
   onClose,
   onRestockSaved,
+  singleSelection = false,
+  restoreDraft = true,
+  startEmpty = false,
+  confirmLabel = "ADD TO CART",
 }: {
   intent?: Intent | null;
   busy: boolean;
@@ -220,7 +225,14 @@ export function PdpMobileVariantDrawer({
   onPaymentChange(method: PaymentMethodId): void;
   onIntent(intent: Intent, items: DrawerSelectedItem[]): void;
   onClose(): void;
-  onRestockSaved(): Promise<void>;
+  onRestockSaved?(): Promise<void>;
+  /** Cart editing picks one variant: selecting a row clears the others. */
+  singleSelection?: boolean;
+  /** Cart pickers start from the cart data, never an unrelated checkout draft. */
+  restoreDraft?: boolean;
+  /** Cart "add another" starts with nothing picked when there is a choice. */
+  startEmpty?: boolean;
+  confirmLabel?: string;
 }) {
   const {
     product,
@@ -233,7 +245,9 @@ export function PdpMobileVariantDrawer({
   const { backInStockEnabled, messengerUrl, supportEmail } = useSiteSettings();
   const panel = useRef<HTMLDivElement>(null);
   const locked = useRef(busy);
-  const [initialDraft] = useState<CheckoutDraft | null>(() => readCheckoutDraft());
+  const [initialDraft] = useState<CheckoutDraft | null>(() =>
+    restoreDraft ? readCheckoutDraft() : null,
+  );
   const [notes, setNotes] = useState(() => initialDraft?.customerNote ?? "");
   const [initialAddress] = useState(() =>
     deliveryAddressFromDraft(initialDraft?.customer),
@@ -267,16 +281,26 @@ export function PdpMobileVariantDrawer({
       primaryDerived.resolvedVariant?.id ?? null,
       primaryDerived.displayVariant?.id ?? null,
     );
+    const initial = initialQuantities(
+      rows,
+      activeVariantId,
+      product.slug,
+      initialDraft,
+      primaryDerived.resolvedVariant?.id ?? null,
+      primaryLine.quantity,
+      singleSelection,
+    );
+    if (startEmpty && rows.length > 1) {
+      for (const row of rows) initial[row.variant.id] = 0;
+    }
+    if (singleSelection) {
+      for (const row of rows) {
+        if (row.variant.id !== activeVariantId) initial[row.variant.id] = 0;
+      }
+    }
     return {
       activeVariantId,
-      quantities: initialQuantities(
-        rows,
-        activeVariantId,
-        product.slug,
-        initialDraft,
-        primaryDerived.resolvedVariant?.id ?? null,
-        primaryLine.quantity,
-      ),
+      quantities: initial,
     };
   });
   const { activeVariantId, quantities } = selection;
@@ -374,10 +398,18 @@ export function PdpMobileVariantDrawer({
       startIfZero && currentQuantity === 0 && max > 0
         ? 1
         : Math.min(currentQuantity, max);
-    setSelection((current) => ({
-      activeVariantId: row.variant.id,
-      quantities: { ...current.quantities, [row.variant.id]: nextQuantity },
-    }));
+    setSelection((current) => {
+      if (singleSelection) {
+        const nextQuantities: Record<string, number> = {};
+        for (const candidate of rows) nextQuantities[candidate.variant.id] = 0;
+        nextQuantities[row.variant.id] = nextQuantity;
+        return { activeVariantId: row.variant.id, quantities: nextQuantities };
+      }
+      return {
+        activeVariantId: row.variant.id,
+        quantities: { ...current.quantities, [row.variant.id]: nextQuantity },
+      };
+    });
     syncProvider(row, Math.max(1, nextQuantity));
   }
 
@@ -386,10 +418,18 @@ export function PdpMobileVariantDrawer({
     const currentQuantity = quantities[row.variant.id] ?? 0;
     const max = Math.min(99, Math.max(0, row.available));
     const nextQuantity = Math.min(max, Math.max(0, currentQuantity + delta));
-    setSelection((current) => ({
-      activeVariantId: row.variant.id,
-      quantities: { ...current.quantities, [row.variant.id]: nextQuantity },
-    }));
+    setSelection((current) => {
+      if (singleSelection) {
+        const nextQuantities: Record<string, number> = {};
+        for (const candidate of rows) nextQuantities[candidate.variant.id] = 0;
+        nextQuantities[row.variant.id] = nextQuantity;
+        return { activeVariantId: row.variant.id, quantities: nextQuantities };
+      }
+      return {
+        activeVariantId: row.variant.id,
+        quantities: { ...current.quantities, [row.variant.id]: nextQuantity },
+      };
+    });
     syncProvider(row, Math.max(1, nextQuantity));
   }
 
@@ -685,8 +725,9 @@ export function PdpMobileVariantDrawer({
                     variant="primary"
                     disabled={busy || selectedItems.length === 0}
                     onClick={handleAddToCart}
+                    data-testid="drawer-confirm"
                   >
-                    ADD TO CART
+                    {confirmLabel}
                   </Button>
                 )}
                 {intent !== "ADD_TO_CART" && (

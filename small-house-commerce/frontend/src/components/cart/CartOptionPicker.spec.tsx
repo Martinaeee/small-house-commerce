@@ -16,8 +16,20 @@ import { CartLineThumbnail, CartOptionPicker } from "./CartOptionPicker";
 const cart = vi.hoisted(() => ({ replaceItem: vi.fn() }));
 const productCache = vi.hoisted(() => ({ fetchProduct: vi.fn() }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    prefetch: vi.fn(),
+    back: vi.fn(),
+    forward: vi.fn(),
+    refresh: vi.fn(),
+  }),
+  usePathname: () => "/cart",
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("@/components/cart/CartContext", () => ({
-  useCart: () => ({ replaceItem: cart.replaceItem }),
+  useCart: () => ({ replaceItem: cart.replaceItem, addItem: vi.fn() }),
 }));
 vi.mock("@/lib/productCache", () => ({ fetchProduct: productCache.fetchProduct }));
 
@@ -168,12 +180,12 @@ describe("CartOptionPicker", () => {
     cart.replaceItem.mockResolvedValue(undefined);
   });
 
-  it("opens prefilled with the line's options and requires no prior confirmation", async () => {
+  it("opens prefilled with the line's options and quantity without confirming early", async () => {
     renderPicker(cartItem());
 
     // The prefilled combination resolves immediately: Confirm is enabled on
     // open and no PATCH fires until the visitor confirms.
-    const confirm = await screen.findByTestId("cart-picker-confirm");
+    const confirm = await screen.findByTestId("picker-confirm-chair");
     expect(confirm).toBeEnabled();
     expect(screen.getByRole("button", { name: "Red" })).toHaveAttribute(
       "aria-pressed",
@@ -183,37 +195,38 @@ describe("CartOptionPicker", () => {
       "aria-pressed",
       "true",
     );
+    expect(screen.getByTestId("picker-qty-chair")).toHaveTextContent("2");
     expect(cart.replaceItem).not.toHaveBeenCalled();
   });
 
-  it("shows the line's structured summary, SKU, and enriched thumbnail", async () => {
+  it("shows the same add-to-cart picker body with the line's product and price", async () => {
     renderPicker(cartItem());
 
-    expect(await screen.findByTestId("cart-picker-current")).toHaveTextContent(
-      "Color: Red · Size: Small",
+    expect(await screen.findByTestId("picker-confirm-chair")).toBeInTheDocument();
+    expect(screen.getByTestId("picker-media-chair")).toHaveAttribute(
+      "src",
+      "/red-thumb.jpg",
     );
-    expect(screen.getByText("SKU: RED-SMALL")).toBeInTheDocument();
-    const image = document.querySelector('img[src="/red-thumb.jpg"]');
-    expect(image).not.toBeNull();
-    expect(image).toHaveAttribute("alt", "Red chair");
+    expect(screen.getAllByText("Chair").length).toBeGreaterThan(0);
   });
 
-  it("sends exactly one PATCH with the new SKU and the line quantity on confirm", async () => {
+  it("sends exactly one PATCH with the new SKU and edited quantity on confirm", async () => {
     const user = userEvent.setup();
     const { onDoneMock } = renderPicker(cartItem());
 
     // Large first (red-large exists), then Blue (blue-large exists) so both
     // values stay compatible with the prefilled selection.
-    await screen.findByTestId("cart-picker-confirm");
+    await screen.findByTestId("picker-confirm-chair");
     await user.click(screen.getByRole("button", { name: "Large" }));
     await user.click(screen.getByRole("button", { name: "Blue" }));
-    await user.click(screen.getByTestId("cart-picker-confirm"));
+    await user.click(screen.getByRole("button", { name: "Decrease quantity" }));
+    await user.click(screen.getByTestId("picker-confirm-chair"));
 
     await waitFor(() => expect(cart.replaceItem).toHaveBeenCalledTimes(1));
     expect(cart.replaceItem).toHaveBeenCalledWith({
       itemId: "item-1",
       skuId: "sku-blue-large",
-      quantity: 2,
+      quantity: 1,
     });
     await waitFor(() => expect(onDoneMock).toHaveBeenCalledTimes(1));
   });
@@ -222,8 +235,8 @@ describe("CartOptionPicker", () => {
     const user = userEvent.setup();
     const { onDoneMock } = renderPicker(cartItem());
 
-    await screen.findByTestId("cart-picker-confirm");
-    await user.click(screen.getByTestId("cart-picker-confirm"));
+    await screen.findByTestId("picker-confirm-chair");
+    await user.click(screen.getByTestId("picker-confirm-chair"));
 
     await waitFor(() => expect(cart.replaceItem).toHaveBeenCalledTimes(1));
     expect(cart.replaceItem).toHaveBeenCalledWith({
@@ -234,17 +247,6 @@ describe("CartOptionPicker", () => {
     expect(onDoneMock).toHaveBeenCalledTimes(1);
   });
 
-  it("cancels as a no-op: no request, picker closes", async () => {
-    const user = userEvent.setup();
-    const { onDoneMock } = renderPicker(cartItem());
-
-    await screen.findByTestId("cart-picker-confirm");
-    await user.click(screen.getByTestId("cart-picker-cancel"));
-
-    expect(cart.replaceItem).not.toHaveBeenCalled();
-    expect(onDoneMock).toHaveBeenCalledTimes(1);
-  });
-
   it("announces the server error, keeps the picker open, and preserves the flow", async () => {
     cart.replaceItem.mockRejectedValueOnce(
       new Error("Target SKU belongs to a different product"),
@@ -252,15 +254,15 @@ describe("CartOptionPicker", () => {
     const user = userEvent.setup();
     const { onDoneMock } = renderPicker(cartItem());
 
-    await screen.findByTestId("cart-picker-confirm");
-    await user.click(screen.getByTestId("cart-picker-confirm"));
+    await screen.findByTestId("picker-confirm-chair");
+    await user.click(screen.getByTestId("picker-confirm-chair"));
 
-    expect(await screen.findByTestId("cart-picker-error")).toHaveTextContent(
+    expect(await screen.findByTestId("picker-error-chair")).toHaveTextContent(
       "Target SKU belongs to a different product",
     );
     expect(onDoneMock).not.toHaveBeenCalled();
     // The picker stays usable: Confirm re-enables for a retry.
-    expect(screen.getByTestId("cart-picker-confirm")).toBeEnabled();
+    expect(screen.getByTestId("picker-confirm-chair")).toBeEnabled();
   });
 
   it("shows a loading state while the product payload is in flight", () => {
@@ -268,7 +270,7 @@ describe("CartOptionPicker", () => {
     renderPicker(cartItem());
 
     expect(screen.getByText("Loading options…")).toBeInTheDocument();
-    expect(screen.queryByTestId("cart-picker-confirm")).toBeNull();
+    expect(screen.queryByTestId("picker-confirm-chair")).toBeNull();
   });
 
   it("offers a cancel escape hatch when the product payload cannot load", async () => {

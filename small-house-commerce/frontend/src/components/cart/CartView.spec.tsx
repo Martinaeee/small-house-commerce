@@ -1,29 +1,36 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CartItem, CartSummary, Product } from "@/lib/api";
+import { installDesktopViewport } from "@/test/desktop-viewport";
 import { CartProvider } from "./CartContext";
 import { CartDrawer } from "./CartDrawer";
 import { CartView } from "./CartView";
 
 /**
- * Cart page contract tests (Task 16): lines render the enriched summary's
- * structured option values, SKU, and thumbnail (IMAGE or VIDEO) — no
- * product-by-slug image recovery — and every line exposes an accessible
- * Change Options entry that opens the shared picker in the cart drawer. The
- * full flow rides the real CartProvider with the API client mocked: prefill
- * without confirmation, exactly one PATCH, merged response adoption,
- * server-error preservation/announcement, and focus restoration.
+ * Cart page contract tests:
+ * - lines wear the enriched summary's structured option values, SKU,
+ *   quantity badge, and thumbnail (IMAGE or VIDEO) — no product-by-slug image
+ *   recovery;
+ * - same-product lines are grouped under one title/image with a single
+ *   "Add another variant" entry;
+ * - clicking a variant pill opens the Add to Cart picker prefilled with the
+ *   line's variant + quantity (QuickAddView in the desktop drawer; the PDP
+ *   phone bottom sheet on mobile), and Confirm replaces the line with one PATCH;
+ * - "Add another variant" opens the same picker in add mode and closes back
+ *   to the cart with the updated lines.
  */
 
 const apiMock = vi.hoisted(() => ({
   getCart: vi.fn(),
+  addToCart: vi.fn(),
   updateCartItem: vi.fn(),
   removeCartItem: vi.fn(),
   replaceCartItem: vi.fn(),
   getCollectionProducts: vi.fn(),
   getProducts: vi.fn(),
   getProductBySlug: vi.fn(),
+  getPaymentMethods: vi.fn(),
 }));
 const cartStorageMock = vi.hoisted(() => ({
   get: vi.fn(() => "cart-1"),
@@ -204,6 +211,30 @@ function item(overrides: Partial<CartItem> = {}): CartItem {
   };
 }
 
+function blueLargeItem(overrides: Partial<CartItem> = {}): CartItem {
+  return item({
+    itemId: "item-2",
+    skuId: "sku-blue-large",
+    skuCode: "BLUE-LARGE",
+    variantName: "Blue / Large",
+    unitPrice: 120,
+    compareAtPrice: null,
+    lineTotal: 120,
+    availableInventory: 5,
+    optionValues: [
+      { optionId: "color", optionName: "Color", optionValueId: "blue", label: "Blue" },
+      { optionId: "size", optionName: "Size", optionValueId: "large", label: "Large" },
+    ],
+    thumbnail: {
+      url: "/blue-thumb.jpg",
+      type: "IMAGE",
+      altText: "Blue chair",
+      resolvedScope: "OPTION_VALUE",
+    },
+    ...overrides,
+  });
+}
+
 function summary(items: CartItem[]): CartSummary {
   return {
     cartId: "cart-1",
@@ -228,6 +259,7 @@ function renderCart() {
 beforeEach(() => {
   vi.clearAllMocks();
   apiMock.getCart.mockResolvedValue(summary([item()]));
+  apiMock.addToCart.mockResolvedValue(summary([item()]));
   apiMock.updateCartItem.mockResolvedValue(summary([item()]));
   apiMock.removeCartItem.mockResolvedValue(summary([]));
   apiMock.replaceCartItem.mockResolvedValue(summary([item()]));
@@ -239,32 +271,86 @@ beforeEach(() => {
     pageSize: 24,
   });
   apiMock.getProductBySlug.mockResolvedValue(product);
-  // The Change Options picker loads its product through the cache layer.
+  apiMock.getPaymentMethods.mockResolvedValue({ methods: [], codEnabled: false });
   productCacheMock.fetchProduct.mockResolvedValue(product);
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("CartView structured lines", () => {
-  it("shows structured Color/Size values and the SKU from the enriched summary", async () => {
+  it("shows structured Color/Size values, the SKU, and the quantity badge", async () => {
+    apiMock.getCart.mockResolvedValue(
+      summary([item({ quantity: 2, lineTotal: 200 })]),
+    );
     renderCart();
 
     expect(await screen.findByText("Chair")).toBeInTheDocument();
     expect(screen.getByTestId("line-options-item-1")).toHaveTextContent(
       "Color: Red · Size: Small · SKU: RED-SMALL",
     );
+    expect(screen.getByTestId("line-quantity-item-1")).toHaveTextContent("×2");
+    expect(
+      screen.getByRole("button", {
+        name: "Change options for Chair: Color: Red · Size: Small, quantity 2",
+      }),
+    ).toBeInTheDocument();
+    // Quantity editing lives inside the picker now, not inline in cart rows.
+    expect(screen.queryByLabelText("Quantity")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Increase quantity" }),
+    ).not.toBeInTheDocument();
   });
 
-  it("renders compact flat rows with Free Shipping and hides the order summary on phones", async () => {
+  it("groups same-product variants under one product block with one Add another entry", async () => {
+    apiMock.getCart.mockResolvedValue(
+      summary([
+        item(),
+        blueLargeItem(),
+        item({
+          itemId: "item-3",
+          skuId: "sku-desk-red-small",
+          skuCode: "DESK-RED-SMALL",
+          productName: "Desk",
+          productSlug: "desk",
+          thumbnail: {
+            url: "/desk.jpg",
+            type: "IMAGE",
+            altText: "Desk",
+            resolvedScope: "VARIANT",
+          },
+        }),
+      ]),
+    );
     renderCart();
 
     await screen.findByText("Chair");
-    const row = screen.getByTestId("cart-line-item-1");
-    expect(row).toHaveClass("border-b", "py-4");
-    expect(row).not.toHaveClass("rounded-lg", "bg-card");
+    expect(screen.getAllByTestId(/^cart-group-/)).toHaveLength(2);
+    const chair = screen.getByTestId("cart-group-chair");
+    expect(within(chair).getAllByTestId(/^cart-line-/)).toHaveLength(2);
+    expect(within(chair).getByTestId("add-another-chair")).toHaveTextContent(
+      "Add another variant",
+    );
+    expect(within(chair).getByTestId("line-quantity-item-1")).toHaveTextContent("×1");
+    expect(within(chair).getByTestId("line-quantity-item-2")).toHaveTextContent("×1");
+    expect(within(chair).getByTestId("line-options-item-2")).toHaveTextContent(
+      "Color: Blue · Size: Large · SKU: BLUE-LARGE",
+    );
+  });
+
+  it("renders compact flat product groups with Free Shipping and hides the order summary on phones", async () => {
+    renderCart();
+
+    await screen.findByText("Chair");
+    const group = screen.getByTestId("cart-group-chair");
+    expect(group).toHaveClass("border-b", "py-4");
+    expect(group).not.toHaveClass("rounded-lg", "bg-card");
     expect(screen.getByTestId("line-shipping-item-1")).toHaveTextContent("Free Shipping");
     expect(screen.getByTestId("line-compare-item-1")).toHaveTextContent("₱130.00");
     expect(screen.getByTestId("mobile-checkout")).toBeInTheDocument();
-    const summary = screen.getByRole("heading", { name: "Order Summary" }).closest("aside")!;
-    expect(summary).toHaveClass("hidden", "lg:block");
+    const orderSummary = screen.getByRole("heading", { name: "Order Summary" }).closest("aside")!;
+    expect(orderSummary).toHaveClass("hidden", "lg:block");
   });
 
   it("falls back to variantName for legacy lines without option values", async () => {
@@ -320,156 +406,54 @@ describe("CartView empty state", () => {
   });
 });
 
-describe("CartView change options flow", () => {
-  it("replaces the SKU with exactly one PATCH and adopts the merged response", async () => {
-    // The backend merges into an existing blue-large line: source row gone,
-    // target row quantity 1 + requested 1 = 2.
+describe("CartView change options flow (mobile bottom sheet)", () => {
+  it("opens the PDP add-to-cart sheet prefilled, replaces with one PATCH, and closes back to the cart", async () => {
+    const replaced = blueLargeItem({ itemId: "item-1", quantity: 2, lineTotal: 240 });
     apiMock.getCart.mockResolvedValue(
-      summary([
-        item(),
-        item({
-          itemId: "item-2",
-          skuId: "sku-blue-large",
-          skuCode: "BLUE-LARGE",
-          productName: "Desk",
-          productSlug: "desk",
-          variantName: "Blue / Large",
-          unitPrice: 120,
-          lineTotal: 120,
-          availableInventory: 5,
-          optionValues: [
-            { optionId: "color", optionName: "Color", optionValueId: "blue", label: "Blue" },
-            { optionId: "size", optionName: "Size", optionValueId: "large", label: "Large" },
-          ],
-          thumbnail: {
-            url: "/blue-thumb.jpg",
-            type: "IMAGE",
-            altText: "Blue desk",
-            resolvedScope: "OPTION_VALUE",
-          },
-        }),
-      ]),
+      summary([item({ quantity: 2, lineTotal: 200 })]),
     );
-    apiMock.replaceCartItem.mockResolvedValue(
-      summary([
-        item({
-          itemId: "item-2",
-          skuId: "sku-blue-large",
-          skuCode: "BLUE-LARGE",
-          productName: "Desk",
-          productSlug: "desk",
-          variantName: "Blue / Large",
-          quantity: 2,
-          unitPrice: 120,
-          lineTotal: 240,
-          availableInventory: 5,
-          optionValues: [
-            { optionId: "color", optionName: "Color", optionValueId: "blue", label: "Blue" },
-            { optionId: "size", optionName: "Size", optionValueId: "large", label: "Large" },
-          ],
-          thumbnail: {
-            url: "/blue-thumb.jpg",
-            type: "IMAGE",
-            altText: "Blue desk",
-            resolvedScope: "OPTION_VALUE",
-          },
-        }),
-      ]),
-    );
+    apiMock.replaceCartItem.mockResolvedValue(summary([replaced]));
     const user = userEvent.setup();
     renderCart();
 
     await screen.findByText("Chair");
-    await user.click(screen.getByRole("button", { name: "Change options for Chair" }));
-
-    // The picker opens prefilled with the line's current options, no
-    // confirmation step beforehand.
-    const picker = await screen.findByRole("dialog", { name: "Change options" });
-    const confirm = await within(picker).findByTestId("cart-picker-confirm");
-    await waitFor(() => expect(confirm).toBeEnabled());
-    expect(within(picker).getByRole("button", { name: "Red" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-
-    await user.click(within(picker).getByRole("button", { name: "Large" }));
-    await user.click(within(picker).getByRole("button", { name: "Blue" }));
-    await user.click(confirm);
-
-    await waitFor(() =>
-      expect(apiMock.replaceCartItem).toHaveBeenCalledTimes(1),
-    );
-    expect(apiMock.replaceCartItem).toHaveBeenCalledWith("cart-1", "item-1", {
-      skuId: "sku-blue-large",
-      quantity: 1,
-    });
-
-    // Merged response adopted: the Chair line is gone, the Desk line carries
-    // the merged quantity.
-    await waitFor(() =>
-      expect(screen.queryByText("Chair")).not.toBeInTheDocument(),
-    );
-    expect(
-      screen.getByTestId("line-options-item-2"),
-    ).toHaveTextContent("Color: Blue · Size: Large · SKU: BLUE-LARGE");
-    expect(screen.getByLabelText("Quantity")).toHaveValue("2");
-  });
-
-  it("restores focus to the Change options trigger after the drawer closes", async () => {
-    const user = userEvent.setup();
-    renderCart();
-
-    await screen.findByText("Chair");
-    const trigger = screen.getByRole("button", {
-      name: "Change options for Chair",
-    });
+    const trigger = screen.getByTestId("line-options-button-item-1");
     await user.click(trigger);
 
-    const picker = await screen.findByRole("dialog", { name: "Change options" });
-    const confirm = await within(picker).findByTestId("cart-picker-confirm");
-    await waitFor(() => expect(confirm).toBeEnabled());
+    const sheet = await screen.findByRole("dialog", { name: "Chair" });
+    expect(within(sheet).getByTestId("variant-qty-red-small")).toHaveTextContent("2");
+    expect(within(sheet).getByTestId("variant-qty-blue-large")).toHaveTextContent("0");
 
-    // In-place adoption: the same row keeps its id, so the trigger survives.
-    apiMock.replaceCartItem.mockResolvedValue(
-      summary([
-        item({
-          skuId: "sku-blue-large",
-          skuCode: "BLUE-LARGE",
-          variantName: "Blue / Large",
-          unitPrice: 120,
-          lineTotal: 120,
-          optionValues: [
-            { optionId: "color", optionName: "Color", optionValueId: "blue", label: "Blue" },
-            { optionId: "size", optionName: "Size", optionValueId: "large", label: "Large" },
-          ],
-          thumbnail: {
-            url: "/blue-thumb.jpg",
-            type: "IMAGE",
-            altText: "Blue chair",
-            resolvedScope: "OPTION_VALUE",
-          },
-        }),
-      ]),
+    await user.click(within(sheet).getByRole("button", { name: "Blue / Large" }));
+    expect(within(sheet).getByTestId("variant-qty-blue-large")).toHaveTextContent("1");
+    expect(within(sheet).getByTestId("variant-qty-red-small")).toHaveTextContent("0");
+
+    await user.click(
+      within(sheet).getByRole("button", { name: "Increase Blue / Large quantity" }),
     );
-    await user.click(within(picker).getByRole("button", { name: "Large" }));
-    await user.click(within(picker).getByRole("button", { name: "Blue" }));
-    await user.click(confirm);
+    expect(within(sheet).getByTestId("variant-qty-blue-large")).toHaveTextContent("2");
+    expect(within(sheet).getByTestId("drawer-confirm")).toHaveTextContent("UPDATE CART");
 
-    // The drawer swaps to the cart view and focus moves into its chrome.
+    await user.click(within(sheet).getByTestId("drawer-confirm"));
+
+    await waitFor(() => expect(apiMock.replaceCartItem).toHaveBeenCalledTimes(1));
+    expect(apiMock.replaceCartItem).toHaveBeenCalledWith("cart-1", "item-1", {
+      skuId: "sku-blue-large",
+      quantity: 2,
+    });
+    expect(apiMock.addToCart).not.toHaveBeenCalled();
+
     await waitFor(() =>
-      expect(within(screen.getByRole("dialog", { name: "Your cart" })).getByText(/Color: Blue · Size: Large/)).toBeInTheDocument(),
+      expect(screen.queryByRole("dialog", { name: "Chair" })).not.toBeInTheDocument(),
     );
-    // The header close button (not the backdrop) owns focus after the swap.
-    const headerClose = screen
-      .getAllByRole("button", { name: "Close cart" })
-      .find((button) => button.closest("aside"));
-    expect(headerClose).toHaveFocus();
-
-    await user.keyboard("{Escape}");
-    expect(trigger).toHaveFocus();
+    expect(screen.getByTestId("line-options-item-1")).toHaveTextContent(
+      "Color: Blue · Size: Large · SKU: BLUE-LARGE",
+    );
+    expect(screen.getByTestId("line-quantity-item-1")).toHaveTextContent("×2");
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
-  it("announces the server error and preserves the cart without a reload", async () => {
+  it("announces the server error inside the sheet and preserves the cart", async () => {
     apiMock.replaceCartItem.mockRejectedValueOnce(
       new Error("Target SKU is no longer available"),
     );
@@ -477,30 +461,203 @@ describe("CartView change options flow", () => {
     renderCart();
 
     await screen.findByText("Chair");
-    await user.click(screen.getByRole("button", { name: "Change options for Chair" }));
+    await user.click(screen.getByTestId("line-options-button-item-1"));
+
+    const sheet = await screen.findByRole("dialog", { name: "Chair" });
+    await waitFor(() =>
+      expect(within(sheet).getByTestId("drawer-confirm")).toBeEnabled(),
+    );
+    await user.click(within(sheet).getByTestId("drawer-confirm"));
+
+    expect(
+      await within(sheet).findByText("Target SKU is no longer available"),
+    ).toBeInTheDocument();
+    expect(apiMock.getCart).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("line-options-item-1")).toHaveTextContent(
+      "Color: Red · Size: Small · SKU: RED-SMALL",
+    );
+
+    await user.click(within(sheet).getByRole("button", { name: "Close options" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Chair" })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("line-options-item-1")).toHaveTextContent(
+      "Color: Red · Size: Small · SKU: RED-SMALL",
+    );
+  });
+
+  it("adds another variant through the same sheet and returns to the cart", async () => {
+    const nextSummary = summary([
+      item(),
+      blueLargeItem({ itemId: "item-new" }),
+    ]);
+    apiMock.addToCart.mockResolvedValue(nextSummary);
+    const user = userEvent.setup();
+    renderCart();
+
+    await screen.findByText("Chair");
+    const addTrigger = screen.getByTestId("add-another-chair");
+    await user.click(addTrigger);
+
+    const sheet = await screen.findByRole("dialog", { name: "Chair" });
+    // Multi-variant products start empty in add mode; picking a row starts it at 1.
+    expect(within(sheet).getByTestId("variant-qty-red-small")).toHaveTextContent("0");
+    expect(within(sheet).getByTestId("variant-qty-blue-large")).toHaveTextContent("0");
+    expect(within(sheet).getByTestId("drawer-confirm")).toBeDisabled();
+
+    await user.click(within(sheet).getByRole("button", { name: "Blue / Large" }));
+    expect(within(sheet).getByTestId("variant-qty-blue-large")).toHaveTextContent("1");
+    expect(within(sheet).getByTestId("variant-qty-red-small")).toHaveTextContent("0");
+    expect(within(sheet).getByTestId("drawer-confirm")).toHaveTextContent("ADD TO CART");
+
+    await user.click(within(sheet).getByTestId("drawer-confirm"));
+
+    await waitFor(() =>
+      expect(apiMock.addToCart).toHaveBeenCalledWith({
+        cartId: "cart-1",
+        skuId: "sku-blue-large",
+        quantity: 1,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Chair" })).not.toBeInTheDocument(),
+    );
+    const chair = screen.getByTestId("cart-group-chair");
+    expect(within(chair).getAllByTestId(/^cart-line-/)).toHaveLength(2);
+    expect(within(chair).getByTestId("line-options-item-new")).toHaveTextContent(
+      "Color: Blue · Size: Large · SKU: BLUE-LARGE",
+    );
+    expect(within(chair).getByTestId("line-quantity-item-new")).toHaveTextContent("×1");
+    await waitFor(() => expect(addTrigger).toHaveFocus());
+  });
+});
+
+describe("CartView change options flow (desktop drawer)", () => {
+  it("replaces the SKU and quantity through the Add to Cart picker and closes back to the cart", async () => {
+    installDesktopViewport(true);
+    const replaced = blueLargeItem({ itemId: "item-1", quantity: 3, lineTotal: 360 });
+    apiMock.getCart.mockResolvedValue(
+      summary([item({ quantity: 2, lineTotal: 200 })]),
+    );
+    apiMock.replaceCartItem.mockResolvedValue(summary([replaced]));
+    const user = userEvent.setup();
+    renderCart();
+
+    await screen.findByText("Chair");
+    const trigger = screen.getByTestId("line-options-button-item-1");
+    await user.click(trigger);
 
     const picker = await screen.findByRole("dialog", { name: "Change options" });
-    const confirm = await within(picker).findByTestId("cart-picker-confirm");
+    const confirm = await within(picker).findByTestId("picker-confirm-chair");
+    await waitFor(() => expect(confirm).toBeEnabled());
+    expect(within(picker).getByRole("button", { name: "Red" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(picker).getByRole("button", { name: "Small" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(picker).getByTestId("picker-qty-chair")).toHaveTextContent("2");
+
+    await user.click(within(picker).getByRole("button", { name: "Large" }));
+    await user.click(within(picker).getByRole("button", { name: "Blue" }));
+    await user.click(within(picker).getByRole("button", { name: "Increase quantity" }));
+    expect(within(picker).getByTestId("picker-qty-chair")).toHaveTextContent("3");
+
+    await user.click(confirm);
+
+    await waitFor(() => expect(apiMock.replaceCartItem).toHaveBeenCalledTimes(1));
+    expect(apiMock.replaceCartItem).toHaveBeenCalledWith("cart-1", "item-1", {
+      skuId: "sku-blue-large",
+      quantity: 3,
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Change options" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("line-options-item-1")).toHaveTextContent(
+      "Color: Blue · Size: Large · SKU: BLUE-LARGE",
+    );
+    expect(screen.getByTestId("line-quantity-item-1")).toHaveTextContent("×3");
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it("announces the server error and preserves the cart without a reload", async () => {
+    installDesktopViewport(true);
+    apiMock.replaceCartItem.mockRejectedValueOnce(
+      new Error("Target SKU is no longer available"),
+    );
+    const user = userEvent.setup();
+    renderCart();
+
+    await screen.findByText("Chair");
+    await user.click(screen.getByTestId("line-options-button-item-1"));
+
+    const picker = await screen.findByRole("dialog", { name: "Change options" });
+    const confirm = await within(picker).findByTestId("picker-confirm-chair");
     await waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
 
     expect(
-      await within(picker).findByTestId("cart-picker-error"),
+      await within(picker).findByTestId("picker-error-chair"),
     ).toHaveTextContent("Target SKU is no longer available");
-    // Preservation: the cart state is untouched — no summary refetch.
     expect(apiMock.getCart).toHaveBeenCalledTimes(1);
-    expect(
-      screen.getByTestId("line-options-item-1"),
-    ).toHaveTextContent("Color: Red · Size: Small · SKU: RED-SMALL");
+    expect(screen.getByTestId("line-options-item-1")).toHaveTextContent(
+      "Color: Red · Size: Small · SKU: RED-SMALL",
+    );
 
-    // Cancel is a no-op: back to the cart view, original line intact.
-    await user.click(within(picker).getByTestId("cart-picker-cancel"));
-    expect(
-      screen.getByRole("dialog", { name: "Your cart" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByTestId("line-options-item-1"),
-    ).toHaveTextContent("Color: Red · Size: Small · SKU: RED-SMALL");
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Change options" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("line-options-item-1")).toHaveTextContent(
+      "Color: Red · Size: Small · SKU: RED-SMALL",
+    );
+  });
+
+  it("adds another variant through Add to Cart and closes straight back to the cart", async () => {
+    installDesktopViewport(true);
+    const added = blueLargeItem({ itemId: "item-new" });
+    apiMock.addToCart.mockResolvedValue(summary([item(), added]));
+    const user = userEvent.setup();
+    renderCart();
+
+    await screen.findByText("Chair");
+    const addTrigger = screen.getByTestId("add-another-chair");
+    await user.click(addTrigger);
+
+    const picker = await screen.findByRole("dialog", { name: "Add to cart" });
+    const confirm = await within(picker).findByTestId("picker-confirm-chair");
+    expect(confirm).toBeDisabled();
+
+    await user.click(within(picker).getByRole("button", { name: "Large" }));
+    await user.click(within(picker).getByRole("button", { name: "Blue" }));
+    expect(confirm).toBeEnabled();
+    await user.click(confirm);
+
+    await waitFor(() =>
+      expect(apiMock.addToCart).toHaveBeenCalledWith({
+        cartId: "cart-1",
+        skuId: "sku-blue-large",
+        quantity: 1,
+      }),
+    );
+    // Cart-page pickers close instead of landing on the Added to cart screen.
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Add to cart" })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("dialog", { name: "Added to cart" })).not.toBeInTheDocument();
+    const chair = screen.getByTestId("cart-group-chair");
+    expect(within(chair).getAllByTestId(/^cart-line-/)).toHaveLength(2);
+    expect(within(chair).getByTestId("line-options-item-new")).toHaveTextContent(
+      "Color: Blue · Size: Large · SKU: BLUE-LARGE",
+    );
+    expect(within(chair).getByTestId("line-quantity-item-new")).toHaveTextContent("×1");
+    await waitFor(() => expect(addTrigger).toHaveFocus());
   });
 });
 
@@ -572,6 +729,8 @@ describe("CartView delisted lines", () => {
       await screen.findByTestId("item-status-item-delisted"),
     ).toHaveTextContent("Delisted");
     expect(screen.queryByText("Only 6 available")).not.toBeInTheDocument();
+    expect(screen.getByTestId("line-options-button-item-delisted")).toBeDisabled();
+    expect(screen.getByTestId("add-another-chair")).toBeDisabled();
   });
 
   it("removes every unavailable line from one action", async () => {
