@@ -1,10 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { CartItem } from "@/lib/api";
+import type { CartItem, Product } from "@/lib/api";
+import { fetchProduct } from "@/lib/productCache";
+import { useDesktopViewport } from "@/components/product/useDesktopViewport";
 import { useCart } from "./CartContext";
+import {
+  CartMobileVariantPicker,
+  type CartMobilePickerMode,
+} from "./CartMobileVariantPicker";
 import { CartRecommendations } from "./CartRecommendations";
 import {
   CartLineThumbnail,
@@ -15,15 +21,17 @@ import { formatPrice } from "@/components/ui/PriceBox";
 
 /**
  * Cart page — Shopee/Taobao selection model (FRONTEND_SPEC §13):
- * - every checkable line has a checkbox; only selected lines go to checkout,
- *   unselected lines simply stay in the cart;
+ * - every cart variant is its own product card with a checkbox placed before
+ *   the product (thumbnail/title), a clickable variant pill showing the
+ *   quantity badge, price, Remove, and an "Add another variant" entry;
+ * - clicking a variant pill opens the Add to Cart picker (QuickAddView on
+ *   desktop, the PDP phone bottom sheet on mobile) prefilled with the line's
+ *   variant and quantity; Confirm replaces that line;
+ * - "Add another variant" opens the same picker in add mode and closes back
+ *   to the cart;
  * - unavailable lines (stock 0 or quantity above stock) can't be selected,
  *   show "Out of Stock" / "Only N available", and can only be removed;
- * - quantities support − / + plus manual entry clamped to available stock;
  * - the summary and the checkout CTA count selected lines only.
- * - every line shows its structured option values / SKU / enriched thumbnail
- *   (IMAGE or VIDEO) and an accessible Change Options entry that opens the
- *   shared picker inside the cart drawer (CartOptionPicker).
  *
  * Selection persists per cart id in localStorage and defaults to "all
  * checkable selected". The backend checkout accepts an explicit item subset,
@@ -127,77 +135,41 @@ function CheckBox({
   );
 }
 
-/** Minus/plus with manual numeric entry; value clamps to [1, available] on commit. */
-function QtyControl({
-  item,
-  busy,
-  onCommit,
-}: {
-  item: CartItem;
-  busy: boolean;
-  onCommit: (quantity: number) => void;
-}) {
-  const max = Math.min(99, Math.max(0, item.availableInventory));
-  const [draft, setDraft] = useState<string | null>(null);
-  const disabled = item.availableInventory <= 0 || busy;
-
-  const commit = (raw: string) => {
-    const parsed = Number.parseInt(raw, 10);
-    const next = Number.isNaN(parsed)
-      ? item.quantity
-      : Math.min(max, Math.max(1, parsed));
-    setDraft(null);
-    if (next !== item.quantity) onCommit(next);
-  };
-
-  return (
-    <div className="flex items-center rounded-lg border border-border" aria-label="Quantity control">
-      <button
-        type="button"
-        aria-label="Decrease quantity"
-        onClick={() => onCommit(item.quantity - 1)}
-        disabled={disabled || item.quantity <= 1}
-        className="h-9 w-9 text-ink hover:text-cta disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        −
-      </button>
-      <input
-        value={draft ?? String(item.quantity)}
-        disabled={item.availableInventory <= 0}
-        inputMode="numeric"
-        aria-label="Quantity"
-        onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))}
-        onBlur={(e) => commit(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-        }}
-        className="h-9 w-10 border-x border-border bg-card text-center text-sm font-semibold text-ink outline-none focus:border-cta disabled:text-ink-muted"
-      />
-      <button
-        type="button"
-        aria-label="Increase quantity"
-        onClick={() => onCommit(item.quantity + 1)}
-        disabled={disabled || item.quantity >= max}
-        className="h-9 w-9 text-ink hover:text-cta disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        +
-      </button>
-    </div>
-  );
-}
-
 function ItemThumb({ item }: { item: CartItem }) {
-  const oos = item.availableInventory <= 0;
   return (
     <Link
       href={`/products/${item.productSlug}`}
-      className={`block shrink-0 ${oos ? "opacity-60 grayscale" : ""}`}
+      className={`block shrink-0 ${item.unavailable ? "opacity-60 grayscale" : ""}`}
       aria-label={item.productName}
     >
       {/* Enriched summary thumbnail (IMAGE or VIDEO) — never a product fetch. */}
       <CartLineThumbnail item={item} className="h-16 w-16 sm:h-20 sm:w-20" />
     </Link>
   );
+}
+
+/**
+ * A disabled product keeps its stock row, so availability alone would show
+ * "Only 6 available" for something that can never be checked out. Prefer the
+ * backend's reason; fall back to the old stock-based wording for summaries
+ * fetched before the field existed.
+ */
+function unavailableLabel(item: CartItem): string | null {
+  switch (item.unavailableReason) {
+    case "DELISTED":
+      return "Delisted — no longer available";
+    case "OUT_OF_STOCK":
+      return "Out of Stock";
+    case "INSUFFICIENT_STOCK":
+      return `Only ${item.availableInventory} available`;
+    case "UNAVAILABLE":
+      return "Unavailable";
+    default:
+      if (!item.unavailable) return null;
+      return item.availableInventory <= 0
+        ? "Out of Stock"
+        : `Only ${item.availableInventory} available`;
+  }
 }
 
 function totalsFor(items: CartItem[]) {
@@ -219,13 +191,44 @@ function totalsFor(items: CartItem[]) {
 
 export function CartView() {
   const router = useRouter();
-  const { cart, loading, error: loadError, reload, updateItem, removeItem, openChangeOptions } = useCart();
+  const desktop = useDesktopViewport();
+  const {
+    cart,
+    loading,
+    error: loadError,
+    reload,
+    removeItem,
+    removeItems,
+    openChangeOptions,
+    openPicker,
+  } = useCart();
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
+  const [mobilePicker, setMobilePicker] = useState<{
+    product: Product;
+    mode: CartMobilePickerMode;
+    targetItem: CartItem | null;
+  } | null>(null);
 
   const loadedCartRef = useRef<string | null>(null);
   const seenItemsRef = useRef<Set<string>>(new Set());
+  const pickerOpeningRef = useRef(false);
+  const mobileTriggerRef = useRef<HTMLElement | null>(null);
+  const mobilePickerWasOpenRef = useRef(false);
+
+  const closeMobilePicker = useCallback(() => setMobilePicker(null), []);
+
+  useEffect(() => {
+    if (mobilePickerWasOpenRef.current && !mobilePicker) {
+      const trigger = mobileTriggerRef.current;
+      mobileTriggerRef.current = null;
+      trigger?.focus();
+    }
+    mobilePickerWasOpenRef.current = Boolean(mobilePicker);
+  }, [mobilePicker]);
 
   // Reconcile selection with every fresh cart summary: stored choice on first
   // load (default = all checkable), auto-select newly added lines, drop lines
@@ -316,7 +319,7 @@ export function CartView() {
       <div className="mx-auto flex max-w-[600px] flex-col items-center gap-4 px-4 py-16 text-center">
         <h1 className="text-3xl font-semibold text-ink">Your Cart</h1>
         <p className="text-ink-secondary">Your cart is empty.</p>
-        <ButtonLink href="/collections" variant="primary">
+        <ButtonLink href="/collections/best-sellers" variant="primary">
           Start Shopping
         </ButtonLink>
       </div>
@@ -335,7 +338,8 @@ export function CartView() {
         ? "mixed"
         : false;
   const selectedTotals = totalsFor(selectedItems);
-  const oosCount = cart.items.filter((item) => item.availableInventory <= 0).length;
+  const unavailableItems = cart.items.filter((item) => item.unavailable);
+  const unavailableCount = unavailableItems.length;
   const unselectedCount = checkableItems.length - selectedCount;
 
   function toggleItem(item: CartItem) {
@@ -360,18 +364,6 @@ export function CartView() {
     });
   }
 
-  async function commitQuantity(item: CartItem, quantity: number) {
-    setError(null);
-    setBusyId(item.itemId);
-    try {
-      await updateItem(item.itemId, quantity);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not update quantity");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   async function remove(item: CartItem) {
     setError(null);
     setBusyId(item.itemId);
@@ -384,14 +376,93 @@ export function CartView() {
     }
   }
 
+  async function removeUnavailable() {
+    if (unavailableItems.length === 0) return;
+    setError(null);
+    setBulkBusy(true);
+    try {
+      await removeItems(unavailableItems.map((item) => item.itemId));
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Could not remove unavailable items",
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function openVariantPicker(item: CartItem, trigger: HTMLElement | null) {
+    if (pickerOpeningRef.current || busyId || bulkBusy) return;
+    setError(null);
+    if (desktop) {
+      openChangeOptions(item, trigger);
+      return;
+    }
+    pickerOpeningRef.current = true;
+    setOpeningKey(item.itemId);
+    mobileTriggerRef.current = trigger;
+    try {
+      const product = await fetchProduct(item.productSlug);
+      if (!product) {
+        setError(
+          "Sorry, we couldn't load the options for this item. Please try again.",
+        );
+        return;
+      }
+      setMobilePicker({ product, mode: "change", targetItem: item });
+    } catch {
+      setError(
+        "Sorry, we couldn't load the options for this item. Please try again.",
+      );
+    } finally {
+      pickerOpeningRef.current = false;
+      setOpeningKey(null);
+    }
+  }
+
+  async function openAddAnother(item: CartItem, trigger: HTMLElement | null) {
+    if (pickerOpeningRef.current || busyId || bulkBusy) return;
+    setError(null);
+    pickerOpeningRef.current = true;
+    setOpeningKey(`add:${item.itemId}`);
+    mobileTriggerRef.current = trigger;
+    try {
+      const product = await fetchProduct(item.productSlug);
+      if (!product) {
+        setError(
+          "Sorry, we couldn't load the options for this item. Please try again.",
+        );
+        return;
+      }
+      if (desktop) {
+        openPicker(product, {
+          initialVariantId: null,
+          initialQuantity: 1,
+          intent: "ADD_TO_CART",
+          closeOnAdded: true,
+          opener: trigger,
+        });
+      } else {
+        setMobilePicker({ product, mode: "add", targetItem: null });
+      }
+    } catch {
+      setError(
+        "Sorry, we couldn't load the options for this item. Please try again.",
+      );
+    } finally {
+      pickerOpeningRef.current = false;
+      setOpeningKey(null);
+    }
+  }
+
   function proceedToCheckout() {
     if (selectedCount === 0) return;
     router.push(`/checkout?items=${encodeURIComponent(selectedIds.join(","))}`);
   }
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 pb-28 py-8 sm:px-6 md:pb-8">
-      <h1 className="mb-6 text-3xl font-semibold text-ink">Your Cart</h1>
+    <div className="mx-auto max-w-[1200px] px-4 pb-28 pt-5 sm:px-6 sm:pt-8 md:pb-10">
+      <h1 className="mb-4 text-3xl font-semibold text-ink lg:mb-6">Your Cart</h1>
 
       {loadError && (
         <p
@@ -416,10 +487,10 @@ export function CartView() {
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-        <div className="flex flex-col gap-3 lg:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:gap-8">
+        <div className="flex flex-col lg:col-span-2">
           {/* Select-all toolbar */}
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3">
+          <div className="flex items-center gap-3 border-b border-border pb-3">
             <CheckBox
               state={allState}
               onToggle={toggleAll}
@@ -431,93 +502,195 @@ export function CartView() {
             </span>
           </div>
 
-          <ul className="flex flex-col gap-3">
+          {unavailableCount > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-sale/40 bg-sale/5 px-4 py-3">
+              <p className="min-w-0 flex-1 text-sm text-sale">
+                {unavailableCount === 1
+                  ? "1 item can't be checked out."
+                  : `${unavailableCount} items can't be checked out.`}{" "}
+                Remove {unavailableCount === 1 ? "it" : "them"} to continue.
+              </p>
+              <button
+                type="button"
+                onClick={() => void removeUnavailable()}
+                disabled={bulkBusy}
+                className="shrink-0 rounded-lg bg-sale px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {bulkBusy ? "Removing…" : "Remove unavailable"}
+              </button>
+            </div>
+          )}
+
+          <ul className="flex flex-col">
             {cart.items.map((item) => {
-              const oos = item.availableInventory <= 0;
+              const statusLabel = unavailableLabel(item);
               const selected = selection.has(item.itemId);
+              const linePrice =
+                item.unitPrice === null ? null : item.unitPrice * item.quantity;
+              const compareLinePrice =
+                item.unitPrice !== null &&
+                item.compareAtPrice !== null &&
+                item.compareAtPrice > item.unitPrice
+                  ? item.compareAtPrice * item.quantity
+                  : null;
+              const opening = openingKey === item.itemId;
+              const openingAdd = openingKey === `add:${item.itemId}`;
+              const addAnotherDisabled =
+                item.unavailableReason === "DELISTED" || bulkBusy;
               return (
                 <li
                   key={item.itemId}
-                  className={`flex gap-3 rounded-lg border bg-card p-3 sm:gap-4 sm:p-4 ${
-                    selected ? "border-cta/50" : "border-border"
-                  }`}
+                  data-testid={`cart-line-${item.itemId}`}
+                  className="border-b border-border py-4 last:border-b-0 sm:py-5"
                 >
-                  <div className="pt-1">
-                    <CheckBox
-                      state={selected}
-                      disabled={item.unavailable}
-                      onToggle={() => toggleItem(item)}
-                      ariaLabel={`Select ${item.productName}`}
-                    />
-                  </div>
+                  <div className="flex gap-3 sm:gap-4">
+                    <div className="flex h-16 shrink-0 items-center sm:h-20">
+                      <CheckBox
+                        state={selected}
+                        disabled={item.unavailable}
+                        onToggle={() => toggleItem(item)}
+                        ariaLabel={`Select ${item.productName}: ${lineOptionsLabel(item)}`}
+                      />
+                    </div>
 
-                  <ItemThumb item={item} />
+                    <ItemThumb item={item} />
 
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <Link
-                      href={`/products/${item.productSlug}`}
-                      className="line-clamp-2 text-sm font-semibold text-ink hover:text-cta"
-                    >
-                      {item.productName}
-                    </Link>
-                    <span
-                      className="mt-0.5 truncate text-xs text-ink-muted"
-                      data-testid={`line-options-${item.itemId}`}
-                    >
-                      {lineOptionsLabel(item)} · SKU: {item.skuCode}
-                    </span>
-                    {oos ? (
-                      <span
-                        className="mt-1 text-xs font-semibold text-sale"
-                        data-testid={`oos-${item.itemId}`}
-                      >
-                        Out of Stock
-                      </span>
-                    ) : (
-                      item.unavailable && (
-                        <span className="mt-1 text-xs font-semibold text-sale">
-                          Only {item.availableInventory} available
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <Link
+                          href={`/products/${item.productSlug}`}
+                          className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink hover:text-cta"
+                        >
+                          {item.productName}
+                        </Link>
+                        <span
+                          data-testid={`line-shipping-${item.itemId}`}
+                          className="inline-flex shrink-0 items-center gap-1 rounded bg-primary-light/50 px-1.5 py-0.5 text-[11px] font-medium text-cta"
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            className="h-3 w-3 shrink-0"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            aria-hidden="true"
+                          >
+                            <path d="M1 4h14v13H1zM15 9h4l4 5v3h-8" strokeLinejoin="round" />
+                            <circle cx="5" cy="19" r="2" />
+                            <circle cx="19" cy="19" r="2" />
+                          </svg>
+                          Free Shipping
                         </span>
-                      )
-                    )}
+                      </div>
 
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                      <div className="flex items-center gap-3">
-                        <QtyControl
-                          item={item}
-                          busy={busyId === item.itemId}
-                          onCommit={(quantity) => commitQuantity(item, quantity)}
-                        />
+                      <div className="mt-2 min-w-0 max-w-full">
                         <button
                           type="button"
-                          onClick={() => remove(item)}
-                          disabled={busyId === item.itemId}
-                          className="text-sm text-ink-muted hover:text-sale disabled:opacity-50"
+                          onClick={(event) =>
+                            void openVariantPicker(item, event.currentTarget)
+                          }
+                          disabled={
+                            busyId === item.itemId ||
+                            bulkBusy ||
+                            item.unavailableReason === "DELISTED"
+                          }
+                          aria-label={`Change options for ${item.productName}: ${lineOptionsLabel(item)}, quantity ${item.quantity}`}
+                          aria-busy={opening || undefined}
+                          data-testid={`line-options-button-${item.itemId}`}
+                          className={`inline-flex max-w-full items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 py-1 text-left text-xs text-ink-secondary transition-colors hover:border-cta hover:text-cta disabled:cursor-not-allowed disabled:opacity-50 ${
+                            opening ? "opacity-60" : ""
+                          }`}
+                        >
+                          <span
+                            className="min-w-0 break-words"
+                            data-testid={`line-options-${item.itemId}`}
+                          >
+                            {lineOptionsLabel(item)}
+                            <span className="sr-only"> · SKU: {item.skuCode}</span>
+                          </span>
+                          <span
+                            className="shrink-0 font-semibold text-ink"
+                            data-testid={`line-quantity-${item.itemId}`}
+                          >
+                            ×{item.quantity}
+                          </span>
+                          <svg
+                            viewBox="0 0 16 16"
+                            className="h-3 w-3 shrink-0"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="m6 3.5 4.5 4.5L6 12.5"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </button>
+                        {statusLabel && (
+                          <p
+                            className="mt-1 text-xs font-semibold text-sale"
+                            data-testid={`item-status-${item.itemId}`}
+                          >
+                            {statusLabel}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        {linePrice !== null && (
+                          <span className="text-[15px] font-bold leading-tight text-sale">
+                            {formatPrice(linePrice)}
+                          </span>
+                        )}
+                        {compareLinePrice !== null && (
+                          <span
+                            data-testid={`line-compare-${item.itemId}`}
+                            className="text-[11px] text-ink-muted line-through"
+                          >
+                            {formatPrice(compareLinePrice)}
+                          </span>
+                        )}
+                        {item.unitPrice !== null && item.quantity > 1 && (
+                          <span className="text-[11px] text-ink-muted">
+                            {formatPrice(item.unitPrice)} each
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void remove(item)}
+                          disabled={busyId === item.itemId || bulkBusy}
+                          aria-label={`Remove ${item.productName}: ${lineOptionsLabel(item)}`}
+                          className={`ml-auto text-xs disabled:opacity-50 ${
+                            item.unavailable
+                              ? "font-semibold text-sale hover:underline"
+                              : "text-ink-muted hover:text-sale"
+                          }`}
                         >
                           Remove
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openChangeOptions(item)}
-                          disabled={busyId === item.itemId}
-                          aria-label={`Change options for ${item.productName}`}
-                          className="text-sm text-ink-muted hover:text-cta disabled:opacity-50"
-                        >
-                          Change options
-                        </button>
                       </div>
-                      <div className="text-right">
-                        {item.unitPrice !== null && (
-                          <p className="text-sm font-semibold text-ink">
-                            {formatPrice(item.unitPrice * item.quantity)}
-                          </p>
+
+                      <button
+                        type="button"
+                        onClick={(event) =>
+                          void openAddAnother(item, event.currentTarget)
+                        }
+                        disabled={addAnotherDisabled}
+                        aria-label={`Add another variant of ${item.productName}`}
+                        aria-busy={openingAdd || undefined}
+                        data-testid={`add-another-${item.itemId}`}
+                        className={`mt-1.5 inline-flex items-center gap-0.5 text-xs font-medium text-ink-secondary transition-colors hover:text-cta disabled:cursor-not-allowed disabled:opacity-50 ${
+                          openingAdd ? "opacity-60" : ""
+                        }`}
+                      >
+                        {openingAdd ? "Loading…" : "Add another variant"}
+                        {!openingAdd && (
+                          <span aria-hidden="true">+</span>
                         )}
-                        {item.unitPrice !== null && item.quantity > 1 && (
-                          <p className="text-xs text-ink-muted">
-                            {formatPrice(item.unitPrice)} each
-                          </p>
-                        )}
-                      </div>
+                      </button>
                     </div>
                   </div>
                 </li>
@@ -528,8 +701,8 @@ export function CartView() {
           <CartRecommendations />
         </div>
 
-        {/* Summary — selected lines only */}
-        <aside className="h-fit rounded-lg border border-border bg-card p-5 lg:sticky lg:top-24">
+        {/* Summary — selected lines only, desktop only */}
+        <aside className="hidden h-fit rounded-lg border border-border bg-card p-5 lg:sticky lg:top-24 lg:block">
           <h2 className="mb-4 text-lg font-semibold text-ink">Order Summary</h2>
           <dl className="flex flex-col gap-2 text-sm">
             <div className="flex justify-between">
@@ -568,10 +741,11 @@ export function CartView() {
               will stay in your cart.
             </p>
           )}
-          {oosCount > 0 && (
+          {unavailableCount > 0 && (
             <p className="mt-1 text-xs text-ink-muted">
-              {oosCount} out-of-stock {oosCount === 1 ? "item is" : "items are"} saved in your cart
-              but can&apos;t be checked out.
+              {unavailableCount} unavailable{" "}
+              {unavailableCount === 1 ? "item is" : "items are"} saved in your
+              cart but can&apos;t be checked out.
             </p>
           )}
 
@@ -618,6 +792,16 @@ export function CartView() {
           </Button>
         </div>
       </div>
+
+      {mobilePicker && (
+        <CartMobileVariantPicker
+          product={mobilePicker.product}
+          mode={mobilePicker.mode}
+          targetItem={mobilePicker.targetItem}
+          onClose={closeMobilePicker}
+          onDone={closeMobilePicker}
+        />
+      )}
     </div>
   );
 }

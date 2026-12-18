@@ -149,6 +149,7 @@ export function CartDrawer() {
     pickerInitialVariantId,
     pickerInitialQuantity,
     pickerIntent,
+    pickerCloseOnAdded,
     changeTarget,
     closeCart,
     updateItem,
@@ -158,7 +159,6 @@ export function CartDrawer() {
     takeDrawerOpener,
     openChangeOptions,
     openPicker,
-    goToCartView,
     showAddedView,
   } = useCart();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -398,6 +398,10 @@ export function CartDrawer() {
             intent={pickerIntent}
             onClose={handleClose}
             onAdded={() => {
+              if (pickerCloseOnAdded) {
+                handleClose();
+                return;
+              }
               // A successful add ends on the same confirmation as a direct
               // add — never on the cart list.
               showAddedView();
@@ -411,11 +415,7 @@ export function CartDrawer() {
         ) : view === "change" && changeTarget ? (
           <CartOptionPicker
             item={changeTarget}
-            onDone={() => {
-              goToCartView();
-              // Same as above: focus chrome that survives the view swap.
-              closeButtonRef.current?.focus();
-            }}
+            onDone={handleClose}
           />
         ) : (
           <>

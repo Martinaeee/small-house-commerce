@@ -17,13 +17,17 @@ import { OrderHandoverService } from '../handover.service.js';
 import { recordHandoverSchema, type RecordHandoverInput } from '../dto/handover.dto.js';
 import {
   assignVerificationSchema,
+  bulkAssignVerificationSchema,
   contactAttemptSchema,
   createVerificationTemplateSchema,
   setVerificationResultSchema,
+  verificationAddressSchema,
   type AssignVerificationInput,
+  type BulkAssignVerificationInput,
   type ContactAttemptInput,
   type CreateVerificationTemplateInput,
   type SetVerificationResultInput,
+  type VerificationAddressInput,
 } from '../dto/verification.dto.js';
 
 /**
@@ -63,6 +67,18 @@ export class AdminOrderVerificationController {
     return this.verificationService.listForOrder(id);
   }
 
+  /** One checklist, many orders: the bulk button of the workbench. */
+  @Post('bulk/verification-assign')
+  @Permissions('ORDER_ASSIGN')
+  bulkAssign(
+    @Body(new ZodValidationPipe(bulkAssignVerificationSchema))
+    body: BulkAssignVerificationInput,
+    @CurrentUser() user: { userId: string },
+  ) {
+    const { ids, ...input } = body;
+    return this.verificationService.bulkAssign(ids, user.userId, input);
+  }
+
   @Post(':id/verification/assign')
   @Permissions('ORDER_ASSIGN')
   assign(
@@ -92,6 +108,17 @@ export class AdminOrderVerificationController {
     @CurrentUser() user: { userId: string },
   ) {
     return this.verificationService.recordContact(id, body.itemKey ?? null, user.userId, body);
+  }
+
+  /** Correct the order's shipping snapshot from an address question. */
+  @Post(':id/verification/address')
+  @Permissions('ORDER_VERIFY')
+  updateAddress(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(verificationAddressSchema)) body: VerificationAddressInput,
+    @CurrentUser() user: { userId: string },
+  ) {
+    return this.verificationService.updateAddress(id, user.userId, body);
   }
 
   @Get(':id/handover')

@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HIDDEN_FEATURE_PREFIX } from "@/lib/feature-lines";
+import { DETAIL_CAROUSEL_AUTO_ROTATE_MS } from "./DetailCarousel";
 import { ProductDetailBody, ProductDetailMedia } from "./ProductDetailBody";
 
 const blocks = [
@@ -208,5 +209,125 @@ describe("ProductDetailMedia carousel groups", () => {
     expect(container.querySelectorAll('[data-testid="detail-carousel"]')).toHaveLength(1);
     expect(container.querySelectorAll("img[data-detail-index]")).toHaveLength(1);
     expect(screen.getByAltText("A")).toBeInTheDocument();
+  });
+});
+
+describe("DetailCarousel auto-rotation", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const groupedBlocks = [
+    { type: "IMAGE" as const, url: "a.jpg", altText: "A", groupKey: "set" },
+    { type: "IMAGE" as const, url: "b.jpg", altText: "B", groupKey: "set" },
+    { type: "IMAGE" as const, url: "c.jpg", altText: "C", groupKey: "set" },
+  ];
+
+  it("advances grouped detail slides automatically and loops back to the first", () => {
+    vi.useFakeTimers();
+    const { container } = render(<ProductDetailMedia blocks={groupedBlocks} />);
+    const carousel = container.querySelector('[data-testid="detail-carousel"]') as HTMLElement;
+    const dots = within(carousel).getAllByRole("button", { name: /Go to detail image \d/ });
+    expect(dots[0]).toHaveAttribute("aria-current", "true");
+
+    act(() => {
+      vi.advanceTimersByTime(DETAIL_CAROUSEL_AUTO_ROTATE_MS - 1);
+    });
+    expect(dots[0]).toHaveAttribute("aria-current", "true");
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(dots[1]).toHaveAttribute("aria-current", "true");
+
+    act(() => {
+      vi.advanceTimersByTime(DETAIL_CAROUSEL_AUTO_ROTATE_MS);
+    });
+    expect(dots[2]).toHaveAttribute("aria-current", "true");
+
+    act(() => {
+      vi.advanceTimersByTime(DETAIL_CAROUSEL_AUTO_ROTATE_MS);
+    });
+    expect(dots[0]).toHaveAttribute("aria-current", "true");
+  });
+
+  it("does not auto-rotate when the visitor prefers reduced motion", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockReturnValue({
+        matches: true,
+        media: "(prefers-reduced-motion: reduce)",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    );
+    const { container } = render(<ProductDetailMedia blocks={groupedBlocks} />);
+    const carousel = container.querySelector('[data-testid="detail-carousel"]') as HTMLElement;
+    const dots = within(carousel).getAllByRole("button", { name: /Go to detail image \d/ });
+
+    act(() => {
+      vi.advanceTimersByTime(DETAIL_CAROUSEL_AUTO_ROTATE_MS * 3);
+    });
+    expect(dots[0]).toHaveAttribute("aria-current", "true");
+  });
+});
+
+describe("ProductDetailMedia module heading and intro", () => {
+  it("renders centered copy and the module media as one full-width phone block", () => {
+    const { container } = render(
+      <ProductDetailMedia
+        fullBleed
+        blocks={[
+          { type: "IMAGE", url: "a.jpg", altText: "A" },
+          { type: "IMAGE", url: "b.jpg", altText: "B", heading: "Real customer reviews", intro: "What buyers say." },
+        ]}
+      />,
+    );
+
+    const intros = container.querySelectorAll('[data-testid="detail-module-intro"]');
+    expect(intros).toHaveLength(1);
+    const intro = intros[0] as HTMLElement;
+    expect(intro).toHaveClass("text-center");
+    expect(within(intro).getByRole("heading", { name: "Real customer reviews" })).toBeInTheDocument();
+    expect(within(intro).getByText("What buyers say.")).toBeInTheDocument();
+
+    const moduleCard = intro.closest('[data-testid="detail-module"]') as HTMLElement;
+    expect(moduleCard).not.toBeNull();
+    expect(moduleCard).toHaveClass("overflow-hidden", "bg-card", "-mx-4", "w-[calc(100%+2rem)]");
+    expect(moduleCard.className).toContain("sm:rounded-2xl");
+    expect(within(moduleCard).getByAltText("B")).toBeInTheDocument();
+    expect(moduleCard).not.toContainElement(screen.getByAltText("A"));
+
+    // The image fills the full-width module without breaking out a second time.
+    expect(within(moduleCard).getByAltText("B").className).toContain("w-full");
+    expect(within(moduleCard).getByAltText("B").className).not.toContain("-mx-4");
+    expect(screen.getByAltText("A").className).toContain("-mx-4");
+  });
+
+  it("prints one card with copy and the carousel group it introduces", () => {
+    const { container } = render(
+      <ProductDetailMedia
+        blocks={[
+          { type: "IMAGE", url: "a.jpg", altText: "A", groupKey: "set", heading: "Trusted by families", intro: "Slide through real reviews." },
+          { type: "IMAGE", url: "b.jpg", altText: "B", groupKey: "set", heading: "Duplicate" },
+        ]}
+      />,
+    );
+
+    const intros = container.querySelectorAll('[data-testid="detail-module-intro"]');
+    expect(intros).toHaveLength(1);
+    const moduleCard = intros[0]!.closest('[data-testid="detail-module"]') as HTMLElement;
+    expect(moduleCard).not.toBeNull();
+    expect(moduleCard.querySelector('[data-testid="detail-carousel"]')).not.toBeNull();
+    expect(within(intros[0] as HTMLElement).getByText("Trusted by families")).toBeInTheDocument();
+    expect(within(intros[0] as HTMLElement).getByText("Slide through real reviews.")).toBeInTheDocument();
+    expect(screen.queryByText("Duplicate")).not.toBeInTheDocument();
+  });
+
+  it("adds no copy block when the module has neither heading nor intro", () => {
+    const { container } = render(<ProductDetailMedia blocks={blocks} />);
+    expect(container.querySelector('[data-testid="detail-module-intro"]')).toBeNull();
   });
 });

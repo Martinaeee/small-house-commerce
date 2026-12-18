@@ -111,6 +111,8 @@
   --color-admin-warning-soft: #fff4e5;
   --color-admin-error: #b42318;
   --color-admin-error-soft: #fdecec;
+  --color-admin-info: #1f5f8b;
+  --color-admin-info-soft: #e8f2fa;
   --color-admin-neutral-soft: #f0f2ef;
 
   /* §6 typography: system stack for loading speed (§27 Rule 3, §26) */

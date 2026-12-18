@@ -8,9 +8,12 @@ vi.mock("@/components/newsletter/newsletterOfferChannel", () => ({
   requestNewsletterOffer: vi.fn(),
 }));
 
-// The bar reads the current route to stay out of the checkout flow.
+const pathState = vi.hoisted(() => ({ current: "/" }));
+
+// The bar reads the current route to stay out of the checkout flow and to
+// hide on phones over the cart page.
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/",
+  usePathname: () => pathState.current,
 }));
 
 // Task 20 storefront announcement contract (spec §6.2): the bar renders one
@@ -104,6 +107,7 @@ async function advance(ms: number): Promise<void> {
 
 describe("AnnouncementBar", () => {
   beforeEach(() => {
+    pathState.current = "/";
     vi.useFakeTimers();
     vi.mocked(requestNewsletterOffer).mockClear();
   });
@@ -135,6 +139,13 @@ describe("AnnouncementBar", () => {
     await advance(ROTATION_MS * 3);
     expect(visibleText()).toBe("Message 1");
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("hides the bar on phones over the cart page while keeping it on desktop", () => {
+    pathState.current = "/cart";
+    render(<AnnouncementBar data={block([item(0)])} />);
+
+    expect(bar()).toHaveClass("hidden", "lg:block");
   });
 
   it("hides a future-scheduled item until its publish time", async () => {

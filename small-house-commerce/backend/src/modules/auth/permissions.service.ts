@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { PermissionCode } from '../../generated/prisma/client.js';
+import type { PermissionCode, RoleCode } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 
 /**
@@ -36,5 +36,20 @@ export class PermissionsService {
 
   async has(userId: string, code: PermissionCode): Promise<boolean> {
     return (await this.granted(userId)).has(code);
+  }
+
+  /** Role membership for surfaces that treat one role differently. */
+  async hasRole(userId: string, code: RoleCode): Promise<boolean> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        status: true,
+        roles: { select: { role: { select: { code: true } } } },
+      },
+    });
+    return (
+      user?.status === 'ACTIVE' &&
+      user.roles.some((userRole) => userRole.role.code === code)
+    );
   }
 }

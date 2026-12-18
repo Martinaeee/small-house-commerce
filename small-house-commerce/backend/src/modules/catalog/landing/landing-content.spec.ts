@@ -50,6 +50,25 @@ describe('landing content boundary', () => {
     expect(detail.props.media[1]).not.toHaveProperty('groupKey');
   });
 
+  it('keeps optional detail module heading and intro copy and rejects overlong text', () => {
+    const detailDoc = (extra: Record<string, string>) => doc([buy, {
+      id: 'detail',
+      type: 'detail',
+      sourceKey: null,
+      props: {
+        media: [
+          { url: '/uploads/a.jpg', type: 'IMAGE', altText: null, optionValueId: null, variantId: null, ...extra },
+        ],
+      },
+    }]);
+    const output = normaliseLandingContent(detailDoc({ heading: 'Customer reviews', intro: 'What buyers say.' }));
+    const detail = output.blocks.find((block) => block.type === 'detail');
+    if (!detail || detail.type !== 'detail') throw new Error('detail block missing');
+    expect(detail.props.media[0]).toMatchObject({ heading: 'Customer reviews', intro: 'What buyers say.' });
+    expect(() => normaliseLandingContent(detailDoc({ heading: 'h'.repeat(161) }))).toThrow();
+    expect(() => normaliseLandingContent(detailDoc({ intro: 'i'.repeat(601) }))).toThrow();
+  });
+
   it('requires exactly one unmodifiable live purchase block', () => {
     expect(() => normaliseLandingContent(doc([]))).toThrow();
     expect(() => normaliseLandingContent(doc([buy, { ...buy, id: 'buy2' }]))).toThrow();

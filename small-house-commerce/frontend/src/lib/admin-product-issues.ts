@@ -84,6 +84,7 @@ export type AdminProductIssueMessageKey =
   | "product_graph_sku_code_duplicate"
   | "product_graph_swatch_invalid"
   | "product_graph_thumbnail_invalid"
+  | "product_graph_variant_thumbnail_invalid"
   | "product_graph_media_url_invalid"
   | "product_graph_superseded_default";
 
@@ -226,9 +227,23 @@ export function collectGraphIssues(
   }
   const seenCodes = new Map<string, string>();
   for (const variant of draft.variants) {
-    if (supersededRows.includes(variant) || !variant.sku) continue;
-    const code = variant.sku.skuCode.trim();
+    if (supersededRows.includes(variant)) continue;
     const variantKey = entityRowKey(variant);
+    const variantThumbnailUrl = variant.cardMedia?.thumbnail?.url;
+    if (
+      variantThumbnailUrl !== undefined &&
+      variantThumbnailUrl.trim() !== "" &&
+      !isValidMediaUrl(variantThumbnailUrl.trim())
+    ) {
+      push(
+        `variant-thumbnail:${variantKey}`,
+        t("product_graph_variant_thumbnail_invalid"),
+        "variants",
+        variantKey,
+      );
+    }
+    if (!variant.sku) continue;
+    const code = variant.sku.skuCode.trim();
     if (!code) {
       push(
         `sku-required:${variantKey}`,

@@ -33,6 +33,13 @@ export type CategoryTilesPayload = {
 
 export type ProductGridSortMode = "MANUAL" | "SALES";
 
+export type ProductGridSource =
+  | { type: "MANUAL" }
+  | { type: "NEW_ARRIVALS" }
+  | { type: "BEST_SELLERS" }
+  | { type: "ALL_PRODUCTS" }
+  | { type: "CATEGORY"; categoryId: string };
+
 export type ProductGridPayload = {
   columns?: 2 | 4;
   layout?: ResponsiveFields<ProductGridLayoutFields>;
@@ -40,6 +47,8 @@ export type ProductGridPayload = {
   linkLabel?: string;
   linkUrl?: string;
   sortMode?: ProductGridSortMode;
+  /** Automatic source. Absence means MANUAL for every stored section. */
+  source?: ProductGridSource;
 };
 
 export type SolutionItem = {

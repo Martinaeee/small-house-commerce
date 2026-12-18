@@ -8,6 +8,10 @@ export interface LandingMedia {
   variantId: string | null;
   /** Consecutive detail rows sharing a key render as one swipeable carousel. */
   groupKey?: string | null;
+  /** Heading printed above the detail module this media starts. */
+  heading?: string | null;
+  /** Opening paragraph printed under the heading. */
+  intro?: string | null;
 }
 
 interface BlockIdentity {
@@ -98,6 +102,8 @@ export function editorBlockToContent(item: { type: string; props: Record<string,
         optionValueId: media.optionValueId || null, variantId: media.variantId || null,
         // Absent stays absent so ungrouped media keeps its saved shape.
         ...(media.groupKey ? { groupKey: media.groupKey } : {}),
+        ...(media.heading ? { heading: media.heading } : {}),
+        ...(media.intro ? { intro: media.intro } : {}),
       })) } };
     case "richText":
     case "custom":

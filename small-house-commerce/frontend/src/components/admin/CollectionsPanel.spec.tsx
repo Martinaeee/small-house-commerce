@@ -47,6 +47,18 @@ const CHAIRS = collectionRow({
   slug: "chairs-stools",
   sortOrder: 4,
 });
+const NEW_ARRIVALS = collectionRow({
+  id: "collection-new",
+  name: "New Arrivals",
+  slug: "new-arrivals",
+  sortOrder: 1,
+});
+const BEST_SELLERS = collectionRow({
+  id: "collection-best",
+  name: "Best Sellers",
+  slug: "best-sellers",
+  sortOrder: 6,
+});
 
 /** Only the fields the picker reads; the full AdminProduct shape is irrelevant here. */
 function productRow(
@@ -67,8 +79,8 @@ function productRow(
 beforeEach(() => {
   vi.clearAllMocks();
   listCollections.mockResolvedValue({
-    items: [ALL_PRODUCTS, CHAIRS],
-    total: 2,
+    items: [ALL_PRODUCTS, NEW_ARRIVALS, BEST_SELLERS, CHAIRS],
+    total: 4,
     page: 1,
     pageSize: 100,
   });
@@ -80,7 +92,15 @@ beforeEach(() => {
 
 async function openProductsSection(collectionName: string) {
   render(<CollectionsPanel />);
-  const nameCell = await screen.findByText(collectionName);
+  // The guide copy also names some collections, so wait for the text node that
+  // actually lives in a table row (the table loads after the guide).
+  const nameCell = await waitFor(() => {
+    const cell = screen
+      .getAllByText(collectionName)
+      .find((element) => element.closest("tr") !== null);
+    if (!cell) throw new Error(`row for ${collectionName} not found`);
+    return cell;
+  });
   const row = nameCell.closest("tr");
   if (!row) throw new Error(`row for ${collectionName} not found`);
   fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "编辑" }));
@@ -131,6 +151,50 @@ describe("CollectionsPanel All Products", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "保存全部" }));
     await waitFor(() => expect(setCollectionProducts).toHaveBeenCalledWith("collection-chairs", []));
+  });
+});
+
+describe("CollectionsPanel New Arrivals", () => {
+  it("explains the automatic 30-day rule instead of offering a picker", async () => {
+    await openProductsSection("New Arrivals");
+
+    expect(await screen.findByTestId("new-arrivals-automatic")).toHaveTextContent(
+      "最近 30 天内首次上架",
+    );
+    expect(screen.queryByText("添加商品")).toBeNull();
+    expect(screen.queryByText(/当前名单/)).toBeNull();
+    expect(listProducts).not.toHaveBeenCalled();
+  });
+
+  it("saves without writing a membership list for New Arrivals", async () => {
+    await openProductsSection("New Arrivals");
+
+    fireEvent.click(screen.getByRole("button", { name: "保存全部" }));
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
+    expect(setCollectionProducts).not.toHaveBeenCalled();
+  });
+});
+
+describe("CollectionsPanel Best Sellers", () => {
+  it("explains the automatic 90-day order-count rule instead of offering a picker", async () => {
+    await openProductsSection("Best Sellers");
+
+    expect(await screen.findByTestId("best-sellers-automatic")).toHaveTextContent(
+      "最近 90 天创建订单数",
+    );
+    expect(screen.queryByText("添加商品")).toBeNull();
+    expect(screen.queryByText(/当前名单/)).toBeNull();
+    expect(listProducts).not.toHaveBeenCalled();
+  });
+
+  it("saves without writing a membership list for Best Sellers", async () => {
+    await openProductsSection("Best Sellers");
+
+    fireEvent.click(screen.getByRole("button", { name: "保存全部" }));
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
+    expect(setCollectionProducts).not.toHaveBeenCalled();
   });
 });
 

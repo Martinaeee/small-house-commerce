@@ -4,14 +4,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, ApiError, ApiTimeoutError } from "@/lib/api";
-import { deliveryWindowFor } from "@/lib/deliveryWindow";
 import { Button } from "@/components/ui/Button";
 import { formatPrice } from "@/components/ui/PriceBox";
 import { useCart } from "@/components/cart/CartContext";
-import { useSiteSettings } from "@/components/site/SiteSettingsProvider";
 import { recordSupportOrderCompleted } from "@/components/chat/mobile-support-reminder";
+import { useSiteSettings } from "@/components/site/SiteSettingsProvider";
 import { readAttribution } from "@/lib/tracking";
 import { analyticsSessionId } from "@/lib/analytics";
+import { deliveryWindowFor } from "@/lib/deliveryWindow";
+import {
+  CUSTOMER_SERVICE_PHONE,
+  CUSTOMER_SERVICE_PHONE_TEL,
+} from "@/lib/support-contact";
 import { recordSubmitAttempt, recordSubmitFailure, checkoutFailureReason, clearSubmitAttempt } from "@/lib/checkout-events";
 import { purchaseEvent, storePurchasePayload } from "@/lib/commerce-events";
 import { hasAdsConsent } from "@/lib/consent";
@@ -40,7 +44,6 @@ import {
   type CheckoutDraft,
 } from "@/lib/checkoutDraft";
 import {
-  autosaveStatusLabel,
   buildCheckoutSnapshot,
   checkoutAttemptKey,
   clearAutosave,
@@ -50,12 +53,11 @@ import {
 import { useCheckoutDraftAutosave } from "./useCheckoutDraftAutosave";
 import { useCheckoutLines } from "./useCheckoutLines";
 import { PromoCodeField, type AppliedPromo } from "./PromoCodeField";
-import { NewsletterOfferPrompt } from "@/components/newsletter/NewsletterOfferPrompt";
 import { clearStoredNewsletterCode } from "@/components/newsletter/newsletterOfferChannel";
-
 import { OrderPreview } from "./OrderPreview";
-import { usePaymentMethods } from "./PaymentMethodSelector";
 import { CheckoutTrustStrip } from "./CheckoutTrustStrip";
+import { DeliveryAddressCard } from "./DeliveryAddressCard";
+import { PAYMENT_METHOD_LABELS, usePaymentMethods } from "./PaymentMethodSelector";
 import { checkoutQueryString } from "./checkoutItems";
 import { storePaymentSession } from "@/lib/paymentSession";
 import type { OrderPaymentHandle, PaymentMethodId } from "@/lib/api";
@@ -68,13 +70,6 @@ import type { OrderPaymentHandle, PaymentMethodId } from "@/lib/api";
  * single-step flow used to; on success the draft is cleared alongside the
  * existing cart-line removal and total stash.
  */
-
-const PAYMENT_LABELS: Record<PaymentMethodId, string> = {
-  COD: "Cash on Delivery",
-  CARD: "Credit or Debit Card",
-  GCASH: "GCash",
-  BPI: "BPI Bank Transfer",
-};
 
 /**
  * Format an ISO yyyy-MM-dd value as "Oct 3, 2026" in Asia/Manila. The stored
@@ -203,6 +198,7 @@ export function CheckoutConfirmView({
   autoPlace = false,
 }: CheckoutConfirmViewProps) {
   const router = useRouter();
+  const { messengerUrl, supportEmail } = useSiteSettings();
   const [draft, setDraft] = useState<CheckoutDraft | null>(null);
   const [draftUnavailable, setDraftUnavailable] = useState(false);
   const directSelection =
@@ -216,7 +212,6 @@ export function CheckoutConfirmView({
     directSlug: directSelection?.productSlug,
   });
   const { removeItems } = useCart();
-  const { messengerUrl, supportEmail, supportHours } = useSiteSettings();
   // Checkout lines carry their own enriched thumbnails (cart summary data /
   // Buy Now product cover) — no product-by-slug image recovery here either.
   const [phase, setPhase] = useState<SubmissionPhase>("IDLE");
@@ -242,6 +237,7 @@ export function CheckoutConfirmView({
   // switched off in the meantime.
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>("COD");
   const paymentMethods = usePaymentMethods();
+  const confirmBarRef = useRef<HTMLDivElement | null>(null);
   const checkoutHref = `/checkout${checkoutQueryString({
     skuId,
     qty,
@@ -279,7 +275,7 @@ export function CheckoutConfirmView({
       ),
     [draft, checkout.orderItems, appliedPromo],
   );
-  const confirmAutosave = useCheckoutDraftAutosave({
+  useCheckoutDraftAutosave({
     attempt: checkoutAttempt,
     snapshot: confirmSnapshot,
     active: draft !== null,
@@ -506,7 +502,7 @@ export function CheckoutConfirmView({
     void poll();
   }
 
-  async function placeOrder() {
+  async function placeOrder(contactBeforeShipping = false) {
     if (!draft || inFlightRef.current || promoChecking) return;
     if (phase === "SUBMITTING" || phase === "CONFIRMING") return;
     // F02: this exact checkout already produced an order in this tab (cleanup
@@ -521,7 +517,14 @@ export function CheckoutConfirmView({
     const trackingItems = checkout.orderItems.map((item, index) => ({ ...item, variantName: checkout.lines[index]?.variant ?? null }));
     const occurrence = recordSubmitAttempt({ step: "confirm", items: trackingItems,
       scope: directSelection ? `PDP_INLINE:${directSelection.productSlug}:${JSON.stringify(directSelection.items)}` : attemptKey });
-    const customer = { ...draft.customer, note: draft.customerNote ?? null };
+    const effectiveCustomerNote =
+      [
+        draft.customerNote?.trim(),
+        contactBeforeShipping ? "Please contact me before shipping." : "",
+      ]
+        .filter(Boolean)
+        .join(" ") || null;
+    const customer = { ...draft.customer, note: effectiveCustomerNote };
     // Selections that never resolved to real, available SKUs can never be
     // confirmed — the backend re-validates, but a known-dead end stops here.
     if (unresolvedSelection || awaitingBuyNowResolution) {
@@ -574,7 +577,7 @@ export function CheckoutConfirmView({
         paymentMethod,
         preferredDeliveryDate: draft.preferredDeliveryDate ?? null,
         promoCode: appliedPromo?.code ?? null,
-        customerNote: draft.customerNote ?? null,
+        customerNote: effectiveCustomerNote,
         // Analytics-only: links this order to the visit that produced it.
         trackingSessionId: analyticsSessionId(),
         idempotencyKey: attempt.key,
@@ -638,6 +641,28 @@ export function CheckoutConfirmView({
       if (pollTimerRef.current !== null) clearTimeout(pollTimerRef.current);
     };
   }, []);
+
+  // Publish the fixed confirm bar's height so the floating chat bubble rides
+  // above it (same convention as the product sticky bar and checkout form).
+  useEffect(() => {
+    const bar = confirmBarRef.current;
+    if (!bar) return;
+    const apply = () =>
+      document.documentElement.style.setProperty(
+        "--sticky-bar-offset",
+        `${bar.offsetHeight}px`,
+      );
+    apply();
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(apply) : null;
+    observer?.observe(bar);
+    window.addEventListener("resize", apply);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", apply);
+      document.documentElement.style.removeProperty("--sticky-bar-offset");
+    };
+  }, [draft]);
 
   // auto=1: the shopper already reviewed the address and the summary on the
   // form page, so this step places the order as soon as the draft, the lines
@@ -755,7 +780,7 @@ export function CheckoutConfirmView({
         )}
         <div className="w-full">
           <Button
-            onClick={placeOrder}
+            onClick={() => void placeOrder()}
             disabled={busy || promoChecking || (!error && phase !== "UNKNOWN")}
             className="w-full"
             data-testid="confirm-place-order"
@@ -787,240 +812,266 @@ export function CheckoutConfirmView({
     );
   }
 
-  const area = [draft.customer.barangay, draft.customer.city].filter(Boolean).join(", ");
+  const summaryUnits = checkout.lines.reduce((count, line) => count + line.quantity, 0);
+  const totalLabel = paymentMethod === "COD" ? "Total (COD)" : "Total";
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
-      <h1 className="mb-6 text-3xl font-semibold text-ink">Confirm your order</h1>
-
-      <div className="mb-6">
-        <CheckoutTrustStrip deliveryRange={deliveryWindowFor(draft.customer.province)} />
+    <div
+      data-checkout-page
+      className="mx-auto max-w-[760px] px-4 py-6 pb-36 sm:px-6 sm:py-8 sm:pb-36"
+    >
+      <div className="mb-5 text-center">
+        <h1
+          data-testid="confirm-heading"
+          className="text-[1.65rem] font-semibold tracking-[-0.02em] text-ink sm:text-[2rem]"
+        >
+          Confirm Your Order
+        </h1>
+        <p className="mx-auto mt-1.5 max-w-[440px] text-[15px] leading-6 text-cta">
+          Congratulations! Please click Confirm and we&apos;ll ship your order right away.
+        </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5 lg:gap-8">
-        {/* Two flex columns, not a shared grid row: the address card is tall
-            (map), so a row-based layout pushed the totals card far below the
-            order summary. Keeping summary + totals in one column keeps them
-            adjacent. */}
-        <div className="flex flex-col gap-6 lg:col-start-1 lg:col-span-2">
-          {/* Your Order */}
-          <div data-testid="confirm-items" className="rounded-lg border border-border bg-card p-5">
-            <div className="mb-1 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-ink">Your Order</h2>
-              <Link href={editHref} className="text-sm text-cta hover:underline">
-                Edit
-              </Link>
-            </div>
-            <OrderPreview lines={checkout.lines} />
-          </div>
+      <div className="mb-4 space-y-2">
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg border border-sale/40 bg-sale/5 px-3 py-2 text-sm text-sale"
+          >
+            {error}
+          </p>
+        )}
+        {phase === "CONFIRMING" && (
+          <p
+            role="status"
+            data-testid="confirm-checking"
+            className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink-secondary"
+          >
+            We&apos;re confirming your order. Please keep this page open and
+            don&apos;t submit again — this can take a few seconds.
+          </p>
+        )}
+        {phase === "UNKNOWN" && (
+          <p
+            role="status"
+            data-testid="confirm-unknown"
+            className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink-secondary"
+          >
+            We couldn&apos;t confirm your order yet, but it may already have
+            gone through. Tap Try again to check the same attempt — you
+            won&apos;t be charged twice.
+          </p>
+        )}
+        {paymentMethodClosed && (
+          <p
+            role="status"
+            data-testid="confirm-payment-method-closed"
+            className="rounded-lg border border-sale/40 bg-sale/5 px-3 py-2 text-sm text-sale"
+          >
+            This payment method is no longer available. Please go back and
+            choose another one.
+          </p>
+        )}
+      </div>
 
-          {/* Payment + totals */}
-          <div className="flex flex-col gap-4">
-            <div className="rounded-lg border border-border bg-card p-5">
-              <p className="text-sm font-medium text-ink">{PAYMENT_LABELS[paymentMethod]}</p>
-              <dl className="mt-3 flex flex-col gap-2 border-t border-border pt-3 text-sm">
-                <div className="flex justify-between">
-                  <dt className="text-ink-secondary">Subtotal</dt>
-                  <dd className="font-medium text-ink">
-                    {checkout.totals.savings > 0 ? (
-                      <span data-testid="confirm-subtotal-compare" className="text-ink-muted">
-                        {formatPrice(checkout.totals.compareAtTotal)}
-                      </span>
-                    ) : (
-                      formatPrice(checkout.totals.subtotal)
-                    )}
-                  </dd>
-                </div>
-                {checkout.totals.savings > 0 && (
-                  <div className="flex justify-between">
-                    <dt className="text-ink-secondary">You save</dt>
-                    <dd className="font-medium text-sale">−{formatPrice(checkout.totals.savings)}</dd>
-                  </div>
-                )}
-                {appliedPromo && appliedPromo.discountAmount > 0 && (
-                  <div className="flex justify-between" data-testid="confirm-promo-discount">
-                    <dt className="text-ink-secondary">Promo discount</dt>
-                    <dd className="font-medium text-sale">−{formatPrice(appliedPromo.discountAmount)}</dd>
-                  </div>
-                )}
-                <div className="flex justify-between">
-                  <dt className="text-ink-secondary">Shipping</dt>
-                  <dd className="font-semibold text-ink">Free</dd>
-                </div>
-                <div className="flex justify-between border-t border-border pt-3 text-base">
-                  <dt className="font-semibold text-ink">
-                    {paymentMethod === "COD" ? "Total (COD)" : "Total"}
-                  </dt>
-                  <dd className="font-bold text-ink">
-                    {discountedTotal !== null
-                      ? formatPrice(discountedTotal)
-                      : "Calculated at checkout"}
-                  </dd>
-                </div>
-              </dl>
+      <div className="flex flex-col gap-4">
+        <DeliveryAddressCard
+          values={{
+            name: draft.customer.name,
+            phone: draft.customer.phone,
+            province: draft.customer.province,
+            city: draft.customer.city,
+            barangay: draft.customer.barangay,
+            postalCode: draft.customer.postalCode,
+            streetAddress: draft.customer.streetAddress,
+            landmark: draft.customer.landmark,
+          }}
+        />
 
-              <PromoCodeField
-                subtotal={checkout.totals.subtotal}
-                initialCode={draft.promoCode ?? ""}
-                onApplied={setAppliedPromo}
-                onCheckingChange={setPromoChecking}
-              />
-              <NewsletterOfferPrompt appliedCode={appliedPromo?.code ?? null} />
-            </div>
-
-            <p
-              data-testid="checkout-need-help"
-              className="text-xs leading-relaxed text-ink-secondary"
+        <section
+          aria-label="Order summary"
+          className="overflow-hidden rounded-lg border border-border bg-card"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
+            <h2 className="text-lg font-semibold text-ink">
+              Order Summary
+              <span className="ml-2 text-sm font-normal text-ink-muted">
+                ({summaryUnits} {summaryUnits === 1 ? "Item" : "Items"})
+              </span>
+            </h2>
+            <Link
+              href={editHref}
+              className="inline-flex items-center gap-1 text-sm font-medium text-ink-secondary transition hover:text-cta"
             >
-              <span className="font-semibold text-ink">Need help? </span>
-              {messengerUrl ? (
-                <>
-                  <a
-                    href={messengerUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-cta hover:underline"
-                  >
-                    Chat on Messenger
-                  </a>
-                  {" · "}
-                </>
-              ) : null}
-              <a href={`mailto:${supportEmail}`} className="text-cta hover:underline">
-                {supportEmail}
-              </a>
-              {" · "}
-              {supportHours}
-            </p>
+              Edit
+            </Link>
           </div>
+
+          <div data-testid="confirm-items" className="px-4 py-1 sm:px-5">
+            <OrderPreview lines={checkout.lines} showFullName />
+          </div>
+
+          <div
+            data-testid="confirm-totals"
+            className="border-t border-border px-4 py-4 sm:px-5"
+          >
+            <dl className="flex flex-col gap-2.5 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-ink-secondary">Subtotal</dt>
+                <dd className="font-medium text-ink">
+                  {checkout.totals.savings > 0 ? (
+                    <span data-testid="confirm-subtotal-compare" className="text-ink-muted">
+                      {formatPrice(checkout.totals.compareAtTotal)}
+                    </span>
+                  ) : (
+                    formatPrice(checkout.totals.subtotal)
+                  )}
+                </dd>
+              </div>
+              {checkout.totals.savings > 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-ink-secondary">You save</dt>
+                  <dd className="font-medium text-sale">−{formatPrice(checkout.totals.savings)}</dd>
+                </div>
+              )}
+              {appliedPromo && appliedPromo.discountAmount > 0 && (
+                <div className="flex justify-between" data-testid="confirm-promo-discount">
+                  <dt className="text-ink-secondary">Promo discount</dt>
+                  <dd className="font-medium text-sale">−{formatPrice(appliedPromo.discountAmount)}</dd>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <dt className="text-ink-secondary">Shipping</dt>
+                <dd className="font-semibold text-ink">Free</dd>
+              </div>
+              <div className="flex justify-between border-t border-border pt-3 text-base">
+                <dt className="font-semibold text-ink">{totalLabel}</dt>
+                <dd className="font-bold text-ink">
+                  {discountedTotal !== null
+                    ? formatPrice(discountedTotal)
+                    : "Calculated at checkout"}
+                </dd>
+              </div>
+            </dl>
+            <div
+              data-testid="confirm-payment"
+              className="mt-3 flex items-center justify-between border-t border-border pt-3 text-sm"
+            >
+              <span className="text-ink-secondary">Payment</span>
+              <span data-testid="confirm-payment-method" className="font-medium text-ink">
+                {PAYMENT_METHOD_LABELS[paymentMethod]}
+              </span>
+            </div>
+          </div>
+
+          {draft.preferredDeliveryDate || draft.customerNote ? (
+            <div className="space-y-1.5 border-t border-border px-4 py-3 text-sm sm:px-5">
+              {draft.preferredDeliveryDate ? (
+                <p data-testid="confirm-preferred-date" className="text-ink">
+                  <span className="text-ink-secondary">Preferred delivery date: </span>
+                  {formatPreferredDate(draft.preferredDeliveryDate)}
+                </p>
+              ) : null}
+              {draft.customerNote ? (
+                <p data-testid="confirm-notes" className="break-words text-ink">
+                  <span className="text-ink-secondary">Order notes: </span>
+                  {draft.customerNote}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+
+        <div
+          data-testid="checkout-need-help"
+          className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-1 text-[11px] leading-5 text-ink-secondary sm:text-xs"
+        >
+          <span className="font-semibold text-ink">Need help?</span>
+          {messengerUrl ? (
+            <a
+              href={messengerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-cta hover:underline"
+            >
+              Chat on Messenger
+            </a>
+          ) : null}
+          <a href={`mailto:${supportEmail}`} className="font-medium text-cta hover:underline">
+            {supportEmail}
+          </a>
+          <a
+            href={CUSTOMER_SERVICE_PHONE_TEL}
+            className="font-medium text-cta hover:underline"
+          >
+            {CUSTOMER_SERVICE_PHONE}
+          </a>
         </div>
 
-        <div className="flex flex-col gap-6 lg:col-start-3 lg:col-span-3">
-          {/* Delivery address */}
-          <div data-testid="confirm-address" className="rounded-lg border border-border bg-card p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-ink">Delivery Address</h2>
-              <Link
-                href={editHref}
-                className="text-sm text-cta hover:underline"
-              >
-                Edit
-              </Link>
-            </div>
-            <div className="text-sm text-ink-secondary">
-              <p>
-                {draft.customer.name} · {draft.customer.phone}
-              </p>
-              <p className="mt-1">{draft.customer.streetAddress}</p>
-              {area ? <p className="mt-1">{area}</p> : null}
-              <p className="mt-1">
-                {draft.customer.province}
-                {draft.customer.postalCode ? ` ${draft.customer.postalCode}` : ""}
-              </p>
-              {draft.customer.landmark ? (
-                <p className="mt-1">{`Landmark: ${draft.customer.landmark}`}</p>
-              ) : null}
-            </div>
-            {draft.preferredDeliveryDate ? (
-              <p className="mt-3 text-sm text-ink-secondary" data-testid="confirm-preferred-date">
-                {`Preferred delivery date: ${formatPreferredDate(draft.preferredDeliveryDate)}`}
-              </p>
-            ) : null}
-            {draft.customerNote ? (
-              <p className="mt-3 text-sm text-ink-secondary" data-testid="confirm-notes">
-                {`Order notes: ${draft.customerNote}`}
-              </p>
-            ) : null}
-            {draft.customer.streetAddress && draft.customer.city && draft.customer.province ? (
-              <iframe
-                data-testid="confirm-map"
-                title="Delivery location map"
-                className="mt-3 h-48 w-full rounded-lg border border-border"
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-                src={`https://maps.google.com/maps?q=${encodeURIComponent(
-                  `${draft.customer.streetAddress}, ${draft.customer.city}, ${draft.customer.province}`,
-                )}&output=embed`}
-              />
-            ) : null}
-            <p data-testid="checkout-privacy-note" className="mt-3 text-xs text-ink-secondary">
-              Your information is used only to process and deliver your order.
-            </p>
-          </div>
+        <CheckoutTrustStrip
+          deliveryRange={
+            draft.customer.province.trim()
+              ? deliveryWindowFor(draft.customer.province)
+              : "as fast as 7 days"
+          }
+        />
+      </div>
 
-          {/* Submit */}
-          <div>
-            {error && (
-              <p
-                role="alert"
-                className="mb-3 rounded-lg border border-sale/40 bg-sale/5 px-3 py-2 text-sm text-sale"
-              >
-                {error}
-              </p>
-            )}
+      <PromoCodeField
+        headless
+        subtotal={checkout.totals.subtotal}
+        initialCode={draft.promoCode ?? ""}
+        onApplied={setAppliedPromo}
+        onCheckingChange={setPromoChecking}
+      />
 
-            {phase === "CONFIRMING" && (
-              <p
-                role="status"
-                data-testid="confirm-checking"
-                className="mb-3 rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink-secondary"
-              >
-                We&apos;re confirming your order. Please keep this page open and
-                don&apos;t submit again — this can take a few seconds.
-              </p>
-            )}
-
-            {phase === "UNKNOWN" && (
-              <p
-                role="status"
-                data-testid="confirm-unknown"
-                className="mb-3 rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink-secondary"
-              >
-                We couldn&apos;t confirm your order yet, but it may already have
-                gone through. Tap Try again to check the same attempt — you
-                won&apos;t be charged twice.
-              </p>
-            )}
-
-            <p
-              data-testid="checkout-autosave-status"
-              aria-live="polite"
-              className="mb-3 text-xs text-ink-muted"
-            >
-              {autosaveStatusLabel(confirmAutosave.status)}
-            </p>
-
-            {paymentMethodClosed && (
-              <p
-                role="status"
-                data-testid="confirm-payment-method-closed"
-                className="mb-3 rounded-lg border border-sale/40 bg-sale/5 px-3 py-2 text-sm text-sale"
-              >
-                This payment method is no longer available. Please go back and
-                choose another one.
-              </p>
-            )}
-
+      <div
+        ref={confirmBarRef}
+        data-testid="confirm-submit-bar"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
+        <div className="mx-auto w-full max-w-[760px] px-4 py-2 sm:px-6">
+          <div className="grid grid-cols-[1.15fr_0.85fr] gap-2">
             <Button
-              onClick={placeOrder}
+              size="md"
+              onClick={() => void placeOrder(true)}
               disabled={busy || awaitingBuyNowResolution || promoChecking || paymentMethodClosed}
-              className="w-full"
-              data-testid="confirm-place-order"
+              className="h-[52px] min-w-0 whitespace-normal px-2 text-[11px] uppercase leading-tight tracking-[0.01em] sm:text-xs"
+              data-testid="confirm-contact-before-shipping"
             >
               {phase === "SUBMITTING"
-                ? "Placing order…"
+                ? "CONFIRMING…"
                 : phase === "CONFIRMING"
-                  ? "Confirming your order…"
+                  ? "CONFIRMING YOUR ORDER…"
                   : phase === "UNKNOWN"
                     ? "TRY AGAIN"
-                    : paymentMethod === "COD"
-                      ? "PLACE COD ORDER"
-                      : "PLACE ORDER"}
+                    : "CONFIRM & CONTACT ME BEFORE SHIPPING"}
             </Button>
-            <p className="mt-2 text-center text-xs text-ink-muted">
-              {PAYMENT_LABELS[paymentMethod]}
-            </p>
+            <button
+              type="button"
+              data-testid="confirm-place-order"
+              onClick={() => void placeOrder(false)}
+              disabled={busy || awaitingBuyNowResolution || promoChecking || paymentMethodClosed}
+              className="flex h-[52px] min-w-0 items-center justify-center rounded-lg border border-border bg-card px-2 text-center text-[11px] font-semibold uppercase leading-tight tracking-[0.01em] text-ink transition hover:border-cta disabled:cursor-not-allowed disabled:opacity-60 sm:text-xs"
+            >
+              {phase === "SUBMITTING" || phase === "CONFIRMING"
+                ? "CONFIRMING…"
+                : phase === "UNKNOWN"
+                  ? "TRY AGAIN"
+                  : "CONFIRM"}
+            </button>
           </div>
+          <p className="mt-1.5 text-center text-[11px] leading-none text-ink-secondary">
+            Customer service:{" "}
+            <a
+              href={CUSTOMER_SERVICE_PHONE_TEL}
+              data-testid="confirm-support-phone"
+              className="font-semibold text-cta hover:underline"
+            >
+              {CUSTOMER_SERVICE_PHONE}
+            </a>
+          </p>
         </div>
       </div>
     </div>

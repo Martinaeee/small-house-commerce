@@ -166,6 +166,8 @@ export const orderQuerySchema = z.object({
   priority: z.enum(['NORMAL', 'HIGH', 'URGENT']).optional(),
   // The state of the open verification assignment.
   verification: z.enum(['none', 'pending', 'problem', 'done', 'open']).optional(),
+  // The owner of the open verification assignment (admins filter by handler).
+  verifyAssigneeId: z.string().uuid().optional(),
   // The next follow-up of the open verification assignment.
   followUp: z.enum(['overdue', 'today', 'week']).optional(),
   // Work-queue ordering.
@@ -237,14 +239,40 @@ export const assignOrderSchema = z.object({
 });
 export type AssignOrderInput = z.infer<typeof assignOrderSchema>;
 
+export const CANCEL_REASON_CODES = [
+  'CUSTOMER_NOT_NEEDED',
+  'UNREACHABLE',
+  'WRONG_NUMBER',
+  'DUPLICATE',
+  'PRICE_SHIPPING',
+  'BOUGHT_ELSEWHERE',
+  'OTHER',
+] as const;
+export const cancelReasonSchema = z.enum(CANCEL_REASON_CODES);
+export type CancelReasonCode = z.infer<typeof cancelReasonSchema>;
+
+export const cancelOrderSchema = z
+  .object({
+    reasonCode: cancelReasonSchema,
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .refine((value) => value.reasonCode !== 'OTHER' || Boolean(value.note?.trim()), {
+    message: 'A cancellation for "Other" needs a note',
+    path: ['note'],
+  });
+export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
+
 // Optional on purpose: the legacy confirm call posts NO body at all (plain
 // order confirm); RPT/RECHECK review decisions send { decision, note? }.
 export const confirmDecisionSchema = z
   .object({
     decision: z.enum(['CONFIRM', 'CANCEL', 'REQUEST_INFO']),
     note: z.string().max(500).optional(),
+    reasonCode: cancelReasonSchema.optional(),
   })
   .optional();
+export type ConfirmDecisionInput = z.infer<typeof confirmDecisionSchema>;
 
 export const updateOrderStatusSchema = z.object({
   status: z.nativeEnum(OrderStatus),

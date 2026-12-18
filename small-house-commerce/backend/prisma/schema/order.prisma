@@ -217,6 +217,8 @@ model Order {
   workbenchStartedAt     DateTime           @default(now()) @map("workbench_started_at") @db.Timestamptz(3)
   preferredDeliveryDate  DateTime?          @map("preferred_delivery_date") @db.Date
   customerNote           String?            @map("customer_note")
+  /// Why customer service cancelled the order (stable code, see the cancel DTO).
+  cancelReason           String?            @map("cancel_reason") @db.VarChar(40)
   promoCode              String?            @map("promo_code")
   /// Browser session that placed the order (analytics_events.session_id).
   /// The dashboard's conversion rate divides ordering sessions by all
@@ -706,6 +708,8 @@ enum VerificationEventType {
   NEXT_FOLLOW_UP
   INVALIDATED
   SKIPPED
+  /// The operator corrected the shipping address from the checklist.
+  ADDRESS_UPDATED
 }
 
 enum VerificationPriority {
@@ -793,6 +797,8 @@ model OrderVerificationEvent {
   itemId       String?                 @map("item_id") @db.Uuid
   assignmentId String?                 @map("assignment_id") @db.Uuid
   type         VerificationEventType
+  /// The channel of a CONTACT_ATTEMPT: PHONE / WHATSAPP / SMS.
+  channel      String?                 @db.VarChar(16)
   fromStatus   VerificationItemStatus? @map("from_status")
   toStatus     VerificationItemStatus? @map("to_status")
   result       String?

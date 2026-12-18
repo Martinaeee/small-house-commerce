@@ -66,13 +66,29 @@ export const setVerificationResultSchema = z.object({
 });
 
 /** A dialled call is a fact of its own; it is not a verification result. */
+export const contactChannelSchema = z.enum(['PHONE', 'WHATSAPP', 'SMS']);
 export const contactAttemptSchema = z.object({
   result: z.string().trim().min(1).max(120),
+  channel: contactChannelSchema.optional(),
+  /** "Ring again" moves the open checklist's follow-up clock. */
+  nextFollowUpAt: z.coerce.date().nullable().optional(),
   note: z.string().trim().max(500).nullable().optional(),
 });
 
-export const createVerificationTemplateSchema = z.object({
-  name: z.string().trim().min(1).max(120),
+/** What an address question needs to write back into the order snapshot. */
+export const verificationAddressSchema = z.object({
+  fullName: z.string().trim().min(1).max(120),
+  phone: z.string().trim().min(7).max(24),
+  province: z.string().trim().min(1).max(120),
+  city: z.string().trim().min(1).max(120),
+  barangay: z.string().trim().max(120).nullable().optional(),
+  postalCode: z.string().trim().max(20).nullable().optional(),
+  streetAddress: z.string().trim().min(1).max(255),
+  landmark: z.string().trim().max(255).nullable().optional(),
+});
+export type VerificationAddressInput = z.infer<typeof verificationAddressSchema>;
+
+export const createVerificationTemplateSchema = z.object({  name: z.string().trim().min(1).max(120),
   items: z
     .array(
       z.object({
@@ -86,6 +102,20 @@ export const createVerificationTemplateSchema = z.object({
 });
 
 export type AssignVerificationInput = z.infer<typeof assignVerificationSchema>;
+
+export const bulkAssignVerificationSchema = assignVerificationSchema
+  .extend({
+    ids: z
+      .array(z.string().uuid())
+      .min(1)
+      .max(100)
+      .refine((value) => new Set(value).size === value.length, 'Select each order only once'),
+  })
+  .refine((value) => value.itemKeys.length + value.customItems.length > 0, {
+    message: 'Select at least one verification question',
+    path: ['itemKeys'],
+  });
+export type BulkAssignVerificationInput = z.infer<typeof bulkAssignVerificationSchema>;
 export type SetVerificationResultInput = z.infer<typeof setVerificationResultSchema>;
 export type ContactAttemptInput = z.infer<typeof contactAttemptSchema>;
 export type CreateVerificationTemplateInput = z.infer<typeof createVerificationTemplateSchema>;

@@ -20,6 +20,7 @@ import type {
   ContactAttemptInput,
   CreateVerificationTemplateInput,
   SetVerificationResultInput,
+  VerificationAddressInput,
 } from './dto/verification.dto.js';
 
 /**
@@ -159,6 +160,31 @@ export class OrderVerificationService {
         },
       });
 
+      // The order owner and the checklist owner are the same person, so the
+      // workbench filter, the owner column and the customer-service scope
+      // never disagree.
+      if (input.assigneeId) {
+        await tx.order.update({
+          where: { id: orderId },
+          data: {
+            assignedToId: input.assigneeId,
+            assignedBy: operatorId,
+            assignedAt: now,
+          },
+        });
+        await tx.orderStatusHistory.create({
+          data: {
+            orderId,
+            statusDomain: 'ASSIGNMENT',
+            oldStatus: order.assignedToId ?? null,
+            newStatus: input.assigneeId,
+            source: 'ADMIN',
+            operatorId,
+            comment: 'Verification assignment',
+          },
+        });
+      }
+
       const customByKey = new Map(input.customItems.map((c) => [c.key, c]));
       const desired = new Set([...input.itemKeys, ...customByKey.keys()]);
       // The person who checks a single question can differ from the owner of
@@ -259,6 +285,31 @@ export class OrderVerificationService {
   }
 
   /**
+   * Assign the same checklist to a selection of orders. Each order commits on
+   * its own, so one failure never rolls back the others.
+   */
+  async bulkAssign(
+    orderIds: string[],
+    operatorId: string,
+    input: AssignVerificationInput,
+  ) {
+    const results: { id: string; ok: boolean; error?: string }[] = [];
+    for (const orderId of orderIds) {
+      try {
+        await this.assign(orderId, operatorId, input);
+        results.push({ id: orderId, ok: true });
+      } catch (error) {
+        results.push({
+          id: orderId,
+          ok: false,
+          error: error instanceof Error ? error.message : 'Request failed',
+        });
+      }
+    }
+    return { results };
+  }
+
+  /**
    * Record the outcome of one verification question. The result is stored
    * together with the fingerprint of the facts it was verified against, so a
    * later change to the order can invalidate it.
@@ -283,9 +334,6 @@ export class OrderVerificationService {
         throw new ConflictException(
           '这条核实记录已被他人更新，请刷新后重试',
         );
-      }
-      if (input.status === 'DONE' && !(input.result || item.result)) {
-        throw new BadRequestException('核实通过必须写明结果');
       }
       if (input.status === 'SKIPPED' && !(input.skippedReason || item.skippedReason)) {
         throw new BadRequestException('不适用必须写明原因');
@@ -350,28 +398,131 @@ export class OrderVerificationService {
    * Log a contact attempt. A dialled call that nobody answered is a fact of
    * its own: it never counts as a verification result.
    */
+  /**
+   * The operator corrected the address while verifying it. The order snapshot
+   * is updated and every address question is marked done, so the list can
+   * show "address updated" and the warehouse ships to the corrected address.
+   */
+  async updateAddress(
+    orderId: string,
+    operatorId: string,
+    input: VerificationAddressInput,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({ where: { id: orderId }, select: { id: true } });
+      if (!order) throw new NotFoundException('Order not found');
+      await tx.orderShippingAddress.upsert({
+        where: { orderId },
+        create: { orderId, ...input },
+        update: { ...input },
+      });
+      const assignment = await tx.orderVerificationAssignment.findFirst({
+        where: { orderId, closedAt: null },
+        orderBy: { assignedAt: 'desc' },
+        select: { id: true },
+      });
+      const addressItems = await tx.orderVerificationItem.findMany({
+        where: { orderId, itemKey: { startsWith: 'addr_' } },
+        select: { id: true, itemKey: true, status: true },
+      });
+      const updatedOrder = await tx.order.findUnique({
+        where: { id: orderId },
+        include: VERIFICATION_ORDER_INCLUDE,
+      });
+      const facts = updatedOrder ? fingerprintInputForOrder(updatedOrder) : null;
+      const now = new Date();
+      for (const item of addressItems) {
+        if (item.status === 'DONE' || item.status === 'SKIPPED') continue;
+        const definition = verificationItemByKey(item.itemKey);
+        const fingerprint =
+          definition && facts
+            ? subjectFingerprint(definition.subject, facts)
+            : null;
+        await tx.orderVerificationItem.update({
+          where: { id: item.id },
+          data: {
+            status: 'DONE',
+            result: '地址已更新',
+            operatorId,
+            completedAt: now,
+            subjectFingerprint: fingerprint,
+            rev: { increment: 1 },
+          },
+        });
+        await tx.orderVerificationEvent.create({
+          data: {
+            orderId,
+            itemId: item.id,
+            assignmentId: assignment?.id ?? null,
+            type: 'RESULT_SET',
+            fromStatus: item.status,
+            toStatus: 'DONE',
+            result: '地址已更新',
+            operatorId,
+          },
+        });
+      }
+      await tx.orderVerificationEvent.create({
+        data: {
+          orderId,
+          assignmentId: assignment?.id ?? null,
+          type: 'ADDRESS_UPDATED',
+          operatorId,
+          note: [
+            input.fullName,
+            input.streetAddress,
+            input.barangay,
+            input.city,
+            input.province,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        },
+      });
+    });
+    return this.listForOrder(orderId);
+  }
+
   async recordContact(
     orderId: string,
     itemKey: string | null,
     operatorId: string,
     input: ContactAttemptInput,
   ) {
-    const item = itemKey
-      ? await this.prisma.orderVerificationItem.findUnique({
-          where: { orderId_itemKey: { orderId, itemKey } },
-        })
-      : null;
-    if (itemKey && !item) throw new NotFoundException('Verification item not found');
-    return this.prisma.orderVerificationEvent.create({
-      data: {
-        orderId,
-        itemId: item?.id ?? null,
-        assignmentId: item?.assignmentId ?? null,
-        type: 'CONTACT_ATTEMPT',
-        result: input.result,
-        note: input.note ?? null,
-        operatorId,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const item = itemKey
+        ? await tx.orderVerificationItem.findUnique({
+            where: { orderId_itemKey: { orderId, itemKey } },
+          })
+        : null;
+      if (itemKey && !item) throw new NotFoundException('Verification item not found');
+      const assignmentId =
+        item?.assignmentId ??
+        (
+          await tx.orderVerificationAssignment.findFirst({
+            where: { orderId, closedAt: null },
+            orderBy: { assignedAt: 'desc' },
+          })
+        )?.id ??
+        null;
+      if (input.nextFollowUpAt && assignmentId) {
+        await tx.orderVerificationAssignment.update({
+          where: { id: assignmentId },
+          data: { nextFollowUpAt: input.nextFollowUpAt },
+        });
+      }
+      return tx.orderVerificationEvent.create({
+        data: {
+          orderId,
+          itemId: item?.id ?? null,
+          assignmentId,
+          type: 'CONTACT_ATTEMPT',
+          channel: input.channel ?? null,
+          result: input.result,
+          note: input.note ?? null,
+          operatorId,
+        },
+      });
     });
   }
 

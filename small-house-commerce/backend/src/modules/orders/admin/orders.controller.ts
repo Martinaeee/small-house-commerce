@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   ForbiddenException,
@@ -25,6 +26,7 @@ import { OrderVerificationService } from '../verification.service.js';
 import { LogisticsEventService } from '../logistics-event.service.js';
 import { ReturnAcceptanceService } from '../return-acceptance.service.js';
 import { PermissionsService } from '../../auth/permissions.service.js';
+import { RoleCode } from '../../../generated/prisma/client.js';
 import { JtCostService } from '../../jt-cargo/jt-cost.service.js';
 import {
   acceptReturnSchema,
@@ -33,6 +35,7 @@ import {
   addRiskFlagSchema,
   assignOrderSchema,
   adminCheckoutSchema,
+  cancelOrderSchema,
   confirmDecisionSchema,
   editOrderSchema,
   mergeOrdersSchema,
@@ -46,6 +49,8 @@ import {
   type AcceptReturnInput,
   type AssignOrderInput,
   type AdminCheckoutInput,
+  type CancelOrderInput,
+  type ConfirmDecisionInput,
   type EditOrderInput,
   type LogisticsEventInput,
   type MergeOrdersInput,
@@ -83,8 +88,16 @@ export class AdminOrdersController {
     @Query(new ZodValidationPipe(orderQuerySchema)) query: OrderQuery,
     @CurrentUser() user: { userId: string },
   ) {
-    const includeCost = await this.permissions.has(user.userId, 'REPORT_PROFIT_VIEW');
-    return this.ordersService.list(query, user.userId, includeCost);
+    const [includeCost, confirmor] = await Promise.all([
+      this.permissions.has(user.userId, 'REPORT_PROFIT_VIEW'),
+      this.permissions.hasRole(user.userId, RoleCode.CONFIRMOR),
+    ]);
+    return this.ordersService.list(
+      query,
+      user.userId,
+      includeCost,
+      confirmor ? user.userId : undefined,
+    );
   }
 
   @Get('assignees')
@@ -105,7 +118,15 @@ export class AdminOrdersController {
     @Query(new ZodValidationPipe(orderQuerySchema)) query: OrderQuery,
     @CurrentUser() user: { userId: string },
   ) {
-    return this.ordersService.counts(query, user.userId);
+    return this.permissions
+      .hasRole(user.userId, RoleCode.CONFIRMOR)
+      .then((confirmor) =>
+        this.ordersService.counts(
+          query,
+          user.userId,
+          confirmor ? user.userId : undefined,
+        ),
+      );
   }
 
   @Get('sku-search')
@@ -200,17 +221,16 @@ export class AdminOrdersController {
   async confirm(
     @Param('id') id: string,
     @CurrentUser() user: { userId: string },
-    @Body(new ZodValidationPipe(confirmDecisionSchema)) body?: {
-      decision: 'CONFIRM' | 'CANCEL' | 'REQUEST_INFO';
-      note?: string;
-    },
+    @Body(new ZodValidationPipe(confirmDecisionSchema)) body?: ConfirmDecisionInput,
   ) {
     // A cancellation decision releases the same reservations as the cancel route.
-    if (
-      body?.decision === 'CANCEL' &&
-      !(await this.permissions.has(user.userId, 'ORDER_CANCEL'))
-    ) {
-      throw new ForbiddenException('裁决「取消订单」需要 ORDER_CANCEL 权限');
+    if (body?.decision === 'CANCEL') {
+      if (!(await this.permissions.has(user.userId, 'ORDER_CANCEL'))) {
+        throw new ForbiddenException('裁决「取消订单」需要 ORDER_CANCEL 权限');
+      }
+      if (!body.reasonCode) {
+        throw new BadRequestException('选择取消原因后才能取消订单');
+      }
     }
     return this.ordersService.confirm(id, user.userId, body);
   }
@@ -248,9 +268,10 @@ export class AdminOrdersController {
   @Permissions('ORDER_CANCEL')
   cancel(
     @Param('id') id: string,
+    @Body(new ZodValidationPipe(cancelOrderSchema)) body: CancelOrderInput,
     @CurrentUser() user: { userId: string },
   ) {
-    return this.ordersService.cancel(id, user.userId);
+    return this.ordersService.cancel(id, user.userId, body);
   }
 
   @Post(':id/assign')

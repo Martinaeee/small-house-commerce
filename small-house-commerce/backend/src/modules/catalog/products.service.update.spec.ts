@@ -427,6 +427,67 @@ describe('ProductsService.create — stock enrichment', () => {
   });
 });
 
+describe('ProductsService first publish timestamp', () => {
+  it('stamps firstPublishedAt when a product is created ACTIVE', async () => {
+    const { service, tx } = createHarness();
+
+    await service.create({
+      name: 'Chair',
+      slug: 'chair',
+      categoryId: 'c1',
+      status: 'ACTIVE',
+      solutions: [],
+      images: [],
+      detailBlocks: [],
+      variants: [],
+    } as unknown as Parameters<typeof service.create>[0]);
+
+    expect(tx.product.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ firstPublishedAt: expect.any(Date) }),
+    });
+  });
+
+  it('stamps firstPublishedAt on the first DRAFT -> ACTIVE transition', async () => {
+    const { service, tx } = createHarness();
+
+    await service.update('p1', { status: 'ACTIVE' } as UpdateProductInput);
+
+    expect(tx.product.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ firstPublishedAt: expect.any(Date) }),
+      }),
+    );
+  });
+
+  it('does not restamp a product that already has a first publish timestamp', async () => {
+    const firstPublishedAt = new Date('2026-01-01T00:00:00Z');
+    const { service, prisma, tx } = createHarness();
+    prisma.product.findUnique = vi.fn(async () => ({
+      id: 'p1',
+      catalogGraphVersion: 0,
+      status: 'DISABLED',
+      firstPublishedAt,
+    }));
+
+    await service.update('p1', { status: 'ACTIVE' } as UpdateProductInput);
+
+    const data = (tx.product.update.mock.calls[0][0] as { data: Record<string, unknown> }).data;
+    expect(data).not.toHaveProperty('firstPublishedAt');
+  });
+
+  it('rejects assigning a product to a category that has children', async () => {
+    const { service, prisma } = createHarness();
+    prisma.category.findUnique = vi.fn(async () => ({
+      id: 'c1',
+      _count: { children: 1 },
+    }));
+
+    await expect(
+      service.update('p1', { categoryId: 'c1' } as UpdateProductInput),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
 describe('ProductsService.update — variant reconcile', () => {
   it('updates an existing variant and its SKU in place instead of recreating them', async () => {
     const { service, tx } = createHarness({ existingVariants: [REFERENCED_VARIANT] });

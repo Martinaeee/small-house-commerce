@@ -407,7 +407,7 @@ describe("CheckoutForm totals summary", () => {
     ).toHaveTextContent("₱100.00");
   });
 
-  it("puts the subscribe code link beside the promo entry on one row", () => {
+  it("shows the subscribe offer with its benefit under the promo entry", () => {
     siteSettingsMock.current = {
       messengerUrl: null,
       supportEmail: "help@example.com",
@@ -421,7 +421,9 @@ describe("CheckoutForm totals summary", () => {
       name: "Enter promo code",
     });
     const offer = screen.getByTestId("newsletter-offer-prompt");
-    expect(offer).toHaveTextContent("Subscribe for a code");
+    expect(offer).toHaveTextContent(
+      "Subscribe and get ₱99 off your first order",
+    );
     expect(offer).toHaveAttribute(
       "aria-label",
       "Subscribe and get ₱99 off your first order",
@@ -447,7 +449,7 @@ describe("CheckoutForm totals summary", () => {
       screen.getByRole("button", { name: "Enter promo code" }),
     ).toBeVisible();
     expect(screen.getByTestId("newsletter-offer-prompt")).toHaveTextContent(
-      "Subscribe for a code",
+      "Subscribe and get ₱99 off your first order",
     );
   });
 
@@ -679,7 +681,7 @@ describe("CheckoutForm mobile summary order", () => {
     expect(
       postal.compareDocumentPosition(landmark) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(street).toHaveClass("h-10", "text-base", "placeholder:text-base");
+    expect(street).toHaveClass("h-10", "text-sm", "leading-5");
   });
 
   it("opens the address dialog when PLACE ORDER fails validation", async () => {
@@ -738,5 +740,28 @@ describe("CheckoutForm Buy Now item load failure", () => {  it("offers an explic
     expect(await screen.findByText(/couldn't load this item/i)).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("CheckoutForm empty cart", () => {
+  it("sends Start shopping to best sellers", () => {
+    checkoutLinesMock.mockReturnValue({
+      isBuyNow: false,
+      cartLoading: false,
+      product: null,
+      productError: null,
+      cartBlocked: false,
+      buyNowMatchedSku: true,
+      ready: false,
+      lines: [],
+      orderItems: [],
+      totals: { compareAtTotal: 0, subtotal: 0, savings: 0, discount: 0, total: 0 },
+      total: 0,
+    });
+    render(<CheckoutForm itemsParam="item-1" />);
+
+    expect(
+      screen.getByRole("link", { name: "Start shopping" }),
+    ).toHaveAttribute("href", "/collections/best-sellers");
   });
 });

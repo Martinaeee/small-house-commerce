@@ -76,6 +76,36 @@ describe("detail block scope", () => {  it.each(["optionValueId", "variantId"] a
     expect(parsed.detailBlocks![1].groupKey).toBeUndefined();
   });
 
+  it("accepts optional heading and intro copy on a detail block", () => {
+    const parsed = createProductSchema.parse({
+      ...base,
+      detailBlocks: [
+        {
+          type: "IMAGE",
+          url: "https://cdn.test/detail.jpg",
+          heading: "Real customer reviews",
+          intro: "What buyers say.",
+        },
+      ],
+    });
+    expect(parsed.detailBlocks[0]).toMatchObject({
+      heading: "Real customer reviews",
+      intro: "What buyers say.",
+    });
+  });
+
+  it.each([
+    ["heading", { heading: "h".repeat(161) }],
+    ["intro", { intro: "i".repeat(601) }],
+  ] as const)("rejects an overlong detail block %s", (_field, extra) => {
+    expect(() =>
+      createProductSchema.parse({
+        ...base,
+        detailBlocks: [{ type: "IMAGE", url: "https://cdn.test/detail.jpg", ...extra }],
+      }),
+    ).toThrow();
+  });
+
   it("keeps a shared block shared", () => {
     const parsed = createProductSchema.parse({
       ...base,

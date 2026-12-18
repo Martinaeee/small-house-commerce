@@ -59,6 +59,7 @@ describe('OrdersService.list storefront links', () => {
         count: vi.fn(async () => rows.length),
       },
       user: { findMany: vi.fn(async () => []) },
+    shipment: { findMany: vi.fn(async () => []) },
       productLandingPage: { findMany: vi.fn(async () => landingPages) },
       $transaction: vi.fn(async (operations: Array<Promise<unknown>>) =>
         Promise.all(operations),

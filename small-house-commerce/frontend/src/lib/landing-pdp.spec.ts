@@ -148,6 +148,49 @@ describe("buildLandingPdpView", () => {
     ]);
   });
 
+  it("carries detail heading and intro copy onto the projected blocks", () => {
+    const view = buildLandingPdpView(
+      product,
+      content({
+        blocks: [
+          {
+            id: "detail",
+            type: "detail",
+            sourceKey: null,
+            props: {
+              media: [
+                {
+                  url: "/uploads/d1.jpg",
+                  type: "IMAGE",
+                  altText: null,
+                  optionValueId: null,
+                  variantId: null,
+                  heading: "Customer reviews",
+                  intro: "What buyers say.",
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(view.product.detailBlocks).toEqual([
+      {
+        id: "landing-detail-0",
+        url: "/uploads/d1.jpg",
+        type: "IMAGE",
+        altText: null,
+        heading: "Customer reviews",
+        intro: "What buyers say.",
+        sortOrder: 0,
+        optionValueId: null,
+        variantId: null,
+        groupKey: null,
+      },
+    ]);
+  });
+
   it("moves rich text and custom HTML into the details body and suppresses live copy", () => {
     const view = buildLandingPdpView(
       product,

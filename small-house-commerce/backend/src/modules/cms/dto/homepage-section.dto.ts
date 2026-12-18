@@ -62,6 +62,14 @@ const solutionsPayloadSchema = z.object({
   items: z.array(solutionItemSchema).max(6).optional(),
 });
 
+const productGridSourceSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('MANUAL') }),
+  z.object({ type: z.literal('NEW_ARRIVALS') }),
+  z.object({ type: z.literal('BEST_SELLERS') }),
+  z.object({ type: z.literal('ALL_PRODUCTS') }),
+  z.object({ type: z.literal('CATEGORY'), categoryId: z.string().uuid() }),
+]);
+
 const productGridPayloadSchema = z.object({
   columns: z.union([z.literal(2), z.literal(4)]).optional(),
   layout: sectionLayoutSchemas.PRODUCT_GRID.optional(),
@@ -71,6 +79,9 @@ const productGridPayloadSchema = z.object({
   // MANUAL keeps the operator's order; SALES ranks the same selection by
   // recent sold units (service-side, never by client preference).
   sortMode: z.enum(['MANUAL', 'SALES']).optional(),
+  // Automatic grids are resolved on every storefront read, so product and
+  // category status changes appear without editing this section.
+  source: productGridSourceSchema.optional(),
 });
 
 const productStoryPayloadSchema = z.object({

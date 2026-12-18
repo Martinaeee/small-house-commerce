@@ -1,4 +1,4 @@
-import type { CartItem, Product } from "@/lib/api";
+import type { CartItem, CartUnavailableReason, Product } from "@/lib/api";
 import { comparePositionThenId } from "@/lib/product-selection";
 
 /** One structured display pair on a checkout line ("Color" → "Red"). */
@@ -30,6 +30,8 @@ export interface CheckoutLine {
   quantity: number;
   unitPrice: number | null;
   compareAtPrice: number | null;
+  /** Cart lines only: why the line cannot be checked out. */
+  unavailableReason?: CartUnavailableReason | null;
 }
 
 /** Cart path: pairs from the enriched summary's optionValues, already in the backend's canonical order. */

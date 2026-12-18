@@ -264,7 +264,7 @@ test.describe("PDP UX Phase 1", () => {
     ).toHaveText([
       "✓COD & Free Shipping",
       "✓Arrives as fast as 7 days",
-      "✓7-Day Free Return & Exchange",
+      "✓7-Day Return & Exchange",
     ]);
 
     // Quantity and both purchase actions share one row.

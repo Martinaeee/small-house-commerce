@@ -22,7 +22,8 @@ import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
 import { deviceLabel, placementLabel } from "@/lib/placement-label";
 import { resolveOrderSort } from "@/lib/order-sort";
 import { Button } from "@/components/ui/Button";
-import { VerificationDrawer, AssignTasksDialog } from "@/components/admin/orders/VerificationPanel";
+import { AssignTasksDialog } from "@/components/admin/orders/AssignTasksDialog";
+import { VerificationDialog } from "@/components/admin/orders/VerificationDialog";
 import {
   CustomerHistoryDialog,
   OrderHistoryDialog,
@@ -135,8 +136,9 @@ function oneOf<const T extends readonly string[]>(
 }
 
 function OrdersPageContent() {
-  const { hasPermission } = useAdminAuth();
+  const { hasPermission, admin } = useAdminAuth();
   const { t } = useAdminI18n();
+  const isConfirmor = admin?.roles.some((role) => role.code === "CONFIRMOR") ?? false;
   const canConfirmPerm = hasPermission("ORDER_CONFIRM");
   const canViewDrafts = hasPermission("ORDER_VIEW_ALL");
   const canCancelPerm = hasPermission("ORDER_CANCEL");
@@ -147,6 +149,7 @@ function OrdersPageContent() {
   const canHandoverPerm = hasPermission("ORDER_HANDOVER");
   const canShipPerm = hasPermission("SHIPMENT_CREATE");
   const canViewProfit = hasPermission("REPORT_PROFIT_VIEW");
+  const canPrintPerm = hasPermission("ORDER_PACKING_SLIP_PRINT");
 
   const router = useRouter();
   const pathname = usePathname();
@@ -197,6 +200,7 @@ function OrdersPageContent() {
   const region = searchParams.get("region") ?? "";
   const classification = searchParams.get("classification") ?? "";
   const assignedTo = searchParams.get("assignedTo") ?? "";
+  const verifyAssignee = searchParams.get("verifyAssignee") ?? "";
   const risk = searchParams.get("risk") ?? "";
   const dateFrom = searchParams.get("dateFrom") ?? "";
   const dateTo = searchParams.get("dateTo") ?? "";
@@ -215,6 +219,7 @@ function OrdersPageContent() {
   ]);
   const followUp = oneOf(searchParams.get("followUp"), ["overdue", "today", "week"]);
   const sort = resolveOrderSort(searchParams.get("sort"));
+  const myScope = searchParams.get("scope") === "all" ? "all" : "pending";
   const page =
     Math.max(1, Number.parseInt(searchParams.get("page") ?? "", 10)) || 1;
 
@@ -231,6 +236,7 @@ function OrdersPageContent() {
     adId,
     campaignId,
     owner: assignedTo,
+    verifyAssignee,
     priority,
     classification,
     risk,
@@ -332,6 +338,8 @@ function OrdersPageContent() {
     verification,
     followUp,
     sort,
+    myScope,
+    String(isConfirmor),
     String(page),
     String(nonce),
   ].join("|");
@@ -353,6 +361,7 @@ function OrdersPageContent() {
         region: region || undefined,
         classification: classification || undefined,
         assignedTo: assignedTo || undefined,
+        verifyAssigneeId: verifyAssignee || undefined,
         risk: risk || undefined,
         search: search || undefined,
         dateFrom: DATE_RE.test(dateFrom) ? dateFrom : undefined,
@@ -363,7 +372,8 @@ function OrdersPageContent() {
         adId: adId || undefined,
         campaignId: campaignId || undefined,
         priority: priority || undefined,
-        verification: verification || undefined,
+        verification:
+          isConfirmor && myScope === "pending" ? "open" : verification || undefined,
         followUp: followUp || undefined,
         sort,
         page,
@@ -428,6 +438,8 @@ function OrdersPageContent() {
     priority,
     verification,
     followUp,
+    myScope,
+    String(isConfirmor),
     String(nonce),
   ].join("|");
 
@@ -442,6 +454,7 @@ function OrdersPageContent() {
         region: region || undefined,
         classification: classification || undefined,
         assignedTo: assignedTo || undefined,
+        verifyAssigneeId: verifyAssignee || undefined,
         risk: risk || undefined,
         search: search || undefined,
         dateFrom: DATE_RE.test(dateFrom) ? dateFrom : undefined,
@@ -452,7 +465,8 @@ function OrdersPageContent() {
         adId: adId || undefined,
         campaignId: campaignId || undefined,
         priority: priority || undefined,
-        verification: verification || undefined,
+        verification:
+          isConfirmor && myScope === "pending" ? "open" : verification || undefined,
         followUp: followUp || undefined,
       })
       .then((result) => {
@@ -882,6 +896,7 @@ function OrdersPageContent() {
     adId,
     campaignId,
     assignedTo,
+    verifyAssignee,
     priority,
     classification,
     risk,
@@ -921,6 +936,11 @@ function OrdersPageContent() {
         `${t("orders_filter_assigned")} ${staffName(assignedTo) ?? "—"}`,
       );
     }
+    if (verifyAssignee) {
+      chips.push(
+        `${t("orders_verify_assignee_filter")} ${staffName(verifyAssignee) ?? "—"}`,
+      );
+    }
     if (priority) chips.push(`${t("orders_filter_priority")} ${priority}`);
     if (classification) {
       chips.push(`${t("orders_filter_classification")} ${classification}`);
@@ -946,6 +966,7 @@ function OrdersPageContent() {
     adId,
     campaignId,
     assignedTo,
+    verifyAssignee,
     staffName,
     priority,
     classification,
@@ -977,6 +998,8 @@ function OrdersPageContent() {
       if (patch.campaignId !== undefined)
         url.campaignId = patch.campaignId || null;
       if (patch.owner !== undefined) url.assignedTo = patch.owner || null;
+      if (patch.verifyAssignee !== undefined)
+        url.verifyAssignee = patch.verifyAssignee || null;
       if (patch.priority !== undefined) url.priority = patch.priority || null;
       if (patch.classification !== undefined)
         url.classification = patch.classification || null;
@@ -1026,6 +1049,31 @@ function OrdersPageContent() {
           ) : undefined
         }
       />
+
+      {isConfirmor ? (
+        <div className="mt-4 inline-flex rounded-lg border border-border bg-card p-0.5">
+          {(["pending", "all"] as const).map((scope) => (
+            <button
+              key={scope}
+              type="button"
+              onClick={() =>
+                patchParams({
+                  scope: scope === "all" ? "all" : null,
+                  verification: null,
+                  page: null,
+                })
+              }
+              className={`rounded-md px-3 py-1.5 text-[12.5px] font-semibold ${
+                myScope === scope
+                  ? "bg-cta text-white"
+                  : "text-ink-secondary hover:bg-background"
+              }`}
+            >
+              {scope === "pending" ? t("orders_scope_pending") : t("orders_scope_all")}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {/* The queue tabs: one look at every bucket of the day. */}
       <nav
@@ -1324,17 +1372,19 @@ function OrdersPageContent() {
               <span className="pointer-events-none float-right text-[11px] text-ink-muted">ORDER_NOTE_WRITE</span>
             </button>
           ) : null}
-          <button
-            type="button"
-            className="block w-full px-3 py-1.5 text-left text-sm text-ink-secondary hover:bg-background"
-            onClick={() => {
-              const row = rowMenu.row;
-              setRowMenu(null);
-              openDialog("print", row);
-            }}
-          >
-            {t("orders_menu_print")}
-          </button>
+          {canPrintPerm ? (
+            <button
+              type="button"
+              className="block w-full px-3 py-1.5 text-left text-sm text-ink-secondary hover:bg-background"
+              onClick={() => {
+                const row = rowMenu.row;
+                setRowMenu(null);
+                openDialog("print", row);
+              }}
+            >
+              {t("orders_menu_print")}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -1350,9 +1400,6 @@ function OrdersPageContent() {
         row={drawerRow}
         onClose={() => setDrawerRow(null)}
         staff={assignees}
-        onOpenVerify={() => {
-          if (drawerRow) setVerifyRow(drawerRow);
-        }}
         onOpenHistory={() => {
           if (drawerRow) setHistoryRow(drawerRow);
         }}
@@ -1370,6 +1417,9 @@ function OrdersPageContent() {
           if (drawerRow) openDialog("confirm", drawerRow);
         }}
         canConfirm={canConfirmPerm && (drawerRow?.riskFlags.length ?? 0) === 0}
+        canVerify={canConfirmPerm}
+        canAssignVerification={canAssignPerm}
+        canCancel={canCancelPerm}
         confirmBlockedReason={
           (drawerRow?.riskFlags.length ?? 0) > 0 ? t("orders_risk_unresolved") : null
         }
@@ -1389,16 +1439,33 @@ function OrdersPageContent() {
         onChanged={reload}
       />
 
-      {/* The checklist of one order. */}
-      <VerificationDrawer
+      {/* The assignment of the verification tasks. */}
+      <VerificationDialog
+        open={verifyRow !== null}
         orderId={verifyRow?.id ?? null}
         orderNumber={verifyRow?.orderNumber ?? ""}
         staff={assignees}
+        shippingAddress={
+          verifyRow?.shippingAddress
+            ? {
+                ...verifyRow.shippingAddress,
+                fullName: verifyRow.shippingAddress.fullName ?? "",
+                phone: verifyRow.customer.normalizedPhone,
+              }
+            : null
+        }
+        phone={verifyRow?.customer.normalizedPhone}
         onClose={() => setVerifyRow(null)}
         onChanged={reload}
+        onConfirmed={() => {
+          setVerifyRow(null);
+          reload();
+        }}
+        canAssign={canAssignPerm}
+        canConfirm={canConfirmPerm}
+        canCancel={canCancelPerm}
       />
 
-      {/* The assignment of the verification tasks. */}
       <AssignTasksDialog
         key={`assign-${assignRow?.id ?? "none"}`}
         open={assignRow !== null}

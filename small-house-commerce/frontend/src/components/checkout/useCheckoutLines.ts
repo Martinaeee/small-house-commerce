@@ -152,6 +152,7 @@ export function useCheckoutLines({
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       compareAtPrice: item.compareAtPrice,
+      unavailableReason: item.unavailableReason,
     }));
   }, [
     hasDirectItems,

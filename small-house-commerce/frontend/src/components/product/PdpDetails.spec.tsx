@@ -422,11 +422,11 @@ describe("PdpDetails", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows four detail media first and expands or folds the rest", async () => {
+  it("shows nine detail media first and expands or folds the rest", async () => {
     const user = userEvent.setup();
     const item = structuredClone(product);
-    // Seven media in total: the featured one plus six that the fold governs.
-    item.detailBlocks = Array.from({ length: 7 }, (_, index) => ({
+    // Twelve media in total: nine show at first, the other three stay folded.
+    item.detailBlocks = Array.from({ length: 12 }, (_, index) => ({
       id: `detail-${index + 1}`,
       type: "IMAGE" as const,
       url: `detail-${index + 1}.jpg`,
@@ -439,11 +439,11 @@ describe("PdpDetails", () => {
       </PdpPurchaseProvider>,
     );
 
-    // First four are visible without any interaction.
-    for (const index of [1, 2, 3, 4]) {
+    // First nine are visible without any interaction.
+    for (let index = 1; index <= 9; index++) {
       expect(screen.getByAltText(`Detail ${index}`)).toBeInTheDocument();
     }
-    for (const index of [5, 6, 7]) {
+    for (const index of [10, 11, 12]) {
       expect(screen.queryByAltText(`Detail ${index}`)).not.toBeInTheDocument();
     }
 
@@ -453,16 +453,19 @@ describe("PdpDetails", () => {
 
     expect(more).toHaveAttribute("aria-expanded", "true");
     expect(more).toHaveTextContent("Show less");
-    for (const index of [5, 6, 7]) {
+    for (const index of [10, 11, 12]) {
       expect(screen.getByAltText(`Detail ${index}`)).toBeInTheDocument();
     }
+    // Expanded: a second Show less sits at the fold boundary so the deck can
+    // be collapsed without scrolling to the bottom button.
+    expect(screen.getAllByRole("button", { name: "Show less" })).toHaveLength(2);
 
-    await user.click(screen.getByRole("button", { name: "Show less" }));
-    expect(screen.queryByAltText("Detail 5")).not.toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Show less" })[0]);
+    expect(screen.queryByAltText("Detail 10")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "See more (3)" })).toBeInTheDocument();
   });
 
-  it("offers no fold control when the detail media already fit in four", () => {
+  it("offers no fold control when the detail media already fit in nine", () => {
     render(
       <PdpPurchaseProvider product={product}>
         <PdpDetails product={product} />
@@ -585,6 +588,11 @@ describe("detail carousel groups", () => {
       { id: "s3", type: "IMAGE" as const, url: "single-3.jpg", altText: "Single 3", sortOrder: 5 },
       { id: "s4", type: "IMAGE" as const, url: "single-4.jpg", altText: "Single 4", sortOrder: 6 },
       { id: "s5", type: "IMAGE" as const, url: "single-5.jpg", altText: "Single 5", sortOrder: 7 },
+      { id: "s6", type: "IMAGE" as const, url: "single-6.jpg", altText: "Single 6", sortOrder: 8 },
+      { id: "s7", type: "IMAGE" as const, url: "single-7.jpg", altText: "Single 7", sortOrder: 9 },
+      { id: "s8", type: "IMAGE" as const, url: "single-8.jpg", altText: "Single 8", sortOrder: 10 },
+      { id: "s9", type: "IMAGE" as const, url: "single-9.jpg", altText: "Single 9", sortOrder: 11 },
+      { id: "s10", type: "IMAGE" as const, url: "single-10.jpg", altText: "Single 10", sortOrder: 12 },
     ];
     return item;
   }
@@ -598,16 +606,17 @@ describe("detail carousel groups", () => {
       </PdpPurchaseProvider>,
     );
 
-    // Modules: featured, carousel, single-1..5 → seven; the first four
-    // show, so the whole carousel shows while singles 3–5 stay folded.
+    // Modules: featured, carousel, single-1..10 → twelve; the first nine
+    // show, so the whole carousel shows while singles 8–10 stay folded.
     expect(screen.getByTestId("detail-carousel")).toBeInTheDocument();
     expect(screen.getByAltText("Carousel A")).toBeInTheDocument();
     expect(screen.getByAltText("Carousel B")).toBeInTheDocument();
-    expect(screen.queryByAltText("Single 3")).not.toBeInTheDocument();
-    expect(screen.queryByAltText("Single 5")).not.toBeInTheDocument();
+    expect(screen.getByAltText("Single 7")).toBeInTheDocument();
+    expect(screen.queryByAltText("Single 8")).not.toBeInTheDocument();
+    expect(screen.queryByAltText("Single 10")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "See more (3)" }));
-    expect(screen.getByAltText("Single 5")).toBeInTheDocument();
+    expect(screen.getByAltText("Single 10")).toBeInTheDocument();
   });
 
   it("gives the carousel swipe dots and arrows on every breakpoint", () => {

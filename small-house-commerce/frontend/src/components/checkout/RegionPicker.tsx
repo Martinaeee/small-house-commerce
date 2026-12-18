@@ -13,7 +13,7 @@ type AddressValues = Record<
   string
 >;
 
-type RegionTab = "province" | "city" | "barangay";
+export type RegionTab = "province" | "city" | "barangay";
 
 const TAB_LABELS: Record<RegionTab, string> = {
   province: "Province",
@@ -28,20 +28,25 @@ export function RegionPicker({
   onCity,
   onBarangay,
   onDone,
+  initialTab,
 }: {
   values: AddressValues;
   onProvince: (value: string) => void;
   onCity: (value: string) => void;
   onBarangay: (value: string) => void;
   onDone: () => void;
+  /** Open on a specific step (the drawer's separate Province/City fields). */
+  initialTab?: RegionTab;
 }): ReactNode {
   const [tab, setTab] = useState<RegionTab>(
-    values.province === "" ? "province" : values.city === "" ? "city" : "barangay",
+    initialTab ?? (values.province === "" ? "province" : values.city === "" ? "city" : "barangay"),
   );
   const [query, setQuery] = useState("");
-  const [barangays, setBarangays] = useState<{ name: string }[]>([]);
-  const [loadingBarangays, setLoadingBarangays] = useState(false);
-  const [barangayError, setBarangayError] = useState(false);
+  const [barangayResult, setBarangayResult] = useState<{
+    key: string;
+    list: { name: string }[];
+    error: boolean;
+  } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   // Mounted only when the shopper opens the picker; one event per opening.
@@ -55,28 +60,36 @@ export function RegionPicker({
     [values.province],
   );
 
+  const barangayKey =
+    tab === "barangay" && values.province && values.city
+      ? `${values.province}|${values.city}|${reloadKey}`
+      : null;
   useEffect(() => {
-    if (tab !== "barangay" || !values.province || !values.city) return;
+    if (barangayKey === null) return;
     let alive = true;
-    setLoadingBarangays(true);
-    setBarangayError(false);
     void fetchBarangays(values.province, values.city)
       .then((list) => {
-        if (alive) setBarangays(list);
+        if (alive) {
+          setBarangayResult({ key: barangayKey, list, error: false });
+        }
       })
       .catch(() => {
         if (alive) {
-          setBarangays([]);
-          setBarangayError(true);
+          setBarangayResult({ key: barangayKey, list: [], error: true });
         }
-      })
-      .finally(() => {
-        if (alive) setLoadingBarangays(false);
       });
     return () => {
       alive = false;
     };
-  }, [tab, values.province, values.city, reloadKey]);
+  }, [barangayKey, values.province, values.city]);
+  const barangays =
+    barangayResult?.key === barangayKey ? barangayResult.list : [];
+  const loadingBarangays =
+    barangayKey !== null && barangayResult?.key !== barangayKey;
+  const barangayError =
+    barangayKey !== null &&
+    barangayResult?.key === barangayKey &&
+    barangayResult.error;
 
   const options: { value: string; hint?: string }[] = tab === "province"
     ? provinces.map((name) => ({ value: name }))

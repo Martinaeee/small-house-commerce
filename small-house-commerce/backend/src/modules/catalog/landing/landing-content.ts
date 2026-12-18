@@ -39,6 +39,8 @@ const media = z.object({
   url: landingMediaSchema,
   type: z.enum(['IMAGE', 'VIDEO']),
   altText: z.string().max(200).nullable().default(null),
+  heading: z.string().max(160).nullable().optional(),
+  intro: z.string().max(600).nullable().optional(),
   optionValueId: z.string().uuid().nullable().default(null),
   variantId: z.string().uuid().nullable().default(null),
   // Consecutive detail rows sharing a key render as one swipeable carousel;

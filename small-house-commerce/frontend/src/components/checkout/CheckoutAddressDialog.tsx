@@ -18,7 +18,7 @@ type AddressValues = Record<
 >;
 
 const CONTROL_CLS =
-  "h-10 w-full rounded-md border px-3 text-base text-ink placeholder:text-ink-muted focus:border-cta focus:outline-none";
+  "h-10 w-full rounded-md border px-3 text-sm leading-5 text-ink placeholder:text-ink-muted focus:border-cta focus:outline-none";
 
 /**
  * Shopee-style address picker: one field that opens a searchable tab strip
@@ -76,6 +76,17 @@ export function CheckoutAddressDialog({
       setSuggestions([]);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      onCancel();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [open, onCancel]);
 
   useEffect(() => {
     if (!open) return;
@@ -190,14 +201,15 @@ export function CheckoutAddressDialog({
             ) : null}
 
             <div className="grid grid-cols-2 gap-3">
-              <label className="flex flex-col gap-1 text-[13px] font-medium text-ink">
-                Full Name *
+              <label className="flex flex-col gap-1">
+                <span className="sr-only">Full Name *</span>
                 <input
                   id="checkout-name"
                   value={values.name}
                   onChange={field("name")}
                   aria-invalid={Boolean(errors.name)}
-                  placeholder="Full Name"
+                  autoComplete="name"
+                  placeholder="Full Name *"
                   className={`${CONTROL_CLS} ${errors.name ? "border-sale" : "border-border"}`}
                 />
                 {errors.name ? (
@@ -206,8 +218,8 @@ export function CheckoutAddressDialog({
                   </span>
                 ) : null}
               </label>
-              <label className="flex flex-col gap-1 text-[13px] font-medium text-ink">
-                Phone Number *
+              <label className="flex flex-col gap-1">
+                <span className="sr-only">Phone Number *</span>
                 <input
                   id="checkout-phone"
                   value={values.phone}
@@ -215,7 +227,7 @@ export function CheckoutAddressDialog({
                   inputMode="tel"
                   autoComplete="tel"
                   aria-invalid={Boolean(errors.phone)}
-                  placeholder="Phone Number"
+                  placeholder="Phone Number *"
                   className={`${CONTROL_CLS} ${errors.phone ? "border-sale" : "border-border"}`}
                 />
                 {errors.phone ? (
@@ -257,8 +269,10 @@ export function CheckoutAddressDialog({
               ) : null}
             </div>
 
-            <label className="flex flex-col gap-1 text-[13px] font-medium text-ink">
-              Street Name, Building, House No. *
+            <div className="flex flex-col gap-1">
+              <label htmlFor="checkout-address" className="sr-only">
+                Street Name, Building, House No. *
+              </label>
               <input
                 id="checkout-address"
                 value={values.streetAddress}
@@ -268,8 +282,8 @@ export function CheckoutAddressDialog({
                   onChange("streetAddress", event.target.value);
                 }}
                 aria-invalid={Boolean(errors.streetAddress)}
-                placeholder="Street Name, Building, House No."
-                className={`h-10 w-full rounded-md border px-3 text-base text-ink placeholder:text-base placeholder:text-ink-muted focus:border-cta focus:outline-none ${
+                placeholder="Street Name, Building, House No. *"
+                className={`h-10 w-full rounded-md border px-3 text-sm leading-5 text-ink placeholder:text-ink-muted focus:border-cta focus:outline-none ${
                   errors.streetAddress ? "border-sale" : "border-border"
                 }`}
               />
@@ -298,10 +312,10 @@ export function CheckoutAddressDialog({
                   {errors.streetAddress}
                 </span>
               ) : null}
-            </label>
+            </div>
 
-            <div className="flex flex-col gap-1 text-[13px] font-medium text-ink">
-              <label htmlFor="checkout-postal-code">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="checkout-postal-code" className="sr-only">
                 Postal Code (Optional)
               </label>
               <div className="flex gap-2">
@@ -310,7 +324,7 @@ export function CheckoutAddressDialog({
                   data-testid="checkout-postal-code"
                   value={values.postalCode}
                   onChange={field("postalCode")}
-                  placeholder="Postal Code"
+                  placeholder="Postal Code (Optional)"
                   inputMode="numeric"
                   className={`${CONTROL_CLS} min-w-0 flex-1 border-border`}
                 />
@@ -322,7 +336,7 @@ export function CheckoutAddressDialog({
                     onChange={(event) => {
                       if (event.target.value) onChange("postalCode", event.target.value);
                     }}
-                    className="h-10 w-[46%] shrink-0 rounded-md border border-border bg-card px-2 text-base text-ink focus:border-cta focus:outline-none"
+                    className="h-10 w-[46%] shrink-0 rounded-md border border-border bg-card px-2 text-sm leading-5 text-ink focus:border-cta focus:outline-none"
                   >
                     <option value="">Suggested ZIP</option>
                     {postalOptions.map((option) => (
@@ -341,16 +355,18 @@ export function CheckoutAddressDialog({
             </div>
 
             <div className="flex items-end gap-3">
-              <label className="flex min-w-0 flex-1 flex-col gap-1 text-[13px] font-medium text-ink">
-                Landmark (Optional)
+              <div className="min-w-0 flex-1">
+                <label htmlFor="checkout-landmark" className="sr-only">
+                  Landmark (Optional)
+                </label>
                 <input
                   id="checkout-landmark"
                   value={values.landmark}
                   onChange={field("landmark")}
-                  placeholder="Nearby building or landmark"
-                  className="h-10 w-full rounded-md border border-border px-3 text-base text-ink placeholder:text-ink-muted focus:border-cta focus:outline-none"
+                  placeholder="Landmark (Optional)"
+                  className="h-10 w-full rounded-md border border-border px-3 text-sm leading-5 text-ink placeholder:text-ink-muted focus:border-cta focus:outline-none"
                 />
-              </label>
+              </div>
               <button
                 type="button"
                 data-testid="use-my-location"

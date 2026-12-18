@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ViewportVideo } from "./ViewportVideo";
 import type { DetailBlockLike } from "./pdp-detail-blocks";
 import {
@@ -8,6 +8,16 @@ import {
   optimizedUploadImageSrcSet,
   COLUMN_IMAGE_WIDTHS,
 } from "@/lib/image-url";
+
+/** How long each detail slide stays on screen before advancing on its own. */
+export const DETAIL_CAROUSEL_AUTO_ROTATE_MS = 4000;
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 /**
  * One swipeable detail module (consecutive blocks sharing a group key):
@@ -32,11 +42,55 @@ export function DetailCarousel({
   // Null until the first image paints at full width; the track then keeps
   // that height so mixed-ratio slides letterbox instead of shifting.
   const [fixedHeight, setFixedHeight] = useState<number | null>(null);
+  const count = blocks.length;
+  const activeType = blocks[active]?.type;
+
+  useEffect(() => {
+    if (count <= 1 || activeType === "VIDEO" || prefersReducedMotion()) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const clear = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = () => {
+      clear();
+      if (document.visibilityState === "hidden") return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (document.visibilityState === "hidden") return;
+        const current = Math.min(Math.max(0, active), count - 1);
+        const next = (current + 1) % count;
+        const track = trackRef.current;
+        if (track) {
+          const left = track.clientWidth * next;
+          if (typeof track.scrollTo === "function") {
+            track.scrollTo({ left, behavior: next === 0 ? "auto" : "smooth" });
+          } else {
+            track.scrollLeft = left;
+          }
+        }
+        setActive(next);
+      }, DETAIL_CAROUSEL_AUTO_ROTATE_MS);
+    };
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      clear();
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [active, activeType, count]);
 
   function scrollToSlide(target: number) {
     const track = trackRef.current;
     if (!track) return;
-    track.scrollTo({ left: track.clientWidth * target, behavior: "smooth" });
+    const left = track.clientWidth * target;
+    if (typeof track.scrollTo === "function") {
+      track.scrollTo({ left, behavior: "smooth" });
+    } else {
+      track.scrollLeft = left;
+    }
   }
 
   return (

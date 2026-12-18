@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { checkoutSchema } from './order.dto.js';
+import { cancelReasonSchema, checkoutSchema } from './order.dto.js';
 
 export const convertCheckoutDraftSchema = z
   .object({
@@ -25,7 +25,18 @@ const ids = z
   );
 export const bulkOrdersSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('confirm'), ids }).strict(),
-  z.object({ action: z.literal('cancel'), ids }).strict(),
+  z
+    .object({
+      action: z.literal('cancel'),
+      ids,
+      reasonCode: cancelReasonSchema,
+      note: z.string().trim().max(500).optional(),
+    })
+    .strict()
+    .refine((value) => value.reasonCode !== 'OTHER' || Boolean(value.note?.trim()), {
+      message: 'A cancellation for "Other" needs a note',
+      path: ['note'],
+    }),
   // Permanent deletion; the controller additionally requires ORDER_DELETE.
   z.object({ action: z.literal('delete'), ids }).strict(),
   z

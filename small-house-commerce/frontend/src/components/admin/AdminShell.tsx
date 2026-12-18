@@ -409,6 +409,43 @@ function NavLink({
   );
 }
 
+function StorefrontLink({
+  label,
+  compact = false,
+  onNavigate,
+}: {
+  label: string;
+  compact?: boolean;
+  onNavigate?: () => void;
+}) {
+  return (
+    <Link
+      href="/"
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={onNavigate}
+      aria-label={label}
+      title={compact ? label : undefined}
+      className={
+        compact
+          ? `${navLinkClass(false)} ${studioStyles.railLink}`
+          : navLinkClass(false)
+      }
+    >
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden className="h-5 w-5 shrink-0">
+        <path
+          d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span className={compact ? "sr-only" : undefined}>{label}</span>
+    </Link>
+  );
+}
+
 export function AdminShell({ children }: { children: ReactNode }) {
   const { status, admin, hasPermission, logout } = useAdminAuth();
   const { t } = useAdminI18n();
@@ -618,6 +655,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <div id={`${drawerId}-desktop-navigation`} className="flex-1 overflow-y-auto px-3 py-4">
             <NavList entries={navEntries} pathname={pathname} compact={!railExpanded} />
           </div>
+          <div className="shrink-0 border-t border-white/10 px-3 py-3">
+            <StorefrontLink label={t("nav_view_storefront")} compact={!railExpanded} />
+          </div>
         </aside>
 
         <div className={isStudio ? studioStyles.studioContent : `${studioStyles.railContent}${railExpanded ? "" : ` ${studioStyles.railContentCollapsed}`}`}>
@@ -729,6 +769,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 <NavList
                   entries={navEntries}
                   pathname={pathname}
+                  onNavigate={() => setDrawerOpen(false)}
+                />
+              </div>
+              <div className="shrink-0 border-t border-white/10 px-3 py-3">
+                <StorefrontLink
+                  label={t("nav_view_storefront")}
                   onNavigate={() => setDrawerOpen(false)}
                 />
               </div>

@@ -134,6 +134,10 @@ export interface ProductFormValue {
     type: "IMAGE" | "VIDEO";
     url: string;
     altText: string;
+    /** Heading printed above the module this block starts (optional). */
+    heading?: string;
+    /** Opening paragraph printed under the heading (optional). */
+    intro?: string;
     sortOrder: string;
     optionValueId?: string;
     variantId?: string;
@@ -592,6 +596,7 @@ export function validateStockEntry(
 export function serializeFormValue(
   v: ProductFormValue,
   translate: ProductFormTranslate = defaultTranslate,
+  leafCategoryIds?: ReadonlySet<string>,
 ): SerializeFormResult {
   const errors: FieldErrors = {};
 
@@ -669,6 +674,8 @@ export function serializeFormValue(
     addError(errors, "categoryId", translate("product_err_category_required"));
   else if (!UUID_RE.test(v.categoryId))
     addError(errors, "categoryId", translate("product_err_category_invalid"));
+  else if (leafCategoryIds && !leafCategoryIds.has(v.categoryId))
+    addError(errors, "categoryId", translate("product_err_category_not_leaf"));
 
   // --- Dimensions ----------------------------------------------------------
   const dimensions = {} as Pick<
@@ -725,6 +732,8 @@ export function serializeFormValue(
   v.detailBlocks.forEach((block, i) => {
     const url = block.url.trim();
     const altText = block.altText.trim();
+    const heading = (block.heading ?? "").trim();
+    const intro = (block.intro ?? "").trim();
     // Same rule as the gallery: sortOrder is positional, so only real content
     // keeps a row alive.
     if (!url && !altText) return;
@@ -737,6 +746,10 @@ export function serializeFormValue(
     }
     if (altText.length > 255)
       addError(errors, `detailBlocks.${i}.altText`, translate("product_err_alt_max"));
+    if (heading.length > 160)
+      addError(errors, `detailBlocks.${i}.heading`, translate("product_err_heading_max"));
+    if (intro.length > 600)
+      addError(errors, `detailBlocks.${i}.intro`, translate("product_err_intro_max"));
     const sortOrder = parseNonNegativeInt(
       block.sortOrder,
       `detailBlocks.${i}.sortOrder`,
@@ -748,6 +761,8 @@ export function serializeFormValue(
       type: block.type,
       url,
       ...(altText ? { altText } : {}),
+      ...(heading ? { heading } : {}),
+      ...(intro ? { intro } : {}),
       sortOrder,
       ...(block.variantId
         ? { variantId: block.variantId }
@@ -873,7 +888,7 @@ export function serializeFormValue(
 
 // --- tree flattening ---------------------------------------------------------
 
-type FlatCategory = { id: string; name: string; depth: number };
+type FlatCategory = { id: string; name: string; depth: number; isLeaf: boolean };
 
 function flattenCategories(
   nodes: AdminCategoryNode[],
@@ -881,7 +896,7 @@ function flattenCategories(
   acc: FlatCategory[] = [],
 ): FlatCategory[] {
   for (const node of nodes) {
-    acc.push({ id: node.id, name: node.name, depth });
+    acc.push({ id: node.id, name: node.name, depth, isLeaf: node.children.length === 0 });
     if (node.children.length > 0) {
       flattenCategories(node.children, depth + 1, acc);
     }
@@ -1191,6 +1206,16 @@ export function ProductForm({
   }, [graphDraft]);
 
   const flatCategories = flattenCategories(categories);
+  const leafCategories = flatCategories.filter((category) => category.isLeaf);
+  // Legacy products may still sit on a root. Passing an empty set would make
+  // every category invalid for the many payload-only callers that do not load
+  // categories at all, so only validate when the tree was actually supplied.
+  const leafCategoryIds =
+    leafCategories.length > 0
+      ? new Set(leafCategories.map((category) => category.id))
+      : undefined;
+  const selectedCategory = flatCategories.find((category) => category.id === value.categoryId);
+  const selectedCategoryIsNonLeaf = selectedCategory !== undefined && !selectedCategory.isLeaf;
   const err = (key: string): string | undefined => fieldErrors[key];
 
   // --- side rail: derived, read-only ---------------------------------------
@@ -1587,7 +1612,7 @@ export function ProductForm({
     }
     // The active translator rides along so field-level errors match the UI
     // language (the default English fallback stays for payload-only callers).
-    const result = serializeFormValue(target, t);
+    const result = serializeFormValue(target, t, leafCategoryIds);
     if (!result.ok) {
       setFieldErrors(result.fieldErrors);
       // Say WHICH tab holds the errors — with panels hidden, a generic
@@ -1864,7 +1889,14 @@ export function ProductForm({
                         <option value="" disabled>
                           {t("product_basic_category_placeholder")}
                         </option>
-                        {flatCategories.map((cat) => (
+                        {selectedCategoryIsNonLeaf ? (
+                          <option value={value.categoryId} disabled>
+                            {selectedCategory.name}
+                            {" — "}
+                            {t("product_basic_category_not_leaf")}
+                          </option>
+                        ) : null}
+                        {leafCategories.map((cat) => (
                           <option key={cat.id} value={cat.id}>
                             {"  ".repeat(cat.depth)}
                             {cat.depth > 0 ? "– " : ""}
@@ -2736,6 +2768,9 @@ export function ProductForm({
                     type: block.type,
                     url: block.url,
                     altText: block.altText,
+                    heading: block.heading ?? null,
+                    intro: block.intro ?? null,
+                    groupKey: block.groupKey ?? null,
                   }))}
                 />
                 {physicalModes.some(Boolean) ? <p className="text-sm text-ink-muted">{t(pureBundle ? "physical_group_bundle_dimensions" : "physical_group_ordinary_defaults")}</p> : null}

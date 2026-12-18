@@ -18,7 +18,7 @@ const SERVICE = [
     body: "Our team calls you about your order instead of leaving you to check an app. If something changes, you hear it from us.",
   },
   {
-    title: "7-day free return",
+    title: "7-day return",
     body: "If the piece is not right for your space, you can return it within seven days — a small-space purchase should not be a permanent one.",
   },
   {

@@ -18,13 +18,14 @@ import {
 } from "./pdp-detail-blocks";
 
 /** How many detail media the page shows before the shopper asks for more. */
-const DETAIL_PREVIEW_LIMIT = 4;
+const DETAIL_PREVIEW_LIMIT = 9;
 
 /**
  * The long detail media fold. Every detail image is stitched directly to the
  * next one; on phones each frame runs edge to edge. The first
- * DETAIL_PREVIEW_LIMIT blocks (featured included) show before the shopper
- * asks for more.
+ * DETAIL_PREVIEW_LIMIT modules (featured included) show before the shopper
+ * asks for more. Once expanded, a second "Show less" sits at the fold so the
+ * rest can be collapsed without scrolling to the bottom.
  */
 function FoldableDetailMedia({
   featured,
@@ -40,25 +41,42 @@ function FoldableDetailMedia({
   // A carousel group is one module, so the fold counts modules not rows and
   // never splits a group across the preview boundary.
   const modules = groupDetailModules(all);
-  const visible = expanded
-    ? all
-    : modules.slice(0, DETAIL_PREVIEW_LIMIT).flatMap((module) =>
-        module.kind === "single" ? [module.block] : module.blocks,
-      );
-  const canToggle = modules.length > DETAIL_PREVIEW_LIMIT;
-  const hiddenCount = modules.length - DETAIL_PREVIEW_LIMIT;
+  const previewModules = modules.slice(0, DETAIL_PREVIEW_LIMIT);
+  const moreModules = modules.slice(DETAIL_PREVIEW_LIMIT);
+  const previewBlocks = previewModules.flatMap((module) =>
+    module.kind === "single" ? [module.block] : module.blocks,
+  );
+  const moreBlocks = moreModules.flatMap((module) =>
+    module.kind === "single" ? [module.block] : module.blocks,
+  );
+  const canToggle = moreModules.length > 0;
+  const toggleClass =
+    "mx-auto rounded-lg border border-border bg-card px-6 py-2.5 text-sm font-semibold text-cta transition hover:border-cta focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta";
 
   return (
     <div className="flex flex-col">
-      <ProductDetailMedia blocks={visible} fullBleed />
+      <ProductDetailMedia blocks={previewBlocks} fullBleed />
+      {canToggle && expanded ? (
+        <button
+          type="button"
+          aria-expanded={true}
+          onClick={() => setExpanded(false)}
+          className={`${toggleClass} my-4`}
+        >
+          Show less
+        </button>
+      ) : null}
+      {canToggle && expanded ? (
+        <ProductDetailMedia blocks={moreBlocks} fullBleed />
+      ) : null}
       {canToggle ? (
         <button
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((current) => !current)}
-          className="mx-auto mt-4 rounded-lg border border-border bg-card px-6 py-2.5 text-sm font-semibold text-cta transition hover:border-cta focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
+          className={`${toggleClass} mt-4`}
         >
-          {expanded ? "Show less" : `See more (${hiddenCount})`}
+          {expanded ? "Show less" : `See more (${moreModules.length})`}
         </button>
       ) : null}
     </div>

@@ -98,6 +98,8 @@ export interface Category {
   slug: string;
   imageUrl: string | null;
   heroStyle?: HeroStyle | null;
+  /** ACTIVE products in this category and all of its descendants. */
+  activeProductCount?: number;
   children: Category[];
 }
 
@@ -186,6 +188,12 @@ export interface StorefrontProductVariant {
   position: number;
   combinationKey: string;
   optionValueIds: string[];
+  /** Optional per-combination image chosen in admin; falls back to option thumbnails. */
+  thumbnail?: {
+    type: "IMAGE";
+    url: string;
+    altText: string | null;
+  } | null;
   sku: StorefrontSku | null;
 }
 
@@ -214,6 +222,10 @@ export interface ProductDetailBlock {
   type: "IMAGE" | "VIDEO";
   url: string;
   altText: string | null;
+  /** Heading printed above the module this block starts. */
+  heading?: string | null;
+  /** Opening paragraph printed under the heading. */
+  intro?: string | null;
   sortOrder: number;
   optionValueId?: string | null;
   variantId?: string | null;
@@ -677,6 +689,12 @@ export interface CartItemThumbnail {
   resolvedScope: "VARIANT" | "OPTION_VALUE" | "SHARED";
 }
 
+export type CartUnavailableReason =
+  | "DELISTED"
+  | "OUT_OF_STOCK"
+  | "INSUFFICIENT_STOCK"
+  | "UNAVAILABLE";
+
 export interface CartItem {
   itemId: string;
   skuId: string;
@@ -690,6 +708,8 @@ export interface CartItem {
   lineTotal: number;
   availableInventory: number;
   unavailable: boolean;
+  /** Present on summaries from the current backend; older carts omit it. */
+  unavailableReason?: CartUnavailableReason | null;
   optionValues: CartItemOptionValue[];
   thumbnail: CartItemThumbnail | null;
 }

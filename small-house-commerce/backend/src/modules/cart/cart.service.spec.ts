@@ -816,6 +816,44 @@ describe('CartService existing regressions', () => {
     expect(cart.subtotal).toBe(398);
     expect(cart.total).toBe(398);
   });
+
+  it('explains why each line is unavailable', async () => {
+    const delisted = createHarness({
+      rows: [row(ITEM_SOURCE, SKU_DISABLED, 1)],
+      inventory: [{ skuId: SKU_DISABLED, _sum: { onHand: 6, reserved: 0 } }],
+    });
+    expect((await delisted.service.summary(CART_ID)).items[0]).toMatchObject({
+      unavailable: true,
+      unavailableReason: 'DELISTED',
+    });
+
+    const outOfStock = createHarness({
+      rows: [row(ITEM_TARGET, SKU_OOS, 1)],
+      inventory: [{ skuId: SKU_OOS, _sum: { onHand: 1, reserved: 1 } }],
+    });
+    expect((await outOfStock.service.summary(CART_ID)).items[0]).toMatchObject({
+      unavailable: true,
+      unavailableReason: 'OUT_OF_STOCK',
+    });
+
+    const lowStock = createHarness({
+      rows: [row(ITEM_TARGET, SKU_TARGET, 5)],
+      inventory: [{ skuId: SKU_TARGET, _sum: { onHand: 3, reserved: 0 } }],
+    });
+    expect((await lowStock.service.summary(CART_ID)).items[0]).toMatchObject({
+      unavailable: true,
+      unavailableReason: 'INSUFFICIENT_STOCK',
+    });
+
+    const healthy = createHarness({
+      rows: [row(ITEM_TARGET, SKU_TARGET, 2)],
+      inventory: [{ skuId: SKU_TARGET, _sum: { onHand: 5, reserved: 1 } }],
+    });
+    expect((await healthy.service.summary(CART_ID)).items[0]).toMatchObject({
+      unavailable: false,
+      unavailableReason: null,
+    });
+  });
 });
 
 describe('CartService Bundle lines', () => {

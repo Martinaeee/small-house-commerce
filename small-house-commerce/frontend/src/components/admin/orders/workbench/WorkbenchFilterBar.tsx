@@ -25,6 +25,7 @@ export interface WorkbenchFilterState {
   adId: string;
   campaignId: string;
   owner: string;
+  verifyAssignee: string;
   priority: string;
   classification: string;
   risk: string;
@@ -372,6 +373,21 @@ export function WorkbenchFilterBar({
               <select
                 value={filters.owner}
                 onChange={(event) => onChange({ owner: event.target.value })}
+                className="mt-1 w-full rounded-lg border border-border bg-card px-2 py-1.5 text-[13px] text-ink"
+              >
+                <option value="">{t("orders_filter_all_assigned")}</option>
+                {assignees.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.name ?? "—"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-[13px] text-ink-secondary">
+              {t("orders_verify_assignee_filter")}
+              <select
+                value={filters.verifyAssignee}
+                onChange={(event) => onChange({ verifyAssignee: event.target.value })}
                 className="mt-1 w-full rounded-lg border border-border bg-card px-2 py-1.5 text-[13px] text-ink"
               >
                 <option value="">{t("orders_filter_all_assigned")}</option>

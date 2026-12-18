@@ -8,7 +8,7 @@
  *
  * The service promises under "Shopping With Confidence" follow the policy the
  * store already publishes: nationwide delivery with a delivery estimate, cash
- * on delivery, and the 7-day free return & exchange shown on every product
+ * on delivery, and the 7-day return & exchange shown on every product
  * page. Nothing here promises a delivery day the site cannot keep.
  */
 

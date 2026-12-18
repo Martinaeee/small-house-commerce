@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { visibleFeatureLines } from "@/lib/feature-lines";
 import { groupDetailModules, type DetailBlockLike } from "./pdp-detail-blocks";
 import { DetailCarousel } from "./DetailCarousel";
@@ -15,6 +15,51 @@ function DetailModuleFrame({ children }: { children: ReactNode }): ReactNode {
       className="lg:overflow-hidden lg:rounded-2xl lg:bg-card"
     >
       {children}
+    </div>
+  );
+}
+
+/**
+ * A module's heading/intro lives on its first row in the admin, but any row
+ * of the module may carry it after a reorder — the first non-empty copy wins.
+ */
+function moduleCopy(blocks: readonly DetailBlockLike[]): {
+  heading: string | null;
+  intro: string | null;
+} {
+  return {
+    heading: blocks.map((block) => block.heading?.trim() ?? "").find(Boolean) || null,
+    intro: blocks.map((block) => block.intro?.trim() ?? "").find(Boolean) || null,
+  };
+}
+
+function DetailModuleIntro({
+  heading,
+  intro,
+}: {
+  heading: string | null;
+  intro: string | null;
+}): ReactNode {
+  if (!heading && !intro) return null;
+  return (
+    <div
+      data-testid="detail-module-intro"
+      className="px-5 pb-6 pt-7 text-center sm:px-10 sm:pb-8 sm:pt-10 lg:pb-9 lg:pt-12"
+    >
+      {heading ? (
+        <h3 className="text-xl font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[26px] lg:text-[28px]">
+          {heading}
+        </h3>
+      ) : null}
+      {intro ? (
+        <p
+          className={`mx-auto max-w-[600px] whitespace-pre-line text-sm leading-relaxed text-ink-secondary sm:text-[15px] sm:leading-7${
+            heading ? " mt-2.5 sm:mt-3" : ""
+          }`}
+        >
+          {intro}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -75,22 +120,50 @@ export function ProductDetailMedia({
           module.kind === "single"
             ? `${module.block.url}-${module.block.type}-${index}`
             : module.groupKey;
+        const copy = moduleCopy(
+          module.kind === "single" ? [module.block] : module.blocks,
+        );
+        const hasCopy = Boolean(copy.heading || copy.intro);
+        // Copy-led modules read as one editorial block: centered heading and
+        // intro sit directly on top of the media. Phones run the whole block
+        // edge to edge so its width matches the page; larger screens keep the
+        // media in the catalog column rather than double-breaking out of it.
+        const mediaFullBleed = hasCopy ? false : fullBleed;
+        const media = module.kind === "single" ? (
+          <DetailMedia
+            block={module.block}
+            index={index}
+            fullBleed={mediaFullBleed}
+          />
+        ) : (
+          <DetailCarousel
+            blocks={module.blocks}
+            fullBleed={mediaFullBleed}
+            index={index}
+          />
+        );
+        if (hasCopy) {
+          return (
+            <section
+              key={key}
+              data-testid="detail-module"
+              className={`${
+                fullBleed
+                  ? "-mx-4 my-1.5 w-[calc(100%+2rem)] max-w-none sm:mx-0 sm:w-full sm:rounded-2xl sm:border sm:border-border/60 lg:my-0"
+                  : "my-1.5 w-full rounded-2xl border border-border/60 lg:my-0"
+              } overflow-hidden bg-card`}
+            >
+              <DetailModuleIntro heading={copy.heading} intro={copy.intro} />
+              <div data-testid="detail-media-card" className="w-full">
+                {media}
+              </div>
+            </section>
+          );
+        }
         return (
-          <DetailModuleFrame key={key}>
-            {module.kind === "single" ? (
-              <DetailMedia
-                block={module.block}
-                index={index}
-                fullBleed={fullBleed}
-              />
-            ) : (
-              <DetailCarousel
-                blocks={module.blocks}
-                fullBleed={fullBleed}
-                index={index}
-              />
-            )}
-          </DetailModuleFrame>
+          <Fragment key={key}>
+            <DetailModuleFrame>{media}</DetailModuleFrame>
+          </Fragment>
         );
       })}
     </div>

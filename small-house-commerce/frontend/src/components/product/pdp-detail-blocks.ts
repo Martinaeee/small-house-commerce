@@ -2,6 +2,10 @@ export interface DetailBlockLike {
   type: "IMAGE" | "VIDEO";
   url: string;
   altText?: string | null;
+  /** Heading printed above the module this block starts. */
+  heading?: string | null;
+  /** Opening paragraph printed under the heading. */
+  intro?: string | null;
   optionValueId?: string | null;
   variantId?: string | null;
   groupKey?: string | null;

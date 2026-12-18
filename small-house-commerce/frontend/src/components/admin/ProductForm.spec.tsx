@@ -12,7 +12,7 @@ import {
   type ProductFormValue,
 } from "@/components/admin/ProductForm";
 import { canonicalCombinationKey, cardGraphFromLegacyForm, type AdminCatalogGraphDraft } from "@/lib/admin-product-graph";
-import { adminApi } from "@/lib/admin-api";
+import { adminApi, type AdminCategoryNode } from "@/lib/admin-api";
 import { optimizedUploadImage } from "@/lib/image-url";
 import { en } from "@/i18n/en";
 
@@ -387,12 +387,16 @@ const typedGraph: AdminCatalogGraphDraft = {
   media: [],
 };
 
-function renderForm(initial: ProductFormValue, onSubmit = vi.fn()): ReturnType<typeof render> {
+function renderForm(
+  initial: ProductFormValue,
+  onSubmit = vi.fn(),
+  categories: AdminCategoryNode[] = [],
+): ReturnType<typeof render> {
   return render(
     <AdminI18nProvider>
       <ProductForm
         initial={initial}
-        categories={[]}
+        categories={categories}
         onSubmit={onSubmit}
         submitLabel="Save changes"
         pending={false}
@@ -1894,6 +1898,45 @@ describe("ProductForm Task 3 localization and structure", () => {
     expect(container.querySelector("#pf-description")).toHaveAttribute("rows", "3");
   });
 
+  it("offers only leaf categories and rejects a legacy non-leaf selection", () => {
+    setAdminLang("en");
+    const rootId = "018f0000-0000-7000-8000-000000000000";
+    const leafId = "018f0000-0000-7000-8000-000000000001";
+    const categories: AdminCategoryNode[] = [
+      {
+        id: rootId, parentId: null, name: "Storage", slug: "storage",
+        sortOrder: 0, imageUrl: null, status: "ACTIVE", heroStyle: null,
+        children: [
+          {
+            id: leafId, parentId: rootId, name: "Cabinets", slug: "cabinets",
+            sortOrder: 1, imageUrl: null, status: "ACTIVE", heroStyle: null,
+            children: [],
+          },
+        ],
+      },
+    ];
+
+    renderForm(baseValue({ categoryId: rootId }), vi.fn(), categories);
+
+    expect(
+      screen.getByRole("option", { name: /Storage — Choose a leaf category/ }),
+    ).toBeDisabled();
+    expect(screen.getByRole("option", { name: /Cabinets/ })).toHaveValue(leafId);
+    expect(
+      within(screen.getByLabelText(/Category/)).queryByRole("option", { name: /^Storage$/ }),
+    ).not.toBeInTheDocument();
+
+    const result = serializeFormValue(
+      baseValue({ categoryId: rootId }),
+      (key) => String(key),
+      new Set([leafId]),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.fieldErrors.categoryId).toBe("product_err_category_not_leaf");
+    }
+  });
+
   it("gives the editing column the remaining width beside a fixed 280px rail", () => {
     const { container } = renderForm(baseValue());
 
@@ -2118,4 +2161,28 @@ it("keeps the carousel group key through the PATCH serializer", () => {
     "launch-set",
     undefined,
   ]);
+});
+
+it("keeps trimmed heading and intro copy and omits blank ones in the serializer", () => {
+  const value = baseValue({
+    detailBlocks: [
+      {
+        type: "IMAGE",
+        url: "/uploads/a.jpg",
+        altText: "",
+        heading: "  Customer reviews  ",
+        intro: "  What buyers say.  ",
+        sortOrder: "0",
+      },
+      { type: "IMAGE", url: "/uploads/b.jpg", altText: "", heading: "   ", intro: "", sortOrder: "1" },
+    ],
+  });
+  const result = serializeFormValue(value, (key) => String(key));
+  if (!result.ok) throw new Error(result.error);
+  expect(result.value.detailBlocks?.[0]).toMatchObject({
+    heading: "Customer reviews",
+    intro: "What buyers say.",
+  });
+  expect(result.value.detailBlocks?.[1]).not.toHaveProperty("heading");
+  expect(result.value.detailBlocks?.[1]).not.toHaveProperty("intro");
 });

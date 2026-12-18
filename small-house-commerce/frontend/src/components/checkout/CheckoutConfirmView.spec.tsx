@@ -453,7 +453,7 @@ describe("CheckoutConfirmView", () => {
     localStorage.setItem("luwag_newsletter_promo_code", "WELCOME59");
 
     render(<CheckoutConfirmView skuId="sku-red-small" qty="1" slug="chair" />);
-    await screen.findByText("Confirm your order");
+    await screen.findByTestId("confirm-heading");
     await userEvent.setup().click(screen.getByTestId("confirm-place-order"));
 
     await waitFor(() => expect(routerMock.push).toHaveBeenCalledWith("/order-success/PH2001"));
@@ -602,7 +602,7 @@ describe("CheckoutConfirmView", () => {
     apiMock.getProductBySlug.mockResolvedValue(product);
     render(<CheckoutConfirmView skuId="sku-red-small" qty="2" slug="chair" />);
 
-    expect(await screen.findByText("Confirm your order")).toBeInTheDocument();
+    expect(await screen.findByTestId("confirm-heading")).toBeInTheDocument();
     // Structured option pairs from the product graph, the enriched cover
     // thumbnail, and an enabled PLACE COD ORDER.
     expect(screen.getByTestId("confirm-items")).toHaveTextContent("Chair");
@@ -669,7 +669,7 @@ describe("CheckoutConfirmView", () => {
 
     render(<CheckoutConfirmView />);
 
-    expect(await screen.findByText("Confirm your order")).toBeInTheDocument();
+    expect(await screen.findByTestId("confirm-heading")).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByTestId("confirm-items")).toHaveTextContent(
         "Color: Red · Size: Small",
@@ -702,19 +702,37 @@ describe("CheckoutConfirmView", () => {
     expect(routerMock.push).toHaveBeenCalledWith("/order-success/PH2001");
   });
 
-  it("applies only the discount returned by the server promo preview", async () => {
-    const user = userEvent.setup();
+  it("prices the stored promo code without showing promo or subscription entries", async () => {
     apiMock.getProductBySlug.mockResolvedValue(product);
     apiMock.previewPromoCode.mockResolvedValue({
       valid: true,
       discountAmount: 59,
       message: "Promo code applied.",
     });
-    render(<CheckoutConfirmView skuId="sku-red-small" qty="2" slug="chair" />);
-    await screen.findByText("Confirm your order");
+    draftMock.readCheckoutDraft.mockReturnValue({
+      ...validDraft,
+      promoCode: "WELCOME59",
+    });
+    render(
+      <SiteSettingsProvider
+        settings={{
+          ...DEFAULT_SITE_SETTINGS,
+          newsletterOfferAvailable: true,
+          newsletterOfferTitle: "Subscribe and get ₱99 off your first order",
+        }}
+      >
+        <CheckoutConfirmView skuId="sku-red-small" qty="2" slug="chair" />
+      </SiteSettingsProvider>,
+    );
+    await screen.findByTestId("confirm-heading");
 
-    // The subtotal shows the original reference price; the saving row below
-    // subtracts it, so the rows add up to the total.
+    // The review page only verifies the details already entered: no promo
+    // input, toggle, message, or subscribe offer is rendered.
+    expect(screen.queryByRole("button", { name: /promo code/i })).toBeNull();
+    expect(screen.queryByLabelText("Promo code")).toBeNull();
+    expect(screen.queryByTestId("newsletter-offer-prompt")).toBeNull();
+    expect(screen.queryByTestId("promo-code-message")).toBeNull();
+
     const totals = screen.getByText("Subtotal").closest("dl");
     expect(totals).not.toBeNull();
     expect(within(totals!).getByText("₱260.00")).toBeInTheDocument(); // 130 × 2 compare-at
@@ -723,12 +741,8 @@ describe("CheckoutConfirmView", () => {
     );
     expect(within(totals!).getByText("You save")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Enter promo code" }));
-    await user.type(screen.getByLabelText("Promo code"), "welcome59");
-    await user.click(screen.getByRole("button", { name: "Apply" }));
-
     await waitFor(() =>
-      expect(apiMock.previewPromoCode).toHaveBeenCalledWith("welcome59", 200),
+      expect(apiMock.previewPromoCode).toHaveBeenCalledWith("WELCOME59", 200),
     );
     expect(await screen.findByTestId("confirm-promo-discount")).toHaveTextContent(
       "−₱59.00",
@@ -748,7 +762,7 @@ describe("CheckoutConfirmView", () => {
       grandTotal: 137,
     });
     render(<CheckoutConfirmView skuId="sku-red-small" qty="2" slug="chair" />);
-    expect(await screen.findByText("Confirm your order")).toBeInTheDocument();
+    expect(await screen.findByTestId("confirm-heading")).toBeInTheDocument();
 
     // The preview is 2 × ₱100 = ₱200; the server's authoritative final total
     // deliberately differs (for example, the promo cap applied in the order
@@ -785,7 +799,7 @@ describe("CheckoutConfirmView", () => {
       grandTotal: 100,
     });
     render(<CheckoutConfirmView skuId="sku-red-small" qty="2" slug="chair" />);
-    expect(await screen.findByText("Confirm your order")).toBeInTheDocument();
+    expect(await screen.findByTestId("confirm-heading")).toBeInTheDocument();
 
     await user.click(screen.getByTestId("confirm-place-order"));
     await waitFor(() =>
@@ -804,14 +818,14 @@ describe("CheckoutConfirmView summary details", () => {
   it("prices shipping as free", async () => {
     apiMock.getProductBySlug.mockResolvedValue(product);
     render(<CheckoutConfirmView skuId="sku-red-small" qty="1" slug="chair" />);
-    await screen.findByText("Confirm your order");
+    await screen.findByTestId("confirm-heading");
 
     expect(screen.getByText("Shipping").nextElementSibling).toHaveTextContent(
       "Free",
     );
   });
 
-  it("shows the configured subscribe offer beneath the promo field", async () => {
+  it("uses the checkout-style review layout without promo or subscribe entries", async () => {
     apiMock.getProductBySlug.mockResolvedValue(product);
     render(
       <SiteSettingsProvider
@@ -824,11 +838,18 @@ describe("CheckoutConfirmView summary details", () => {
         <CheckoutConfirmView skuId="sku-red-small" qty="1" slug="chair" />
       </SiteSettingsProvider>,
     );
-    await screen.findByText("Confirm your order");
-
-    expect(screen.getByTestId("newsletter-offer-prompt")).toHaveTextContent(
-      "₱99",
+    expect(await screen.findByTestId("confirm-heading")).toHaveTextContent(
+      "Confirm Your Order",
     );
+    expect(screen.getByTestId("checkout-need-help")).toHaveTextContent("09293714113");
+    expect(screen.getByTestId("confirm-payment-method")).toHaveTextContent(
+      "Cash on Delivery",
+    );
+    expect(screen.getByTestId("checkout-trust-strip")).toBeInTheDocument();
+    expect(screen.getByText("Juan Dela Cruz")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /promo code/i })).toBeNull();
+    expect(screen.queryByTestId("newsletter-offer-prompt")).toBeNull();
   });
 });
 
@@ -838,6 +859,38 @@ describe("CheckoutConfirmView summary details", () => {
  * backend whether that attempt produced an order before it lets the shopper
  * do anything else.
  */
+describe("CheckoutConfirmView further confirmation", () => {
+  it("offers confirm and confirm-and-contact buttons with the support phone", async () => {
+    apiMock.getProductBySlug.mockResolvedValue(product);
+    apiMock.createOrder.mockResolvedValue({ orderNumber: "PH2001", grandTotal: 100 });
+    const user = userEvent.setup();
+    render(<CheckoutConfirmView skuId="sku-red-small" qty="1" slug="chair" />);
+
+    expect(await screen.findByTestId("confirm-heading")).toHaveTextContent(
+      "Confirm Your Order",
+    );
+    expect(screen.queryByText(/2,021,017th/)).toBeNull();
+    expect(screen.getByTestId("confirm-support-phone")).toHaveTextContent("09293714113");
+    expect(screen.getByTestId("confirm-support-phone")).toHaveAttribute(
+      "href",
+      "tel:09293714113",
+    );
+    expect(screen.getByTestId("confirm-place-order")).toHaveTextContent("CONFIRM");
+
+    const contact = screen.getByTestId("confirm-contact-before-shipping");
+    expect(contact).toHaveTextContent(/confirm & contact me before shipping/i);
+    await user.click(contact);
+
+    await waitFor(() =>
+      expect(apiMock.createOrder).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerNote: "Please contact me before shipping.",
+        }),
+      ),
+    );
+  });
+});
+
 describe("CheckoutConfirmView result recovery", () => {
   const SCOPE = "/checkout?skuId=sku-red-small&slug=chair";
   const KEY = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
@@ -995,7 +1048,7 @@ describe("CheckoutConfirmView auto placement", () => {
     await waitFor(() => expect(apiMock.createOrder).toHaveBeenCalledTimes(1));
     expect(routerMock.push).toHaveBeenCalledWith("/order-success/PH3101");
     // No review screen is rendered and the submission never re-fires.
-    expect(screen.queryByText("Confirm your order")).toBeNull();
+    expect(screen.queryByTestId("confirm-heading")).toBeNull();
     expect(
       screen.getByTestId("confirm-place-order"),
     ).toBeDisabled();

@@ -509,6 +509,27 @@ describe("independent variant card codecs", () => {
     expect(draft.variants[0]!.sku?.id).toBe(SKU_RED_ID);
   });
 
+  it("emits a thumbnail-only change while keeping the card pair", () => {
+    const original = configured();
+    const draft = draftFor(original);
+    const thumbnail = {
+      type: "IMAGE" as const,
+      url: "/uploads/red-combo.webp",
+      altText: "Red combo",
+    };
+    draft.variants[0]!.cardMedia = {
+      ...draft.variants[0]!.cardMedia!,
+      thumbnail,
+    };
+    const wire = toWireCatalogGraphPatch(buildCatalogGraphPatch(original, draft), original.catalogGraphVersion);
+    expect(wire.catalogGraph.variants).toEqual([{
+      id: VARIANT_RED_ID,
+      position: 0,
+      optionValueRefs: [{ id: RED_VALUE_ID }],
+      cardMedia: { ...pair(), thumbnail },
+    }]);
+  });
+
   it("does not resend card snapshots for a SKU-only edit", () => {
     const original = configured();
     const draft = draftFor(original);
@@ -649,6 +670,25 @@ describe("card draft identities", () => {
     expect(graph.variants[0]).toHaveProperty("cardMedia.hover", null);
     expect(graph.variants[0]).toHaveProperty("cardMedia.cover.url", "/uploads/cover.webp");
     expect(graph.variants[1]!.cardMedia ?? null).toBeNull();
+  });
+
+  it("sets the combination thumbnail independently and preserves existing card slots", () => {
+    const graph = draftFor();
+    const cover = { type: "IMAGE" as const, url: "/uploads/cover.webp", altText: null };
+    setVariantCardImage(graph, { id: VARIANT_RED_ID }, "cover", cover);
+    setVariantCardImage(graph, { id: VARIANT_RED_ID }, "thumbnail", {
+      type: "IMAGE" as const,
+      url: "/uploads/combo.webp",
+      altText: "Combo",
+    });
+    expect(graph.variants[0]).toHaveProperty("cardMedia", {
+      cover,
+      hover: null,
+      thumbnail: { type: "IMAGE", url: "/uploads/combo.webp", altText: "Combo" },
+    });
+    setVariantCardImage(graph, { id: VARIANT_RED_ID }, "thumbnail", null);
+    expect(graph.variants[0]).toHaveProperty("cardMedia.thumbnail", null);
+    expect(graph.variants[0]).toHaveProperty("cardMedia.cover.url", "/uploads/cover.webp");
   });
 
   it("keeps same-named client-keyed rows separate", () => {

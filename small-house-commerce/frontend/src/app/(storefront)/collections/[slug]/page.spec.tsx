@@ -47,7 +47,8 @@ describe("CollectionPage filter panel", () => {
     }).then(async (tree) => {
       render(await tree);
 
-      expect(screen.getByRole("heading", { name: /All Products Products/ })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1, name: "All Products" })).toBeInTheDocument();
+      expect(screen.queryByText(/All Products Products/)).toBeNull();
       expect(screen.queryByText("Narrow Space")).toBeNull();
       expect(screen.queryByText("Rental Friendly")).toBeNull();
       expect(screen.queryByText("Under ₱1,000")).toBeNull();

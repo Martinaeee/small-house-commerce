@@ -75,7 +75,7 @@ export function PdpMobilePrice({ size = "md" }: { size?: "md" | "lg" }) {
   return (
     <div className={styles.priceRow}>
       <PriceBox price={primaryDerived.price} compareAtPrice={primaryDerived.compareAtPrice} size={size} showDiscountBadge={false} saleHighlight={framed} forceSaleColor />
-      <span className={styles.sold} data-sale={framed && discounted ? "true" : undefined}>80+ sold</span>
+      <span className={styles.sold} data-sale={framed && discounted ? "true" : undefined}>500+ sold</span>
     </div>
   );
 }
@@ -98,7 +98,7 @@ export function PdpMobileInfo() {
           </Link>
           <Link href="/returns-refunds" className={styles.service}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m12 2 9 4v6c0 5-9 10-9 10S3 17 3 12V6l9-4Z" /><path d="m8 12 3 3 5-6" /></svg>
-            <span className={styles.serviceLabel}><strong>7-Day Free Return &amp; Exchange</strong></span><span className={styles.chev} aria-hidden="true">›</span>
+            <span className={styles.serviceLabel}><strong>7-Day Return &amp; Exchange</strong></span><span className={styles.chev} aria-hidden="true">›</span>
           </Link>
         </div>
       </div>

@@ -220,4 +220,126 @@ describe('CollectionsService.storefrontProducts', () => {
       }),
     );
   });
+
+  it('serves active products first published in the last 30 days, newest first', async () => {
+    const rows = [{ id: 'product-newest' }, { id: 'product-newer' }];
+    const prisma = {
+      collection: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'collection-new', slug: 'new-arrivals' }),
+      },
+      product: {
+        findMany: vi.fn().mockResolvedValue(rows),
+        count: vi.fn().mockResolvedValue(2),
+      },
+      collectionProduct: { findMany: vi.fn(), count: vi.fn() },
+      $transaction: vi.fn(async (work: Array<Promise<unknown>>) => Promise.all(work)),
+    };
+    const products = {
+      storefrontByIds: vi.fn(async (ids: string[]) => ids.map((id) => ({ id }))),
+    };
+    const service = new CollectionsService(prisma as never, products as never);
+
+    const result = await service.storefrontProducts('new-arrivals', {
+      page: 1,
+      pageSize: 12,
+    });
+
+    // The list is automatic: no membership rows are read at all.
+    expect(prisma.collectionProduct.findMany).not.toHaveBeenCalled();
+    expect(prisma.collectionProduct.count).not.toHaveBeenCalled();
+    const query = prisma.product.findMany.mock.calls[0][0] as {
+      where: { status: string; firstPublishedAt: { gte: Date } };
+      orderBy: Array<Record<string, string>>;
+      skip: number;
+      take: number;
+    };
+    expect(query.where.status).toBe('ACTIVE');
+    expect(query.where.firstPublishedAt.gte).toBeInstanceOf(Date);
+    expect(query.orderBy).toEqual([{ firstPublishedAt: 'desc' }, { id: 'asc' }]);
+    expect(query.skip).toBe(0);
+    expect(query.take).toBe(12);
+    expect(products.storefrontByIds).toHaveBeenCalledWith([
+      'product-newest',
+      'product-newer',
+    ]);
+    expect(result).toEqual({
+      items: [{ id: 'product-newest' }, { id: 'product-newer' }],
+      total: 2,
+      page: 1,
+      pageSize: 12,
+    });
+  });
+
+  it('serves Best Sellers from the daily ranking snapshot in rank order', async () => {
+    const rankingRows = [{ productId: 'product-first' }, { productId: 'product-second' }];
+    const prisma = {
+      collection: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'collection-best', slug: 'best-sellers' }),
+      },
+      productOrderRanking: {
+        count: vi.fn().mockResolvedValue(2),
+        findMany: vi.fn().mockResolvedValue(rankingRows),
+      },
+      collectionProduct: { findMany: vi.fn(), count: vi.fn() },
+      $transaction: vi.fn(async (work: Array<Promise<unknown>>) => Promise.all(work)),
+    };
+    const products = {
+      storefrontByIds: vi.fn(async (ids: string[]) => ids.map((id) => ({ id }))),
+    };
+    const service = new CollectionsService(prisma as never, products as never);
+
+    const result = await service.storefrontProducts('best-sellers', {
+      page: 1,
+      pageSize: 8,
+      room: 'HOME_OFFICE',
+    });
+
+    expect(prisma.collectionProduct.findMany).not.toHaveBeenCalled();
+    expect(prisma.productOrderRanking.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { product: { status: 'ACTIVE', room: 'HOME_OFFICE' } },
+        orderBy: { rank: 'asc' },
+        skip: 0,
+        take: 8,
+      }),
+    );
+    expect(products.storefrontByIds).toHaveBeenCalledWith([
+      'product-first',
+      'product-second',
+    ]);
+    expect(result).toEqual({
+      items: [{ id: 'product-first' }, { id: 'product-second' }],
+      total: 2,
+      page: 1,
+      pageSize: 8,
+    });
+  });
+
+  it('falls back to the manual Best Sellers list until the snapshot exists', async () => {
+    const membershipRows = [{ product: { id: 'product-manual' } }];
+    const prisma = {
+      collection: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'collection-best', slug: 'best-sellers' }),
+      },
+      productOrderRanking: {
+        count: vi.fn().mockResolvedValue(0),
+        findMany: vi.fn(),
+      },
+      collectionProduct: {
+        findMany: vi.fn().mockResolvedValue(membershipRows),
+        count: vi.fn().mockResolvedValue(1),
+      },
+      $transaction: vi.fn(async (work: Array<Promise<unknown>>) => Promise.all(work)),
+    };
+    const products = {
+      storefrontByIds: vi.fn(async (ids: string[]) => ids.map((id) => ({ id }))),
+    };
+    const service = new CollectionsService(prisma as never, products as never);
+
+    await service.storefrontProducts('best-sellers', { page: 1, pageSize: 8 });
+
+    expect(prisma.productOrderRanking.findMany).not.toHaveBeenCalled();
+    expect(prisma.collectionProduct.findMany).toHaveBeenCalled();
+    expect(products.storefrontByIds).toHaveBeenCalledWith(['product-manual']);
+  });
 });

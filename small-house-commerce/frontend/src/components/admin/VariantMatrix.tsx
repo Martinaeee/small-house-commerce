@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { inputClsCompact } from "@/components/admin/Field";
 import { AdminHelpTip } from "@/components/admin/AdminHelpTip";
 import { DecimalInput } from "@/components/admin/DecimalInput";
+import { ImageUrlInput } from "@/components/admin/ImageUrlInput";
 import { inheritNewColorPhysicalSpecifications } from "@/lib/admin-physical-specs";
 import { Dialog } from "@/components/admin/Dialog";
 import { BundleComponentsEditor } from "@/components/admin/BundleComponentsEditor";
@@ -12,6 +13,7 @@ import {
   applyProductDimensionsToVariants,
   entityRowKey,
   findSupersededVariantRows,
+  setVariantCardImage,
   variantDisplayName,
   type AdminCatalogGraphDraft,
   type AdminSkuDraft,
@@ -239,6 +241,20 @@ export function VariantMatrix({
       }
     });
 
+  const editThumbnail = (candidate: VariantCandidate, url: string): void =>
+    onChange?.((draft) => {
+      const row = findOrCreateRow(draft, candidate);
+      const ref: EntityRef =
+        row.id !== undefined ? { id: row.id } : { clientKey: row.clientKey! };
+      const trimmed = url.trim();
+      setVariantCardImage(
+        draft,
+        ref,
+        "thumbnail",
+        trimmed ? { type: "IMAGE", url: trimmed, altText: null } : null,
+      );
+    });
+
   const setWarning = (key: string, message: string | null): void =>
     setRowWarnings((prev) => {
       const next = { ...prev };
@@ -363,10 +379,19 @@ export function VariantMatrix({
             {t("product_matrix_scroll_hint")}
           </p>
           <div className="overflow-x-auto">
-            <table className={`w-full text-sm ${pageRows.some(candidate => rowFor(candidate)?.sku?.isBundle) ? "min-w-[1440px]" : "min-w-[880px]"}`}>
+            <table className={`w-full text-sm ${pageRows.some(candidate => rowFor(candidate)?.sku?.isBundle) ? "min-w-[1720px]" : "min-w-[1160px]"}`}>
               <thead>
                 <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-ink-secondary">
                   <th className="py-2 pr-3">{t("product_matrix_col_variant")}</th>
+                  <th className="py-2 pr-3">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      {t("product_matrix_col_thumbnail")}
+                      <AdminHelpTip
+                        text={t("product_matrix_thumbnail_hint")}
+                        label={t("product_matrix_thumbnail_help")}
+                      />
+                    </span>
+                  </th>
                   <th className="py-2 pr-3">{t("product_matrix_col_sku_code")}</th>
                   <th className="py-2 pr-3">{t("product_matrix_col_price")}</th>
                   <th className="py-2 pr-3">{t("product_matrix_col_compare_at")}</th>
@@ -458,6 +483,19 @@ export function VariantMatrix({
                             onSavingChange={saving => onBundleSavingChange?.(sku.id ?? rowKeyValue, saving)}
                           />
                         ) : null}
+                      </td>
+                      <td className="py-2 pr-3 align-middle">
+                        <div className="min-w-64">
+                          <ImageUrlInput
+                            ariaLabel={t("product_matrix_thumbnail_aria", {
+                              name: candidate.name,
+                            })}
+                            kind="image"
+                            value={row?.cardMedia?.thumbnail?.url ?? ""}
+                            onChange={(url) => editThumbnail(candidate, url)}
+                            disabled={!editable}
+                          />
+                        </div>
                       </td>
                       <td className="py-2 pr-3">
                         <input
@@ -650,7 +688,7 @@ export function VariantMatrix({
                         <p className="mt-1 max-w-xs text-xs text-amber-800">
                           {t("product_matrix_leftover_note")}
                         </p>
-                        {details.length > 0 || variant.cardMedia?.cover || variant.cardMedia?.hover ? (
+                        {details.length > 0 || variant.cardMedia?.thumbnail || variant.cardMedia?.cover || variant.cardMedia?.hover ? (
                           <details className="mt-2 max-w-xs text-xs text-ink-secondary">
                             <summary className="cursor-pointer font-semibold">{t("product_matrix_leftover_details")}</summary>
                             <dl className="mt-2 space-y-1">
@@ -661,12 +699,20 @@ export function VariantMatrix({
                                 </div>
                               ))}
                             </dl>
-                            {(["cover", "hover"] as const).map(slot => {
+                            {(["thumbnail", "cover", "hover"] as const).map(slot => {
                               const image = variant.cardMedia?.[slot];
                               if (!image) return null;
                               return (
                                 <div key={slot} className="mt-2">
-                                  <p>{t(slot === "cover" ? "product_card_cover" : "product_card_hover")}</p>
+                                  <p>
+                                    {t(
+                                      slot === "thumbnail"
+                                        ? "product_matrix_col_thumbnail"
+                                        : slot === "cover"
+                                          ? "product_card_cover"
+                                          : "product_card_hover",
+                                    )}
+                                  </p>
                                   {/* eslint-disable-next-line @next/next/no-img-element -- preserved admin media accepts uploaded URLs. */}
                                   <img src={image.url} alt={image.altText ?? name} className="mt-1 h-20 w-20 object-contain" />
                                   <p className="break-all select-all">{image.url}</p>
@@ -676,6 +722,7 @@ export function VariantMatrix({
                           </details>
                         ) : null}
                       </td>
+                      <td />
                       <td className="py-2 pr-3">
                         <input className={`${inputClsCompact} w-36`} aria-label={t("product_matrix_sku_code_aria", { name })} value={sku?.skuCode ?? ""} disabled readOnly />
                       </td>

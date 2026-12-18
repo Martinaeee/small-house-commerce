@@ -147,18 +147,34 @@ function createContext(
       createMany: tx.homepageSectionProduct.createMany,
     },
     category: {
-      // Emulates: ACTIVE + non-null imageUrl + id-in.
+      // Emulates: ACTIVE + non-null imageUrl + id-in, as navigation tiles use
+      // it. Automatic PRODUCT_GRID category sources ask for the whole ACTIVE
+      // tree instead; those tests override this mock.
       findMany: vi.fn(async ({ where }: { where: { id?: { in: string[] } } }) =>
-        categoryRows.filter(
-          (c) =>
-            c.imageUrl !== null && c.id !== 'c3' && where.id?.in.includes(c.id),
-        ),
+        categoryRows
+          .filter(
+            (c) =>
+              c.imageUrl !== null && c.id !== 'c3' && where.id?.in.includes(c.id),
+          )
+          .map((c) => ({ ...c, parentId: null as string | null })),
       ),
     },
     product: {
-      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-        where.id.in.map((id) => ({ id })),
+      // Join hydration narrows by id-in; automatic grid source queries narrow
+      // by status/firstPublishedAt/category instead. Default to no rows for
+      // those; tests override the mock with their fixture ids.
+      findMany: vi.fn(async ({ where }: { where: { id?: { in: string[] } } }) =>
+        where.id ? where.id.in.map((id) => ({ id })) : [],
       ),
+    },
+    productOrderRanking: {
+      findMany: vi.fn(async () => [] as Array<{ productId: string }>),
+    },
+    collection: {
+      findFirst: vi.fn(async () => null as { id: string } | null),
+    },
+    collectionProduct: {
+      findMany: vi.fn(async () => [] as Array<{ productId: string }>),
     },
     orderItem: {
       groupBy: vi.fn(async () => [] as Array<{ productId: string | null; _sum: { quantity: number | null } }>),
@@ -547,6 +563,240 @@ describe('HomepageService.storefrontGet', () => {
       heading: 'Old',
       body: 'Text',
     });
+  });
+
+  it('resolves a NEW_ARRIVALS grid from products first published in the last 30 days', async () => {
+    const ctx = createContext(
+      [
+        section({
+          id: 'grid',
+          type: T.PRODUCT_GRID,
+          payload: { source: { type: 'NEW_ARRIVALS' } },
+        }),
+      ],
+      new Map([
+        ['p1', skuProduct('p1', 3, 100)],
+        ['p3', skuProduct('p3', 2, 100)],
+        ['p4', skuProduct('p4', 0, 100)],
+      ]),
+    );
+    ctx.prisma.product.findMany.mockResolvedValue([
+      { id: 'p1' },
+      { id: 'p3' },
+      { id: 'p4' },
+    ]);
+
+    const result = await new HomepageService(
+      ctx.prisma as never,
+      ctx.products,
+    ).storefrontGet();
+
+    expect(result.sections[0]).toHaveProperty('products', [
+      expect.objectContaining({ id: 'p1', badge: null }),
+      expect.objectContaining({ id: 'p3', badge: null }),
+    ]);
+    expect(ctx.prisma.product.findMany).toHaveBeenCalledWith({
+      where: { status: 'ACTIVE', firstPublishedAt: { gte: expect.any(Date) } },
+      select: { id: true },
+      orderBy: [{ firstPublishedAt: 'desc' }, { id: 'asc' }],
+      take: 12,
+    });
+    expect(ctx.products.storefrontByIds).toHaveBeenCalledTimes(1);
+    expect(ctx.products.storefrontByIds).toHaveBeenCalledWith([
+      'p1',
+      'p3',
+      'p4',
+    ]);
+  });
+
+  it('uses the daily ranking snapshot for a BEST_SELLERS grid', async () => {
+    const ctx = createContext(
+      [
+        section({
+          id: 'grid',
+          type: T.PRODUCT_GRID,
+          payload: { source: { type: 'BEST_SELLERS' } },
+        }),
+      ],
+      new Map([
+        ['p1', skuProduct('p1', 3, 100)],
+        ['p2', skuProduct('p2', 6, 100)],
+      ]),
+    );
+    ctx.prisma.productOrderRanking.findMany.mockResolvedValue([
+      { productId: 'p2' },
+      { productId: 'p1' },
+    ]);
+
+    const result = await new HomepageService(
+      ctx.prisma as never,
+      ctx.products,
+    ).storefrontGet();
+
+    expect(result.sections[0]).toHaveProperty('products', [
+      expect.objectContaining({ id: 'p2', badge: null }),
+      expect.objectContaining({ id: 'p1', badge: null }),
+    ]);
+    expect(ctx.prisma.productOrderRanking.findMany).toHaveBeenCalledWith({
+      where: { product: { status: 'ACTIVE' } },
+      select: { productId: true },
+      orderBy: { rank: 'asc' },
+      take: 12,
+    });
+    expect(ctx.prisma.collection.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the manual Best Sellers collection while the ranking snapshot is empty', async () => {
+    const ctx = createContext([
+      section({
+        id: 'grid',
+        type: T.PRODUCT_GRID,
+        payload: { source: { type: 'BEST_SELLERS' } },
+      }),
+    ]);
+    ctx.prisma.collection.findFirst.mockResolvedValue({
+      id: 'best-collection',
+    });
+    ctx.prisma.collectionProduct.findMany.mockResolvedValue([
+      { productId: 'p1' },
+    ]);
+
+    const result = await new HomepageService(
+      ctx.prisma as never,
+      ctx.products,
+    ).storefrontGet();
+
+    expect(result.sections[0]).toHaveProperty('products', [
+      expect.objectContaining({ id: 'p1' }),
+    ]);
+    expect(ctx.prisma.collection.findFirst).toHaveBeenCalledWith({
+      where: { slug: 'best-sellers', status: 'ACTIVE' },
+      select: { id: true },
+    });
+    expect(ctx.prisma.collectionProduct.findMany).toHaveBeenCalledWith({
+      where: {
+        collectionId: 'best-collection',
+        product: { status: 'ACTIVE' },
+      },
+      select: { productId: true },
+      orderBy: { sortOrder: 'asc' },
+      take: 12,
+    });
+  });
+
+  it('resolves a CATEGORY grid across its active subcategories', async () => {
+    const ctx = createContext(
+      [
+        section({
+          id: 'grid',
+          type: T.PRODUCT_GRID,
+          payload: { source: { type: 'CATEGORY', categoryId: 'c1' } },
+        }),
+      ],
+      new Map([
+        ['p1', skuProduct('p1', 3, 100)],
+        ['p2', skuProduct('p2', 4, 100)],
+      ]),
+    );
+    ctx.prisma.category.findMany.mockResolvedValue([
+      { id: 'c1', name: 'Storage', slug: 'storage', imageUrl: null, parentId: null },
+      { id: 'c1a', name: 'Cabinets', slug: 'cabinets', imageUrl: null, parentId: 'c1' },
+    ]);
+    ctx.prisma.product.findMany.mockResolvedValue([
+      { id: 'p1' },
+      { id: 'p2' },
+    ]);
+
+    const result = await new HomepageService(
+      ctx.prisma as never,
+      ctx.products,
+    ).storefrontGet();
+
+    expect(result.sections[0]).toHaveProperty('products', [
+      expect.objectContaining({ id: 'p1' }),
+      expect.objectContaining({ id: 'p2' }),
+    ]);
+    expect(ctx.prisma.category.findMany).toHaveBeenCalledWith({
+      where: { status: 'ACTIVE' },
+      select: { id: true, parentId: true },
+    });
+    expect(ctx.prisma.product.findMany).toHaveBeenCalledWith({
+      where: { status: 'ACTIVE', categoryId: { in: ['c1', 'c1a'] } },
+      select: { id: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: 12,
+    });
+  });
+
+  it('keeps a category source empty when the category is not ACTIVE', async () => {
+    const ctx = createContext([
+      section({
+        id: 'grid',
+        type: T.PRODUCT_GRID,
+        payload: { source: { type: 'CATEGORY', categoryId: 'c3' } },
+      }),
+    ]);
+    ctx.prisma.category.findMany.mockResolvedValue([
+      { id: 'c1', name: 'Bedroom', slug: 'bedroom', imageUrl: null, parentId: null },
+    ]);
+
+    const result = await new HomepageService(
+      ctx.prisma as never,
+      ctx.products,
+    ).storefrontGet();
+
+    expect(result.sections[0]).toHaveProperty('products', []);
+    expect(ctx.prisma.product.findMany).not.toHaveBeenCalled();
+  });
+
+  it('resolves an ALL_PRODUCTS grid newest-first and drops unsellable products', async () => {
+    const ctx = createContext([
+      section({
+        id: 'grid',
+        type: T.PRODUCT_GRID,
+        payload: { source: { type: 'ALL_PRODUCTS' } },
+      }),
+    ]);
+    ctx.prisma.product.findMany.mockResolvedValue([
+      { id: 'p2' },
+      { id: 'p1' },
+    ]);
+
+    const result = await new HomepageService(
+      ctx.prisma as never,
+      ctx.products,
+    ).storefrontGet();
+
+    expect(result.sections[0]).toHaveProperty('products', [
+      expect.objectContaining({ id: 'p1', badge: null }),
+    ]);
+    expect(ctx.prisma.product.findMany).toHaveBeenCalledWith({
+      where: { status: 'ACTIVE' },
+      select: { id: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: 12,
+    });
+  });
+
+  it('treats a CATEGORY source without a category id as a manual grid', async () => {
+    const ctx = createContext([
+      section({
+        id: 'grid',
+        type: T.PRODUCT_GRID,
+        payload: { source: { type: 'CATEGORY', categoryId: '' } },
+        products: [join('grid', 'p1', 0, 'Hot')],
+      }),
+    ]);
+
+    const result = await new HomepageService(
+      ctx.prisma as never,
+      ctx.products,
+    ).storefrontGet();
+
+    expect(result.sections[0]).toHaveProperty('products', [
+      expect.objectContaining({ id: 'p1', badge: 'Hot' }),
+    ]);
+    expect(ctx.prisma.category.findMany).not.toHaveBeenCalled();
   });
 });
 

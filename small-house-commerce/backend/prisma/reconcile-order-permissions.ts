@@ -17,6 +17,7 @@ const ORDER_PERMISSION_CODES = new Set<string>([
   'ORDER_MERGE',
   'ORDER_HANDOVER',
   'ORDER_DELETE',
+  'ORDER_PACKING_SLIP_PRINT',
 ]);
 
 export async function reconcileOrderPermissions(prisma: PrismaClient) {

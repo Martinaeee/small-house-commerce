@@ -137,6 +137,25 @@ describe('online payment orders and order mutations', () => {
     });
   });
 
+  it('stores the cancellation reason and keeps the note in the history', async () => {
+    const { service, tx } = harness();
+
+    await service.cancel(ID, 'operator', {
+      reasonCode: 'UNREACHABLE',
+      note: 'Three calls, no answer',
+    });
+
+    expect(tx.order.update).toHaveBeenCalledWith({
+      where: { id: ID },
+      data: { orderStatus: 'CANCELLED', cancelReason: 'UNREACHABLE' },
+    });
+    expect(tx.orderStatusHistory.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ comment: 'Three calls, no answer' }),
+      }),
+    );
+  });
+
   it('refuses to hard-delete an order that was paid online', async () => {
     const { service, tx, qianyi } = harness({ attempt: { status: 'SUCCEEDED' } });
 

@@ -332,6 +332,7 @@ export function AnnouncementBar({
   // stays on every other page, but never inside the checkout flow.
   const pathname = usePathname();
   const onCheckout = pathname?.startsWith("/checkout") ?? false;
+  const onCart = pathname === "/cart";
   const nowMs = useAnnouncementClock(sourceItems);
   const items = useMemo(
     () => sourceItems.filter((item) => itemIsActive(item, nowMs)),
@@ -378,7 +379,7 @@ export function AnnouncementBar({
       data-announcement-bar
       data-announcement-item-id={item.id}
       data-item-id={item.id}
-      className="bg-cta px-4 py-2 text-center text-xs font-medium text-cta-foreground sm:text-sm"
+      className={`bg-cta px-4 py-2 text-center text-xs font-medium text-cta-foreground sm:text-sm ${onCart ? "hidden lg:block" : ""}`}
       style={{
         backgroundColor: safeHex(item.backgroundColor, DEFAULT_BACKGROUND),
         color: safeHex(item.textColor, DEFAULT_TEXT_COLOR),

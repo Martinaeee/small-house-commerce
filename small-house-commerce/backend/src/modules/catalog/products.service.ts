@@ -29,7 +29,7 @@ import { presentCatalogGraph } from './catalog-compat.js';
 import { legacyUnmappedCombinationKey } from './catalog-graph.js';
 import { prepareLegacySceneImages } from './product-scene-policy.js';
 import { buildProductCardMedia, type ProductCardMedia } from './product-card-media.js';
-import type { VariantCardMedia } from './variant-card-media.js';
+import { readVariantThumbnail, type VariantCardMedia } from './variant-card-media.js';
 import { validateProductCardReadiness } from './product-card-readiness.js';
 import { validateBundlePublishReadiness } from './bundle-readiness.js';
 import { getBundleAvailabilityForSkus } from '../inventory/bundle-inventory.js';
@@ -272,7 +272,7 @@ const STOREFRONT_PDP_SELECT = {
   features: true,
   highlightsVisible: true,
   detailBlocks: {
-    select: { id: true, type: true, url: true, altText: true, sortOrder: true, optionValueId: true, variantId: true, groupKey: true },
+    select: { id: true, type: true, url: true, altText: true, heading: true, intro: true, sortOrder: true, optionValueId: true, variantId: true, groupKey: true },
     orderBy: [{ sortOrder: 'asc' as const }, { id: 'asc' as const }],
   },
   faq: {
@@ -779,6 +779,7 @@ export class ProductsService {
             metaDescription: input.metaDescription ?? null,
             categoryId: input.categoryId,
             status: input.status,
+            firstPublishedAt: input.status === 'ACTIVE' ? new Date() : null,
             room: input.room ?? null,
             internalRole: input.internalRole ?? null,
             solutions: input.solutions,
@@ -856,7 +857,12 @@ export class ProductsService {
   async update(id: string, input: UpdateProductInput) {
     const existing = await this.prisma.product.findUnique({
       where: { id },
-      select: { id: true, catalogGraphVersion: true },
+      select: {
+        id: true,
+        catalogGraphVersion: true,
+        status: true,
+        firstPublishedAt: true,
+      },
     });
 
     if (!existing) {
@@ -895,6 +901,15 @@ export class ProductsService {
     if (input.categoryId !== undefined)
       data.category = { connect: { id: input.categoryId } };
     if (input.status !== undefined) data.status = input.status;
+    // Stamp only the first real publish. Re-enabling an old product or editing
+    // an already-ACTIVE product must not make it look new again.
+    if (
+      input.status === 'ACTIVE' &&
+      existing.status !== 'ACTIVE' &&
+      existing.firstPublishedAt == null
+    ) {
+      data.firstPublishedAt = new Date();
+    }
     if (input.room !== undefined) data.room = input.room;
     if (input.internalRole !== undefined)
       data.internalRole = input.internalRole;
@@ -1275,6 +1290,20 @@ export class ProductsService {
       try {
         if (status === 'ACTIVE') {
           await this.prisma.$transaction(async tx => {
+            const firstPublishes = await tx.product.findMany({
+              where: {
+                id: { in: foundIds },
+                status: { not: 'ACTIVE' },
+                firstPublishedAt: null,
+              },
+              select: { id: true },
+            });
+            if (firstPublishes.length > 0) {
+              await tx.product.updateMany({
+                where: { id: { in: firstPublishes.map((row) => row.id) } },
+                data: { firstPublishedAt: new Date() },
+              });
+            }
             await tx.product.updateMany({ where: { id: { in: foundIds } }, data: { status } });
             await validateProductCardReadiness(tx, foundIds);
             await validateBundlePublishReadiness(tx, foundIds);
@@ -1463,7 +1492,10 @@ export class ProductsService {
         ...product,
         ...graph,
         images: graph.images.map(publicStorefrontMedia),
-        variants: graph.variants.map(({ cardMedia: _cardMedia, ...variant }) => variant),
+        variants: graph.variants.map(({ cardMedia, ...variant }) => ({
+          ...variant,
+          thumbnail: readVariantThumbnail(cardMedia),
+        })),
         cardMedia: presentation!.cardMedia,
         effectiveCoverMedia:
           presentation?.effectiveCoverMedia ?? graph.effectiveCoverMedia,
@@ -1778,8 +1810,10 @@ export class ProductsService {
       ...publicProduct,
       ...presented,
       images: presented.images.map(publicStorefrontMedia),
-      variants: presented.variants.map(({ cardMedia: _cardMedia, ...variant }) => ({
-        ...variant, sku: skuByVariant.get(variant.id) ?? null,
+      variants: presented.variants.map(({ cardMedia, ...variant }) => ({
+        ...variant,
+        thumbnail: readVariantThumbnail(cardMedia),
+        sku: skuByVariant.get(variant.id) ?? null,
       })),
       cardMedia: buildProductCardMedia(product.variants.map(variant => ({
         id: variant.id, cardMedia: variant.cardMedia as VariantCardMedia | null,
@@ -1959,11 +1993,16 @@ export class ProductsService {
   private async ensureCategory(categoryId: string) {
     const category = await this.prisma.category.findUnique({
       where: { id: categoryId },
-      select: { id: true },
+      select: { id: true, _count: { select: { children: true } } },
     });
 
     if (!category) {
       throw new BadRequestException('Category does not exist');
+    }
+    if ((category._count?.children ?? 0) > 0) {
+      throw new BadRequestException(
+        'Products can only be assigned to a leaf category (one with no subcategories)',
+      );
     }
   }
 

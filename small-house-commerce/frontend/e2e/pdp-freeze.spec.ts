@@ -191,7 +191,7 @@ test.describe("PDP V1 freeze", () => {
     ).toHaveText([
       "✓COD & Free Shipping",
       "✓Arrives as fast as 7 days",
-      "✓7-Day Free Return & Exchange",
+      "✓7-Day Return & Exchange",
     ]);
     await expect(page.locator('section[aria-label="Why shop with us"]')).toBeVisible();
 

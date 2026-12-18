@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/admin/Dialog";
 import { Field, Select, TextInput } from "@/components/admin/Field";
@@ -10,6 +10,11 @@ import {
   type AdminOrderListRow,
   type AdminOrderRow,
 } from "@/lib/admin-api";
+import type { CancelReasonCode } from "@/lib/cancel-reason";
+import {
+  CancelReasonFields,
+  cancelReasonValid,
+} from "../CancelReasonFields";
 import { peso } from "./format";
 import { buildPackingSlipHtml } from "./packing-slip";
 
@@ -45,9 +50,17 @@ export function OrderRowDialogs({ kind, row, onClose, onDone }: OrderRowDialogsP
   const [riskType, setRiskType] = useState("CUSTOMER_RECHECK");
   const [riskReason, setRiskReason] = useState("");
   const [decision, setDecision] = useState<"CONFIRM" | "CANCEL" | "REQUEST_INFO">("CONFIRM");
+  const [cancelReason, setCancelReason] = useState<CancelReasonCode | "">("");
+  const [cancelNote, setCancelNote] = useState("");
   const [mergeNumber, setMergeNumber] = useState("");
   const [mergeCandidates, setMergeCandidates] = useState<AdminOrderListRow[]>([]);
   const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    if (!kind) return;
+    setCancelReason("");
+    setCancelNote("");
+  }, [kind, row?.id]);
 
   if (!kind || !row) return null;
 
@@ -115,25 +128,43 @@ export function OrderRowDialogs({ kind, row, onClose, onDone }: OrderRowDialogsP
               {t("orders_dialog_confirm_hint")} {row.orderNumber}
             </p>
             {needsDecision ? (
-              <Field label={t("orders_dialog_decision")} htmlFor="confirm-decision">
-                <Select
-                  id="confirm-decision"
-                  value={decision}
-                  onChange={(event) =>
-                    setDecision(event.target.value as "CONFIRM" | "CANCEL" | "REQUEST_INFO")
-                  }
-                >
-                  <option value="CONFIRM">{t("orders_decision_confirm")}</option>
-                  <option value="REQUEST_INFO">{t("orders_decision_request_info")}</option>
-                  <option value="CANCEL">{t("orders_decision_cancel")}</option>
-                </Select>
-              </Field>
+              <>
+                <Field label={t("orders_dialog_decision")} htmlFor="confirm-decision">
+                  <Select
+                    id="confirm-decision"
+                    value={decision}
+                    onChange={(event) =>
+                      setDecision(event.target.value as "CONFIRM" | "CANCEL" | "REQUEST_INFO")
+                    }
+                  >
+                    <option value="CONFIRM">{t("orders_decision_confirm")}</option>
+                    <option value="REQUEST_INFO">{t("orders_decision_request_info")}</option>
+                    <option value="CANCEL">{t("orders_decision_cancel")}</option>
+                  </Select>
+                </Field>
+                {decision === "CANCEL" ? (
+                  <CancelReasonFields
+                    reasonCode={cancelReason}
+                    note={cancelNote}
+                    onReasonChange={setCancelReason}
+                    onNoteChange={setCancelNote}
+                  />
+                ) : null}
+              </>
             ) : null}
           </>
         ) : null}
 
         {kind === "cancel" ? (
-          <p className="text-[13px] text-ink-secondary">{t("orders_dialog_cancel_hint")}</p>
+          <>
+            <p className="text-[13px] text-ink-secondary">{t("orders_dialog_cancel_hint")}</p>
+            <CancelReasonFields
+              reasonCode={cancelReason}
+              note={cancelNote}
+              onReasonChange={setCancelReason}
+              onNoteChange={setCancelNote}
+            />
+          </>
         ) : null}
 
         {kind === "note" ? (
@@ -284,14 +315,25 @@ export function OrderRowDialogs({ kind, row, onClose, onDone }: OrderRowDialogsP
               type="button"
               variant="primary"
               size="md"
-              disabled={busy || (kind === "note" && !note.trim())}
+              disabled={
+                busy ||
+                (kind === "note" && !note.trim()) ||
+                ((kind === "cancel" ||
+                  (kind === "confirm" && needsDecision && decision === "CANCEL")) &&
+                  !cancelReasonValid(cancelReason, cancelNote))
+              }
               onClick={() => {
                 if (kind === "confirm") {
                   if (needsDecision) {
                     void run(() =>
                       adminApi.confirmOrderWithDecision(row.id, {
                         decision,
-                        note: note.trim() || undefined,
+                        note:
+                          decision === "CANCEL"
+                            ? cancelNote.trim() || undefined
+                            : note.trim() || undefined,
+                        reasonCode:
+                          decision === "CANCEL" && cancelReason ? cancelReason : undefined,
                       }),
                     );
                   } else {
@@ -299,7 +341,12 @@ export function OrderRowDialogs({ kind, row, onClose, onDone }: OrderRowDialogsP
                   }
                 }
                 if (kind === "cancel") {
-                  void run(() => adminApi.cancelOrder(row.id));
+                  void run(() =>
+                    adminApi.cancelOrder(row.id, {
+                      reasonCode: cancelReason as CancelReasonCode,
+                      note: cancelNote.trim() || undefined,
+                    }),
+                  );
                 }
                 if (kind === "note") {
                   void run(async () => {

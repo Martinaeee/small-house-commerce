@@ -52,7 +52,7 @@ describe("NewsletterOfferPrompt", () => {
     stop();
   });
 
-  it("renders a one-line Subscribe for a code link when inline", () => {
+  it("renders the offer benefit inline", () => {
     renderPrompt(
       {
         newsletterOfferAvailable: true,
@@ -64,7 +64,9 @@ describe("NewsletterOfferPrompt", () => {
 
     const prompt = screen.getByTestId("newsletter-offer-prompt");
     expect(prompt.tagName).toBe("BUTTON");
-    expect(prompt).toHaveTextContent("Subscribe for a code");
+    expect(prompt).toHaveTextContent(
+      "Subscribe and get ₱99 off your first order",
+    );
     expect(prompt).toHaveAttribute(
       "aria-label",
       "Subscribe and get ₱99 off your first order",
@@ -85,7 +87,7 @@ describe("NewsletterOfferPrompt", () => {
     expect(
       await screen.findByTestId("newsletter-offer-applied"),
     ).toHaveTextContent("Code applied");
-    expect(screen.queryByText("Subscribe for a code")).toBeNull();
+    expect(screen.queryByText("Subscribe and get ₱99 off your first order")).toBeNull();
   });
 
   it("stays hidden when the backend has no live promo code", () => {

@@ -30,7 +30,13 @@ import {
   waitingTone,
   waitingToneClass,
 } from "./format";
-
+import {
+  HANDLING_CHIP_TONE,
+  HANDLING_LABEL_KEY,
+  HANDLING_ROW_TONE,
+  handlingState,
+} from "./handling-state";
+import { outcomeTag } from "./outcome-tag";
 export interface OrderTableProps {
   rows: AdminOrderListRow[];
   columns: WorkbenchColumn[];
@@ -249,13 +255,17 @@ export function OrderTable({
             const action = primaryAction(row);
             const isExpanded = expanded.has(row.id);
             const risk = row.riskFlags[0];
+            const handling = handlingState(row.orderStatus, row.verification);
+            const outcome = outcomeTag(row);
+            const rowTone = handling ? HANDLING_ROW_TONE[handling.key] : "";
+            const rowBg = rowTone || "bg-card";
 
             return (
               <Fragment key={row.id}>
                 <tr
-                  className="group border-b border-border hover:bg-primary-light/20"
+                  className={`group border-b border-border hover:bg-primary-light/20 ${rowTone}`}
                 >
-                  {selection ? <td className="sticky left-0 z-20 bg-card px-3">
+                  {selection ? <td className={`sticky left-0 z-20 px-3 ${rowBg}`}>
                     <input type="checkbox" aria-label={t("orders_select_one", { number: row.orderNumber })} checked={selection.ids.has(row.id)} onChange={() => selection.onToggle(row.id)} />
                   </td> : null}
                   {columns.map((column) => {
@@ -263,9 +273,9 @@ export function OrderTable({
                     const offset = sticky === "right" ? undefined : offsets[column.key];
                     const cellClass = [
                       "overflow-hidden px-3 py-[9px] align-middle text-ink-secondary",
-                      sticky === "right" ? "sticky right-0 z-10 bg-card" : "",
+                      sticky === "right" ? `sticky right-0 z-10 ${rowBg}` : "",
                       sticky === "left" || sticky === "left2"
-                        ? "sticky z-10 bg-card hover:bg-primary-light/20"
+                        ? `sticky z-10 ${rowBg} hover:bg-primary-light/20`
                         : "",
                       column.align === "right" ? "text-right" : "",
                     ].join(" ");
@@ -323,6 +333,31 @@ export function OrderTable({
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1">
                               <Badge value={row.orderStatus} className="text-[11.5px]" />
+                              {handling ? (
+                                row.verification?.assigned ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenVerify(row)}
+                                    title={t("orders_handling_chip_hint")}
+                                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${HANDLING_CHIP_TONE[handling.key]}`}
+                                  >
+                                    {t(HANDLING_LABEL_KEY[handling.key])}
+                                  </button>
+                                ) : (
+                                  <span
+                                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${HANDLING_CHIP_TONE[handling.key]}`}
+                                  >
+                                    {t(HANDLING_LABEL_KEY[handling.key])}
+                                  </span>
+                                )
+                              ) : null}
+                              {outcome ? (
+                                <span
+                                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${outcome.tone}`}
+                                >
+                                  {t(outcome.key)}
+                                </span>
+                              ) : null}
                               {row.confirmationStatus === "NEEDS_REVIEW" ||
                               row.confirmationStatus === "REJECTED" ? (
                                 <Badge
@@ -331,11 +366,12 @@ export function OrderTable({
                                 />
                               ) : null}
                             </div>
-                            {row.verification?.total ? (
+                            {handling && handling.total ? (
                               <div className="mt-0.5 text-[11.5px] text-ink-muted">
-                                {t("orders_verify_progress")} {row.verification.done}/
-                                {row.verification.total} ·{" "}
-                                {row.verification.pending + row.verification.problem}{" "}
+                                {row.verification?.assigneeId
+                                  ? `${staffName(row.verification.assigneeId) ?? "—"} · `
+                                  : ""}
+                                {handling.done}/{handling.total} · {handling.open}{" "}
                                 {t("orders_verify_todo")}
                               </div>
                             ) : null}
@@ -632,7 +668,10 @@ export function OrderTable({
                           </button>
                         );
                         break;
-                      case "owner":
+                      case "owner": {
+                        const ownerId =
+                          row.verification?.assigneeId ?? row.assignedTo?.id ?? null;
+                        const lastOperatorId = row.verification?.lastOperatorId ?? null;
                         content = (
                           <div className="min-w-0">
                             <div className="truncate">
@@ -649,22 +688,23 @@ export function OrderTable({
                                     : t("orders_priority_normal")}
                               </div>
                             ) : null}
+                            {lastOperatorId && lastOperatorId !== ownerId ? (
+                              <div className="truncate text-[11.5px] text-ink-muted">
+                                {t("verify_drawer_operator")}{" "}
+                                {staffName(lastOperatorId) ?? "—"}
+                              </div>
+                            ) : null}
                           </div>
                         );
                         break;
+                      }
                       case "actions":
                         content = (
                           <div className="whitespace-nowrap">
                             <div className="flex items-center justify-end gap-2">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (row.orderStatus === "NEW" || row.orderStatus === "PENDING") {
-                                    onOpenVerify(row);
-                                  } else {
-                                    onOpenDrawer(row);
-                                  }
-                                }}
+                                onClick={() => onOpenDrawer(row)}
                                 disabled={busyOrderId === row.id}
                                 className={
                                   action.tone === "primary"

@@ -146,6 +146,8 @@ export function DetailMediaWorkspace({ blocks, pending, highlightKey = null, fie
           items={blocks.map((block, index) => {
             const scopeValue = detailScopeValue(block);
             const groupKey = block.groupKey?.trim() || null;
+            const prevGroupKey = index > 0 ? (blocks[index - 1]?.groupKey?.trim() || null) : null;
+            const showModuleText = groupKey === null || prevGroupKey !== groupKey;
             const groupNumber = groupKey
               ? new Map(
                   [...new Set(blocks.map((row) => row.groupKey?.trim() || null))]
@@ -158,6 +160,9 @@ export function DetailMediaWorkspace({ blocks, pending, highlightKey = null, fie
               key: `detailBlocks.${index}`,
               domId: `product-detail-block-${index}`,
               scopeValue,
+              heading: block.heading ?? "",
+              intro: block.intro ?? "",
+              showModuleText,
               scopeLabel: groupNumber
                 ? `${detailScopeLabel(scopeValue, scopeOptions)} · ${t("product_detail_carousel_chip", { index: groupNumber })}`
                 : detailScopeLabel(scopeValue, scopeOptions),
@@ -180,6 +185,8 @@ export function DetailMediaWorkspace({ blocks, pending, highlightKey = null, fie
             remove: t("product_detail_remove"),
             scope: (number) => t("product_detail_scope_aria", { number }),
             select: (number) => t("product_detail_select_row", { number }),
+            heading: (number) => t("product_detail_heading_aria", { number }),
+            intro: (number) => t("product_detail_intro_aria", { number }),
           }}
           onUpload={(key, file) => {
             const index = Number(key.split(".")[1]);

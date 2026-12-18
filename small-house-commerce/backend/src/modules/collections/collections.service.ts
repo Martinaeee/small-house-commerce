@@ -17,6 +17,27 @@ import type {
  */
 export const ALL_PRODUCTS_SLUG = 'all-products';
 
+/**
+ * New Arrivals is automatic too: every ACTIVE product whose first publish is
+ * inside the rolling window enters, newest first. Membership rows are ignored.
+ */
+export const NEW_ARRIVALS_SLUG = 'new-arrivals';
+export const NEW_ARRIVALS_WINDOW_DAYS = 30;
+
+export const BEST_SELLERS_SLUG = 'best-sellers';
+
+const AUTOMATIC_COLLECTION_SLUGS = new Set([
+  ALL_PRODUCTS_SLUG,
+  NEW_ARRIVALS_SLUG,
+  BEST_SELLERS_SLUG,
+]);
+
+/** These two derive straight from Product status / firstPublishedAt. */
+const STATUS_DERIVED_COLLECTION_SLUGS = new Set([
+  ALL_PRODUCTS_SLUG,
+  NEW_ARRIVALS_SLUG,
+]);
+
 @Injectable()
 export class CollectionsService {
   constructor(
@@ -24,6 +45,12 @@ export class CollectionsService {
     private readonly products: ProductsService,
   ) {}
   // --- storefront -----------------------------------------------------------
+
+  private newArrivalsCutoff(): Date {
+    return new Date(
+      Date.now() - NEW_ARRIVALS_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+    );
+  }
 
   /** Navigation/landing collections for the header and homepage. */
   async storefrontList(query: { type?: string; page?: number; pageSize?: number }) {
@@ -119,18 +146,54 @@ export class CollectionsService {
       };
     }
 
-    // All Products is automatic: it always holds every active product, so
-    // membership rows are ignored and new products appear without upkeep.
-    if (collection.slug === ALL_PRODUCTS_SLUG) {
+    // Best Sellers reads the daily snapshot. If the snapshot has not been
+    // built yet, fall through to the legacy manual membership so the page is
+    // never empty during the rollout.
+    if (collection.slug === BEST_SELLERS_SLUG) {
+      const ranked = await this.prisma.productOrderRanking.count();
+      if (ranked > 0) {
+        const rankingWhere: Prisma.ProductOrderRankingWhereInput = {
+          product: productWhere,
+        };
+        const [rows, total] = await this.prisma.$transaction([
+          this.prisma.productOrderRanking.findMany({
+            where: rankingWhere,
+            select: { productId: true },
+            orderBy: { rank: 'asc' },
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+          }),
+          this.prisma.productOrderRanking.count({ where: rankingWhere }),
+        ]);
+        const items = await this.products.storefrontByIds(
+          rows.map(({ productId }) => productId),
+        );
+        return { items, total, page, pageSize };
+      }
+    }
+
+    // All Products and New Arrivals are automatic: their product lists are
+    // derived from product status/publish time, so membership rows are ignored
+    // and new products appear without upkeep.
+    if (STATUS_DERIVED_COLLECTION_SLUGS.has(collection.slug)) {
+      const automaticWhere: Prisma.ProductWhereInput = { ...productWhere };
+      const orderBy: Prisma.ProductOrderByWithRelationInput[] =
+        collection.slug === NEW_ARRIVALS_SLUG
+          ? [{ firstPublishedAt: 'desc' }, { id: 'asc' }]
+          : [{ createdAt: 'desc' }, { id: 'asc' }];
+      if (collection.slug === NEW_ARRIVALS_SLUG) {
+        automaticWhere.firstPublishedAt = { gte: this.newArrivalsCutoff() };
+      }
+
       const [rows, total] = await this.prisma.$transaction([
         this.prisma.product.findMany({
-          where: productWhere,
+          where: automaticWhere,
           select: { id: true },
-          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+          orderBy,
           skip: (page - 1) * pageSize,
           take: pageSize,
         }),
-        this.prisma.product.count({ where: productWhere }),
+        this.prisma.product.count({ where: automaticWhere }),
       ]);
       const items = await this.products.storefrontByIds(
         rows.map(({ id }) => id),
@@ -194,16 +257,67 @@ export class CollectionsService {
       'COLLECTION',
       items.map((item) => item.id),
     );
+    const automaticCounts = await this.automaticCollectionCounts(items);
 
     return {
       items: items.map((item) => ({
         ...item,
+        _count: automaticCounts.has(item.slug)
+          ? { products: automaticCounts.get(item.slug)! }
+          : item._count,
         heroStyle: styles.get(item.id) ?? null,
       })),
       total,
       page: query.page,
       pageSize: query.pageSize,
     };
+  }
+
+  /**
+   * The table's 商品数 column should reflect the automatic rule, not stale
+   * membership rows, for the collections the storefront derives.
+   */
+  private async automaticCollectionCounts(
+    items: ReadonlyArray<{ slug: string }>,
+  ): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    const jobs: Promise<void>[] = [];
+
+    if (items.some((item) => item.slug === ALL_PRODUCTS_SLUG)) {
+      jobs.push(
+        this.prisma.product
+          .count({ where: { status: 'ACTIVE' } })
+          .then((count) => {
+            counts.set(ALL_PRODUCTS_SLUG, count);
+          }),
+      );
+    }
+    if (items.some((item) => item.slug === NEW_ARRIVALS_SLUG)) {
+      jobs.push(
+        this.prisma.product
+          .count({
+            where: {
+              status: 'ACTIVE',
+              firstPublishedAt: { gte: this.newArrivalsCutoff() },
+            },
+          })
+          .then((count) => {
+            counts.set(NEW_ARRIVALS_SLUG, count);
+          }),
+      );
+    }
+    if (items.some((item) => item.slug === BEST_SELLERS_SLUG)) {
+      jobs.push(
+        this.prisma.productOrderRanking
+          .count({ where: { product: { status: 'ACTIVE' } } })
+          .then((count) => {
+            counts.set(BEST_SELLERS_SLUG, count);
+          }),
+      );
+    }
+
+    await Promise.all(jobs);
+    return counts;
   }
 
   async create(input: CreateCollectionInput) {
@@ -240,6 +354,12 @@ export class CollectionsService {
     if (!existing) {
       throw new NotFoundException('Collection not found');
     }
+    const automatic = AUTOMATIC_COLLECTION_SLUGS.has(existing.slug);
+    if (data.slug && automatic && data.slug !== existing.slug) {
+      throw new BadRequestException(
+        'Automatic collections keep their slug because the storefront links to it',
+      );
+    }
 
     const result = await this.prisma.$transaction(async (tx) => {
       if (data.slug) {
@@ -254,7 +374,9 @@ export class CollectionsService {
         data,
       });
 
-      if (productIds) {
+      // The storefront ignores the membership list for automatic collections;
+      // keep their rows untouched instead of rewriting a list nothing reads.
+      if (productIds && !automatic) {
         await tx.collectionProduct.deleteMany({ where: { collectionId: id } });
         await tx.collectionProduct.createMany({
           data: productIds.map((productId, index) => ({

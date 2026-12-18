@@ -15,6 +15,7 @@ function harness() {
   const prisma = {
     order: { findMany, count },
     user: { findMany: vi.fn(async () => []) },
+    shipment: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (operations: Array<Promise<unknown>>) => Promise.all(operations)),
   };
   const service = new OrdersService(
@@ -102,6 +103,7 @@ describe('OrdersService.list product photos', () => {
         count: vi.fn(async () => rows.length),
       },
       user: { findMany: vi.fn(async () => []) },
+    shipment: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async (operations: Array<Promise<unknown>>) => Promise.all(operations)),
     };
     return new OrdersService(
@@ -172,6 +174,7 @@ describe('OrdersService.list default ordering', () => {
     const prisma = {
       order: { findMany, count: vi.fn(async () => 0) },
       user: { findMany: vi.fn(async () => []) },
+    shipment: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async (operations: Array<Promise<unknown>>) =>
         Promise.all(operations),
       ),
@@ -224,6 +227,7 @@ describe('OrdersService.list advertising number', () => {
         count: vi.fn(async () => rows.length),
       },
       user: { findMany: vi.fn(async () => []) },
+    shipment: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async (operations: Array<Promise<unknown>>) => Promise.all(operations)),
     };
     return new OrdersService(
