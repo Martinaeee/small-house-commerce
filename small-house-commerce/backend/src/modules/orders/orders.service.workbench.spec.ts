@@ -435,7 +435,19 @@ describe('the workbench cost summaries', () => {
       verificationAssignments: [],
       attribution: null,
     });
-    prisma.shippingCostEstimate.findMany.mockResolvedValue([estimateRow()]);
+    prisma.shippingCostEstimate.findMany.mockResolvedValue([
+      estimateRow({
+        responseSnapshot: {
+          costBasis: 'EXPRESS_TABLE_ESTIMATE',
+          routing: {
+            chosen: 'EXPRESS',
+            reason: 'EXPRESS_LOWER',
+            cargo: { zone: 'LUZON_1', billedWeightKg: 1, freight: '95.00' },
+            express: null,
+          },
+        },
+      }),
+    ]);
 
     const detail = (await service.get('order-1', true)) as unknown as {
       costEstimates: Record<string, unknown>[];
@@ -445,8 +457,9 @@ describe('the workbench cost summaries', () => {
     const select = (prisma.shippingCostEstimate.findMany.mock.calls[0]![0] as {
       select: Record<string, unknown>;
     }).select;
-    // Queue internals and raw payloads never reach the detail response.
-    expect(select).not.toHaveProperty('responseSnapshot');
+    // The raw response snapshot is read only to derive routing evidence; it
+    // and the queue internals never reach the detail response.
+    expect(select).toHaveProperty('responseSnapshot');
     expect(select).not.toHaveProperty('dedupeKey');
     expect(select).not.toHaveProperty('inputHash');
     expect(select).not.toHaveProperty('warehouseProfileId');
@@ -455,6 +468,11 @@ describe('the workbench cost summaries', () => {
     expect(detail.costEstimates).toHaveLength(1);
     expect(detail.costEstimates[0]).not.toHaveProperty('shipmentId');
     expect(detail.costEstimates[0]).not.toHaveProperty('warehouseProfile');
+    expect(detail.costEstimates[0]).not.toHaveProperty('responseSnapshot');
+    expect(detail.costEstimates[0]).toMatchObject({
+      costBasis: 'EXPRESS_TABLE_ESTIMATE',
+      routing: { chosen: 'EXPRESS', reason: 'EXPRESS_LOWER' },
+    });
     expect(detail.costSummary?.estimatedTotal).toBe('100.00');
 
     prisma.shippingCostEstimate.findMany.mockClear();

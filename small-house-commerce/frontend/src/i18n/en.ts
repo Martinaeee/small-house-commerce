@@ -1077,6 +1077,7 @@ export const en: Record<ZhKey, string> = {
   orders_cost_pending: "Cost pending",
   orders_cost_insurance_unknown_hint: "Insurance not confirmed; known costs only.",
   orders_cost_insurance_unknown: "Insurance is not confirmed; this total includes known costs only.",
+  orders_cost_express_estimate_note: "Small-parcel estimate: priced from the Express rate table; VAT and COD are not included and actual billing still needs to be reconciled.",
   orders_cost_base_freight: "Base freight before VAT",
   orders_cost_freight_vat: "Freight VAT",
   orders_cost_cod_collectible: "COD collectible",

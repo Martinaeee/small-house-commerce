@@ -47,6 +47,24 @@ it("shows an explicit not-insured row instead of hiding the insurance evidence",
   expect(screen.queryByText("orders_cost_insurance_unknown")).not.toBeInTheDocument();
 });
 
+it("labels an Express table estimate as awaiting real billing", () => {
+  const view = render(<LogisticsCostPanel estimates={[estimate]} summary={null} onRecheck={vi.fn()} t={t} />);
+  expect(screen.queryByText("orders_cost_express_estimate_note")).not.toBeInTheDocument();
+  view.rerender(
+    <LogisticsCostPanel
+      estimates={[{
+        ...estimate,
+        costBasis: "EXPRESS_TABLE_ESTIMATE",
+        routing: { chosen: "EXPRESS", reason: "EXPRESS_LOWER" },
+      }]}
+      summary={null}
+      onRecheck={vi.fn()}
+      t={t}
+    />,
+  );
+  expect(screen.getByText("orders_cost_express_estimate_note")).toBeInTheDocument();
+});
+
 it.each([
   ["PROFILE_UNCONFIGURED", "orders_cost_profile_unconfigured"],
   ["ADDRESS_UNMAPPED", "orders_cost_address_unmapped"],

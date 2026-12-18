@@ -166,3 +166,30 @@ export function decideRouting(input: RoutingInput): RoutingDecision {
   }
   return { chosen: 'EXPRESS', reason: 'TIE_EXPRESS', cargo, express };
 }
+
+export interface RoutingEvidence {
+  /** `EXPRESS_TABLE_ESTIMATE` marks a table estimate awaiting real billing. */
+  costBasis: string | null;
+  routing: RoutingDecision | null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Reads the routing comparison recorded on a cost response snapshot. */
+export function routingEvidenceFromResponse(snapshot: unknown): RoutingEvidence {
+  if (!isRecord(snapshot)) return { costBasis: null, routing: null };
+  const routing = snapshot.routing;
+  const validRouting =
+    isRecord(routing) &&
+    (routing.chosen === 'EXPRESS' || routing.chosen === 'CARGO') &&
+    typeof routing.reason === 'string' &&
+    isRecord(routing.cargo)
+      ? (routing as unknown as RoutingDecision)
+      : null;
+  return {
+    costBasis: typeof snapshot.costBasis === 'string' ? snapshot.costBasis : null,
+    routing: validRouting,
+  };
+}

@@ -160,6 +160,12 @@ function EstimateEvidence({
         </dl>
       ) : null}
 
+      {estimate.costBasis === "EXPRESS_TABLE_ESTIMATE" ? (
+        <p className="mt-2 text-[11px] font-medium text-ink-secondary">
+          {t("orders_cost_express_estimate_note")}
+        </p>
+      ) : null}
+
       {estimate.insuranceKnowledge === "UNKNOWN" && success ? (
         <p className="mt-2 text-[11px] text-ink-muted">
           {t("orders_cost_insurance_unknown")}

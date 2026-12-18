@@ -1060,6 +1060,7 @@ export const zh = {
   orders_cost_pending: "成本报价处理中",
   orders_cost_insurance_unknown_hint: "保险尚未确认；金额仅含已知费用。",
   orders_cost_insurance_unknown: "保险尚未确认，当前总额仅包含已知费用。",
+  orders_cost_express_estimate_note: "小件预估：按小件费率表计算，未含 VAT/COD，待真实扣费校准。",
   orders_cost_base_freight: "未税基础运费",
   orders_cost_freight_vat: "运费增值税",
   orders_cost_cod_collectible: "COD 代收金额",

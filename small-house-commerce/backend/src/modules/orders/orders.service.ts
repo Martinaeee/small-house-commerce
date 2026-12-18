@@ -26,6 +26,7 @@ import {
 import { InventoryService } from '../inventory/inventory.service.js';
 import { JtCostInputService } from '../jt-cargo/jt-cost-input.service.js';
 import { summarizeOrderCosts, type CostSummary } from '../jt-cargo/jt-cost-summary.js';
+import { routingEvidenceFromResponse } from '../jt-cargo/jt-routing.js';
 import { guestJtTracking, type GuestJtEvent } from '../jt-cargo/jt-guest-tracking.js';
 import { MarketingTouchService } from '../marketing/marketing-touch.service.js';
 import { placementFromSignals } from '../marketing/marketing-attribution.js';
@@ -206,6 +207,11 @@ const COST_ESTIMATE_QUERY_SELECT = {
   completedAt: true,
   createdAt: true,
   warehouseProfile: { select: { warehouse: { select: { name: true } } } },
+} satisfies Prisma.ShippingCostEstimateSelect;
+
+const COST_ESTIMATE_DETAIL_SELECT = {
+  ...COST_ESTIMATE_QUERY_SELECT,
+  responseSnapshot: true,
 } satisfies Prisma.ShippingCostEstimateSelect;
 
 /**
@@ -3429,7 +3435,7 @@ export class OrdersService {
       ? await this.prisma.shippingCostEstimate.findMany({
           where: { orderId },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: COST_ESTIMATE_QUERY_SELECT,
+          select: COST_ESTIMATE_DETAIL_SELECT,
         })
       : null;
 
@@ -3472,10 +3478,18 @@ export class OrdersService {
     return {
       ...result,
       // The queue/routing helpers only label the summary; the returned rows
-      // keep exactly the display fields the drawer renders.
+      // keep the display fields the drawer renders plus the routing evidence.
       costEstimates: costEstimates.map(
-        ({ orderId: _orderId, shipmentId: _shipmentId, warehouseProfile: _profile, ...estimate }) =>
-          estimate,
+        ({
+          orderId: _orderId,
+          shipmentId: _shipmentId,
+          warehouseProfile: _profile,
+          responseSnapshot,
+          ...estimate
+        }) => ({
+          ...estimate,
+          ...routingEvidenceFromResponse(responseSnapshot),
+        }),
       ),
       costSummary:
         costEstimates.length > 0 ? summarizeOrderCosts(costEstimates) : null,

@@ -446,6 +446,19 @@ export interface AdminCostSummary {
   fulfillment: AdminCostPhaseSummary | null;
 }
 
+export interface AdminCostRouting {
+  chosen: "EXPRESS" | "CARGO";
+  reason: string;
+  cargo?: { zone: string; billedWeightKg: number; freight: string } | null;
+  express?: {
+    zone: string;
+    billableWeightKg: string;
+    chargeableGrams: number;
+    fee: string;
+    bandMaxGrams: number;
+  } | null;
+}
+
 export interface AdminCostEstimate {
   id: string;
   phase: AdminCostPhase;
@@ -467,6 +480,9 @@ export interface AdminCostEstimate {
   attempts: number;
   completedAt: string | null;
   createdAt: string;
+  /** Set when the row is an Express table estimate awaiting real billing. */
+  costBasis?: string | null;
+  routing?: AdminCostRouting | null;
 }
 
 export interface AdminJtCostHealth {

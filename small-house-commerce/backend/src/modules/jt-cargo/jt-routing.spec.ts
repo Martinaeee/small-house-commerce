@@ -3,6 +3,7 @@ import { validateExpressRates } from './jt-express-rates.js';
 import {
   decideRouting,
   expressBillableWeightKg,
+  routingEvidenceFromResponse,
   routingPiecesFromSnapshot,
   type RoutingPiece,
 } from './jt-routing.js';
@@ -232,5 +233,37 @@ describe('decideRouting', () => {
       reason: 'CARGO_PRICE_UNAVAILABLE',
       express: null,
     });
+  });
+});
+
+describe('routingEvidenceFromResponse', () => {
+  const decision = decideRouting({
+    pieces: [piece('0.400', '1500.000')],
+    expressRates: rates,
+    expressZone: 'LUZON',
+    cargo: cargo('50.00', 2),
+  });
+
+  it('reads the persisted routing comparison and cost basis', () => {
+    expect(
+      routingEvidenceFromResponse({
+        routing: decision,
+        costBasis: 'EXPRESS_TABLE_ESTIMATE',
+      }),
+    ).toEqual({ routing: decision, costBasis: 'EXPRESS_TABLE_ESTIMATE' });
+  });
+
+  it('returns nulls for snapshots without valid routing evidence', () => {
+    expect(routingEvidenceFromResponse({ quote: {} })).toEqual({
+      routing: null,
+      costBasis: null,
+    });
+    expect(routingEvidenceFromResponse(null)).toEqual({
+      routing: null,
+      costBasis: null,
+    });
+    expect(
+      routingEvidenceFromResponse({ routing: { chosen: 'OTHER' } }),
+    ).toEqual({ routing: null, costBasis: null });
   });
 });
