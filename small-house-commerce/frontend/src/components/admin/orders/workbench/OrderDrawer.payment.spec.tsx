@@ -208,6 +208,26 @@ describe("OrderDrawer payment block", () => {
   });
 });
 
+describe("OrderDrawer overview", () => {
+  it("shows the customer's order note inside the overview facts", async () => {
+    apiMock.getOrder.mockResolvedValue(
+      detail({ customerNote: "Leave at the blue gate" }),
+    );
+    renderDrawer(row({ customerNote: "Leave at the blue gate" }));
+
+    const note = await screen.findByTestId("order-overview-note");
+    expect(note).toHaveTextContent("Leave at the blue gate");
+    expect(note.previousElementSibling).toHaveTextContent("orders_col_note");
+    expect(screen.getAllByTestId("order-overview-note")).toHaveLength(1);
+  });
+
+  it("renders a dash in the overview when the order has no note", async () => {
+    renderDrawer(row({ customerNote: null }));
+
+    expect(await screen.findByTestId("order-overview-note")).toHaveTextContent("—");
+  });
+});
+
 describe("OrderDrawer J&T trace", () => {
   const jtShipment = {
     id: "ship-1",

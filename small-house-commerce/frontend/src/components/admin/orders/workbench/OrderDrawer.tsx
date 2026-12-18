@@ -431,6 +431,10 @@ export function OrderDrawer({
                         {row.shippingAddress?.city}, {row.shippingAddress?.province}
                       </div>
                     </dd>
+                    <dt className="text-[12.5px] text-ink-muted">{t("orders_col_note")}</dt>
+                    <dd data-testid="order-overview-note" className="min-w-0 whitespace-pre-wrap break-words text-ink">
+                      {row.customerNote ?? "—"}
+                    </dd>
                     <dt className="text-[12.5px] text-ink-muted">
                       {t("orders_filter_payment")}
                     </dt>
@@ -532,10 +536,6 @@ export function OrderDrawer({
                         ? fullDateTime(row.verification.nextFollowUpAt)
                         : "—"
                     }
-                  />
-                  <SumRow
-                    label={t("orders_col_note")}
-                    value={row.customerNote ?? "—"}
                   />
                 </div>
                 <button
