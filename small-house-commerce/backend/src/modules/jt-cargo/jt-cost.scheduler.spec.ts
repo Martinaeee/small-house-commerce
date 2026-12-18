@@ -16,6 +16,8 @@ function config(costEnabled = true) {
     codFeeVatRate: '0.12',
     contractRates: null,
     contractRatesError: null,
+    expressRates: null,
+    expressRatesError: null,
   };
 }
 
@@ -124,6 +126,28 @@ describe('JtCostScheduler.tick', () => {
     const withTable = new JtCostScheduler(prismaWith() as never, cost as never, configured as never);
     expect(withTable.health().contractRates).toEqual({
       configured: true, zones: 1, error: null,
+    });
+  });
+
+  it('reports whether the Express routing table is configured', () => {
+    const cost = { processPending: vi.fn(async () => tickResult()) };
+    const plain = new JtCostScheduler(prismaWith() as never, cost as never, config() as never);
+    expect(plain.health().expressRates).toEqual({
+      configured: false, bands: 0, provinces: 0, error: null,
+    });
+    const withTable = new JtCostScheduler(
+      prismaWith() as never,
+      cost as never,
+      {
+        ...config(),
+        expressRates: {
+          bands: [{ maxGrams: 500, rates: { LUZON: '1', NCR: '1', VISAYAS: '1', MINDANAO: '1', ISLAND: '1' } }],
+          zoneByProvince: { 'metro manila': 'NCR' },
+        },
+      } as never,
+    );
+    expect(withTable.health().expressRates).toEqual({
+      configured: true, bands: 1, provinces: 1, error: null,
     });
   });
 });

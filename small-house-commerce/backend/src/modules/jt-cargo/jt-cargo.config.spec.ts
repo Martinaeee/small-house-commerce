@@ -115,4 +115,35 @@ describe('readJtCargoConfig', () => {
     expect(result.contractRates).toBeNull();
     expect(result.contractRatesError).toBeTruthy();
   });
+
+  const syntheticExpressTable = {
+    bands: [
+      { maxGrams: 500, rates: { LUZON: '10', NCR: '20', VISAYAS: '30', MINDANAO: '40', ISLAND: '50' } },
+    ],
+    zoneByProvince: { 'Metro Manila': 'NCR', Bulacan: 'LUZON' },
+  };
+
+  it('parses a base64 Express routing table', () => {
+    const encoded = Buffer.from(
+      JSON.stringify(syntheticExpressTable),
+      'utf8',
+    ).toString('base64');
+    const result = readJtCargoConfig(
+      config({ ...costFields, 'jtCargo.expressRates': encoded }),
+    );
+    expect(result.costEnabled).toBe(true);
+    expect(result.expressRates).toMatchObject({
+      zoneByProvince: { 'metro manila': 'NCR', bulacan: 'LUZON' },
+    });
+    expect(result.expressRatesError).toBeNull();
+  });
+
+  it('reports a malformed Express table without disabling costs', () => {
+    const result = readJtCargoConfig(
+      config({ ...costFields, 'jtCargo.expressRates': 'garbage' }),
+    );
+    expect(result.costEnabled).toBe(true);
+    expect(result.expressRates).toBeNull();
+    expect(result.expressRatesError).toBeTruthy();
+  });
 });

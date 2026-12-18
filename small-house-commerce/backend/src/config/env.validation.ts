@@ -272,6 +272,13 @@ export const envSchema = z.object({
     blankAsUndefined,
     z.string().max(8192).optional(),
   ),
+  // Optional J&T Express (small parcel) rate table and province→column map
+  // (base64 JSON) used only for the cost routing comparison. Commercial data
+  // travels only through the environment.
+  JT_EXPRESS_RATES_B64: z.preprocess(
+    blankAsUndefined,
+    z.string().max(32768).optional(),
+  ),
 }).superRefine((env, ctx) => {
   if (env.EMAIL_API_KEY && !env.EMAIL_FROM) {
     ctx.addIssue({

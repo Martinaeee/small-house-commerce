@@ -8,8 +8,14 @@ import {
   type JtAgingCostInput,
 } from './jt-cargo.client.js';
 import type { JtCargoConfig } from './jt-cargo.config.js';
-import { computeCostBreakdown, classifyQuote } from './jt-cost-breakdown.js';
+import { computeCostBreakdown, classifyQuote, type InsuranceKnowledge } from './jt-cost-breakdown.js';
 import { contractFreightForFlat } from './jt-contract-rates.js';
+import { expressZoneForProvince } from './jt-express-rates.js';
+import {
+  decideRouting,
+  routingPiecesFromSnapshot,
+  type RoutingDecision,
+} from './jt-routing.js';
 import { JtCostInputService } from './jt-cost-input.service.js';
 
 /** DI token so the worker and the HTTP client share one read config object. */
@@ -396,6 +402,7 @@ export class JtCostService {
       let baseFreightPreVat = classified.baseFreightPreVat as string;
       let probe: JtAgingCostData | null = null;
       let contractEvidence: Prisma.InputJsonObject | null = null;
+      let routing: RoutingDecision | null = null;
       if (this.config.contractRates) {
         try {
           probe = await this.client.quote(
@@ -453,6 +460,25 @@ export class JtCostService {
           probeFlat: probeClassified.baseFreightPreVat as string,
           freight: contractFreight.freight,
         };
+
+        // Compare the contract freight with the small-parcel table price at
+        // each carrier's own billable weight. Without the Express table (or
+        // a mapped destination column) the row stays a Cargo estimate.
+        if (this.config.expressRates) {
+          routing = decideRouting({
+            pieces: routingPiecesFromSnapshot(snapshot),
+            expressRates: this.config.expressRates,
+            expressZone: expressZoneForProvince(
+              this.config.expressRates,
+              province,
+            ),
+            cargo: {
+              zone: contractFreight.zone,
+              billedWeightKg: contractFreight.billedWeightKg,
+              freight: contractFreight.freight,
+            },
+          });
+        }
       }
 
       // Only an implicit candidate may be promoted; an explicit or manual
@@ -467,23 +493,39 @@ export class JtCostService {
         );
       }
 
-      const breakdown = computeCostBreakdown(
-        {
-          baseFreightPreVat,
-          // The SLA insurance estimate is not proof the parcel was insured.
-          insuranceKnowledge: 'UNKNOWN',
-          insuranceFee: null,
-        },
-        {
-          freightVatRate: this.config.freightVatRate,
-          codFeeRate: this.config.codFeeRate,
-          codFeeVatRate: this.config.codFeeVatRate,
-        },
-        {
-          paymentMethod,
-          codCollectible: decimalText(row.codCollectible) ?? '0',
-        },
-      );
+      // An Express-routed row records the small-parcel table price as an
+      // estimate only: no VAT or COD fee is added on top of it. Cargo stays
+      // on the contract breakdown (freight + VAT + COD).
+      const expressRouting =
+        routing?.chosen === 'EXPRESS' ? routing.express : null;
+      const costFields = expressRouting
+        ? {
+            baseFreightPreVat: expressRouting.fee,
+            freightVat: null,
+            codCollectible: null,
+            codFeePreVat: null,
+            codFeeVat: null,
+            insuranceKnowledge: 'UNKNOWN' as InsuranceKnowledge,
+            insuranceFee: null,
+            estimatedTotal: expressRouting.fee,
+          }
+        : computeCostBreakdown(
+            {
+              baseFreightPreVat,
+              // The SLA insurance estimate is not proof the parcel was insured.
+              insuranceKnowledge: 'UNKNOWN',
+              insuranceFee: null,
+            },
+            {
+              freightVatRate: this.config.freightVatRate,
+              codFeeRate: this.config.codFeeRate,
+              codFeeVatRate: this.config.codFeeVatRate,
+            },
+            {
+              paymentMethod,
+              codCollectible: decimalText(row.codCollectible) ?? '0',
+            },
+          );
 
       await this.prisma.shippingCostEstimate.update({
         where: { id: row.id },
@@ -492,14 +534,14 @@ export class JtCostService {
           totalQuantity: totalQuantity > 0 ? totalQuantity : null,
           submittedWeightKg: decimalText(submittedWeight),
           estimateSumFreight: decimalText(data.estimateSumFreight),
-          baseFreightPreVat: breakdown.baseFreightPreVat,
-          freightVat: breakdown.freightVat,
-          codCollectible: breakdown.codCollectible,
-          codFeePreVat: breakdown.codFeePreVat,
-          codFeeVat: breakdown.codFeeVat,
-          insuranceKnowledge: breakdown.insuranceKnowledge,
-          insuranceFee: breakdown.insuranceFee,
-          estimatedTotal: breakdown.estimatedTotal,
+          baseFreightPreVat: costFields.baseFreightPreVat,
+          freightVat: costFields.freightVat,
+          codCollectible: costFields.codCollectible,
+          codFeePreVat: costFields.codFeePreVat,
+          codFeeVat: costFields.codFeeVat,
+          insuranceKnowledge: costFields.insuranceKnowledge,
+          insuranceFee: costFields.insuranceFee,
+          estimatedTotal: costFields.estimatedTotal,
           jtCode: null,
           jtMessage: null,
           responseSnapshot: {
@@ -514,6 +556,12 @@ export class JtCostService {
                   zoneProbe: quoteSnapshot(probe as JtAgingCostData),
                   contract: contractEvidence,
                 }
+              : {}),
+            ...(routing
+              ? { routing: routing as unknown as Prisma.InputJsonObject }
+              : {}),
+            ...(expressRouting
+              ? { costBasis: 'EXPRESS_TABLE_ESTIMATE' }
               : {}),
           },
           nextAttemptAt: null,

@@ -113,6 +113,7 @@ export function projectConfiguration(env: Env) {
       codFeeRate: env.JT_CARGO_COD_FEE_RATE ?? '',
       codFeeVatRate: env.JT_CARGO_COD_FEE_VAT_RATE ?? '',
       contractRates: env.JT_CARGO_CONTRACT_RATES_B64 ?? '',
+      expressRates: env.JT_EXPRESS_RATES_B64 ?? '',
     },
     qianyi: {
       enabled: env.QIANYI_ENABLED ?? 'false',

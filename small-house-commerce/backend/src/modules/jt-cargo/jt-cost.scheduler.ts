@@ -80,6 +80,18 @@ export class JtCostScheduler implements OnModuleInit, OnApplicationShutdown {
           : 0,
         error: this.config.contractRatesError,
       },
+      // The Express (small parcel) table enables the routing comparison;
+      // absent means every row stays on the Cargo contract path.
+      expressRates: {
+        configured: this.config.expressRates !== null,
+        bands: this.config.expressRates
+          ? this.config.expressRates.bands.length
+          : 0,
+        provinces: this.config.expressRates
+          ? Object.keys(this.config.expressRates.zoneByProvince).length
+          : 0,
+        error: this.config.expressRatesError,
+      },
       pausedUntil: this.pausedUntil,
       lastSuccessAt: this.lastSuccessAt,
       lastError: this.lastError,

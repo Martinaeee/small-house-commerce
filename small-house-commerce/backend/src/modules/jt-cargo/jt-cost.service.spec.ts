@@ -18,6 +18,11 @@ function config() {
     codFeeVatRate: '0.12',
     contractRates: null as null | Record<string, { flat: string; tiers: Array<{ upto: number | null; rate: string }> }>,
     contractRatesError: null as string | null,
+    expressRates: null as null | {
+      bands: Array<{ maxGrams: number; rates: Record<string, string> }>;
+      zoneByProvince: Record<string, string>;
+    },
+    expressRatesError: null as string | null,
   };
 }
 
@@ -282,6 +287,153 @@ describe('JtCostService contract rates', () => {
         data: expect.objectContaining({ status: 'PENDING', nextAttemptAt: expect.any(Date) }),
       }),
     );
+  });
+});
+
+describe('JtCostService Express routing', () => {
+  // Synthetic tables only: real rates never enter the repository.
+  const contractTable = {
+    ZONE_A: {
+      flat: '50',
+      tiers: [
+        { upto: 10, rate: '10' },
+        { upto: 30, rate: '8' },
+        { upto: null, rate: '6' },
+      ],
+    },
+  };
+  const expressTable = {
+    bands: [
+      { maxGrams: 500, rates: { LUZON: '30', NCR: '60', VISAYAS: '35', MINDANAO: '45', ISLAND: '50' } },
+      { maxGrams: 1000, rates: { LUZON: '60', NCR: '70', VISAYAS: '65', MINDANAO: '75', ISLAND: '80' } },
+    ],
+    zoneByProvince: { bulacan: 'LUZON', 'metro manila': 'NCR' },
+  };
+  const routingConfig = () => ({
+    ...config(),
+    contractRates: contractTable,
+    expressRates: expressTable,
+  });
+  const service = (f: ReturnType<typeof fixture>) =>
+    new JtCostService(
+      f.prisma as never,
+      f.client as never,
+      f.mapper as never,
+      routingConfig() as never,
+    );
+  const pkg = {
+    submittedWeightKg: '0.400',
+    totalQuantity: 1,
+    packages: [
+      {
+        quantity: 1,
+        actualWeightKg: '0.400',
+        volumetricWeightKg: '0.300',
+        chargeableWeightKg: '0.400',
+        volumeCm3: '1500.000',
+      },
+    ],
+  };
+  const bulacan = {
+    province: 'Bulacan',
+    city: 'Malolos',
+    barangay: 'SOME',
+    postalCode: '3000',
+  };
+
+  function quotePair(f: ReturnType<typeof fixture>) {
+    f.client.quote = vi
+      .fn()
+      .mockResolvedValueOnce({ estimateCustomerCost: '999', estimateSumFreight: '999' })
+      .mockResolvedValueOnce({ estimateCustomerCost: '50', estimateSumFreight: '50' });
+  }
+
+  it('records the Express table price as an estimate only when Express is cheaper', async () => {
+    const f = fixture({ packageSnapshot: pkg, destinationSnapshot: bulacan });
+    quotePair(f);
+
+    await service(f).processPending(new Date());
+
+    const data = (f.prisma.shippingCostEstimate.update as any).mock.calls.at(-1)[0].data;
+    expect(data).toMatchObject({
+      status: 'SUCCESS',
+      baseFreightPreVat: '30.00',
+      freightVat: null,
+      codCollectible: null,
+      codFeePreVat: null,
+      codFeeVat: null,
+      insuranceKnowledge: 'UNKNOWN',
+      insuranceFee: null,
+      estimatedTotal: '30.00',
+    });
+    expect(data.responseSnapshot.routing).toMatchObject({
+      chosen: 'EXPRESS',
+      reason: 'EXPRESS_LOWER',
+      cargo: { zone: 'ZONE_A', billedWeightKg: 1, freight: '50.00' },
+      express: { zone: 'LUZON', chargeableGrams: 429, fee: '30.00' },
+    });
+    expect(data.responseSnapshot.costBasis).toBe('EXPRESS_TABLE_ESTIMATE');
+  });
+
+  it('keeps the contract breakdown when Cargo is cheaper', async () => {
+    const f = fixture({ packageSnapshot: pkg });
+    quotePair(f);
+
+    await service(f).processPending(new Date());
+
+    const data = (f.prisma.shippingCostEstimate.update as any).mock.calls.at(-1)[0].data;
+    expect(data).toMatchObject({
+      status: 'SUCCESS',
+      baseFreightPreVat: '50.00',
+      freightVat: '6.00',
+      estimatedTotal: '56.00',
+    });
+    expect(data.responseSnapshot.routing).toMatchObject({
+      chosen: 'CARGO',
+      reason: 'CARGO_LOWER',
+      express: { zone: 'NCR', fee: '60.00' },
+    });
+  });
+
+  it('falls back to Cargo when the province has no Express column', async () => {
+    const f = fixture({
+      packageSnapshot: pkg,
+      destinationSnapshot: { ...bulacan, province: 'Atlantis' },
+    });
+    quotePair(f);
+
+    await service(f).processPending(new Date());
+
+    const data = (f.prisma.shippingCostEstimate.update as any).mock.calls.at(-1)[0].data;
+    expect(data.baseFreightPreVat).toBe('50.00');
+    expect(data.responseSnapshot.routing).toMatchObject({
+      chosen: 'CARGO',
+      reason: 'EXPRESS_ZONE_UNMAPPED',
+      express: null,
+    });
+  });
+
+  it('keeps Cargo pricing for snapshots recorded before piece volumes existed', async () => {
+    const f = fixture({
+      packageSnapshot: { submittedWeightKg: '0.400', totalQuantity: 1 },
+      destinationSnapshot: bulacan,
+    });
+    quotePair(f);
+
+    await service(f).processPending(new Date());
+
+    const data = (f.prisma.shippingCostEstimate.update as any).mock.calls.at(-1)[0].data;
+    expect(data).toMatchObject({
+      status: 'SUCCESS',
+      baseFreightPreVat: '50.00',
+      freightVat: '6.00',
+      estimatedTotal: '56.00',
+    });
+    expect(data.responseSnapshot.routing).toMatchObject({
+      chosen: 'CARGO',
+      reason: 'EXPRESS_WEIGHT_UNAVAILABLE',
+      express: null,
+    });
   });
 });
 

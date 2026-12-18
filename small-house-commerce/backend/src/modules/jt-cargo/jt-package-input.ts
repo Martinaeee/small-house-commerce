@@ -15,7 +15,7 @@ export interface PackageInput {
   actualWeightKg: string | null;
   volumetricWeightKg: string | null;
   submittedWeightKg: string | null;
-  packages: Array<{ quantity: number; actualWeightKg: string; volumetricWeightKg: string; chargeableWeightKg: string }>;
+  packages: Array<{ quantity: number; actualWeightKg: string; volumetricWeightKg: string; chargeableWeightKg: string; volumeCm3: string }>;
   missing: string[];
 }
 
@@ -34,7 +34,8 @@ export function buildPackageInput(lines: CostPackageLine[]): PackageInput {
       if (!(line.sku[key] && line.sku[key]! > 0)) missing.add(key);
     }
     if (missing.size || line.quantity <= 0) continue;
-    const volume = (line.sku.packageWidth! * line.sku.packageHeight! * line.sku.packageDepth!) / 5000;
+    const volumeCm3 = line.sku.packageWidth! * line.sku.packageHeight! * line.sku.packageDepth!;
+    const volume = volumeCm3 / 5000;
     const chargeable = Math.max(weight!, volume);
     for (let unit = 0; unit < line.quantity; unit += 1) {
       actual += weight!;
@@ -44,6 +45,7 @@ export function buildPackageInput(lines: CostPackageLine[]): PackageInput {
         actualWeightKg: fixed3(weight!),
         volumetricWeightKg: fixed3(volume),
         chargeableWeightKg: fixed3(chargeable),
+        volumeCm3: fixed3(volumeCm3),
       });
     }
   }

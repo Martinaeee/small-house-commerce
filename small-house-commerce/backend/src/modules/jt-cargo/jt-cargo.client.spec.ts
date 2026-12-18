@@ -17,6 +17,8 @@ const config = {
   codFeeVatRate: '0.12',
   contractRates: null,
   contractRatesError: null,
+  expressRates: null,
+  expressRatesError: null,
 };
 
 function response(body: unknown, status = 200) {

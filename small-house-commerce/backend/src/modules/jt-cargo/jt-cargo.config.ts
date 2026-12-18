@@ -3,6 +3,10 @@ import {
   parseContractRates,
   type JtContractRates,
 } from './jt-contract-rates.js';
+import {
+  parseExpressRates,
+  type JtExpressTable,
+} from './jt-express-rates.js';
 
 export interface JtCargoConfig {
   enabled: boolean;
@@ -24,6 +28,13 @@ export interface JtCargoConfig {
   contractRates: JtContractRates | null;
   /** Non-secret diagnostic for a malformed table; null when absent or valid. */
   contractRatesError: string | null;
+  /**
+   * J&T Express (small parcel) table and province→column map for the routing
+   * comparison. Null when absent; routing then stays on the Cargo path.
+   */
+  expressRates: JtExpressTable | null;
+  /** Non-secret diagnostic for a malformed Express table. */
+  expressRatesError: string | null;
 }
 
 export function readJtCargoConfig(config: ConfigService): JtCargoConfig {
@@ -42,6 +53,9 @@ export function readJtCargoConfig(config: ConfigService): JtCargoConfig {
   const codFeeVatRate = config.get<string>('jtCargo.codFeeVatRate') ?? '';
   const contract = parseContractRates(
     config.get<string>('jtCargo.contractRates'),
+  );
+  const express = parseExpressRates(
+    config.get<string>('jtCargo.expressRates'),
   );
   return {
     enabled:
@@ -70,5 +84,7 @@ export function readJtCargoConfig(config: ConfigService): JtCargoConfig {
     codFeeVatRate,
     contractRates: contract.rates,
     contractRatesError: contract.error,
+    expressRates: express.rates,
+    expressRatesError: express.error,
   };
 }

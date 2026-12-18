@@ -42,4 +42,10 @@ describe('buildPackageInput', () => {
     const result = buildPackageInput([]);
     expect(result).toMatchObject({ ok: false, totalQuantity: 0 });
   });
+
+  it('records each piece volume so routing can price the small parcel', () => {
+    const result = buildPackageInput([{ quantity: 2, sku }]);
+    expect(result.packages).toHaveLength(2);
+    expect(result.packages[0]).toMatchObject({ volumeCm3: '60000.000' });
+  });
 });
