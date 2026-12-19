@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { BootSplash } from "@/components/layout/BootSplash";
 import { BootSplashAssets } from "@/components/layout/BootSplashAssets";
+import { CHUNK_RELOAD_GUARD_SCRIPT } from "@/lib/chunk-reload-guard";
 import { poppins } from "@/lib/fonts";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -20,6 +21,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     // The boot splash marks <html data-splash-done> pre-hydration.
     <html lang="en" className="h-full antialiased" suppressHydrationWarning>
+      <head>
+        <script
+          id="chunk-reload-guard"
+          dangerouslySetInnerHTML={{ __html: CHUNK_RELOAD_GUARD_SCRIPT }}
+        />
+      </head>
       <body className={`${poppins.variable} flex min-h-full flex-col`}>
         {/*
           Root layout is synchronous, so this markup ships in the very first
