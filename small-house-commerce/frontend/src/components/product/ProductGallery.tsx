@@ -52,6 +52,7 @@ function GalleryVideo({ image }: { image: ProductImage }) {
         mode="TEASER"
         ariaLabel={image.altText ?? "Product video"}
         controls={false}
+        viewportAutoplay={false}
         onPlaybackChange={setPlaying}
         className="pointer-events-none aspect-square w-full object-cover"
       />

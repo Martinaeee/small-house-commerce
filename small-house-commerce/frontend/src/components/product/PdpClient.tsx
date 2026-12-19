@@ -294,15 +294,20 @@ export function PdpClient({
     product.options.length > 0 &&
     selectableCount > 0 &&
     !(selectableCount === 1 && resolvedVariant !== null);
-  const dimensionLine = !resolvedVariant
-    ? hasGuideMeasurements ? { label: "Dimensions:", value: "Select a configuration" } : null
-    : componentSummary
-      ? { label: "Component dimensions:", value: componentSummary }
-      : assembledSummary !== null
-        ? { label: "Dimensions:", value: assembledSummary }
-        : foldedSummary !== null
-          ? { label: "Folded size:", value: foldedSummary }
-          : null;
+  const hasMultipleSizes = product.options.some(
+    (option) => option.kind === "SIZE" && option.values.length > 1,
+  );
+  const dimensionLine = hasMultipleSizes
+    ? null
+    : !resolvedVariant
+      ? hasGuideMeasurements ? { label: "Dimensions:", value: "Select a configuration" } : null
+      : componentSummary
+        ? { label: "Component dimensions:", value: componentSummary }
+        : assembledSummary !== null
+          ? { label: "Dimensions:", value: assembledSummary }
+          : foldedSummary !== null
+            ? { label: "Folded size:", value: foldedSummary }
+            : null;
   const sellingPoints = pdpSellingPointsVisible(product, hideSellingPoints)
     ? pdpSolutionBadges(product)
     : [];

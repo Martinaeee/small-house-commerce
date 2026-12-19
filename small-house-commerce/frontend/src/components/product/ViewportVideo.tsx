@@ -64,6 +64,7 @@ export function ViewportVideo({
   poster,
   controls,
   autoPlay = false,
+  viewportAutoplay = true,
   onPlaybackChange,
 }: {
   src: string;
@@ -73,19 +74,23 @@ export function ViewportVideo({
   poster?: string;
   controls?: boolean;
   autoPlay?: boolean;
+  viewportAutoplay?: boolean;
   onPlaybackChange?: (playing: boolean) => void;
 }): ReactNode {
   const reactId = useId();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const registrationRef = useRef<ViewportPlaybackRegistration | null>(null);
   const intersectionRatioRef = useRef(0);
-  const [sourceEnabled, setSourceEnabled] = useState(mode === "LIGHTBOX");
+  const [sourceEnabled, setSourceEnabled] = useState(
+    mode === "LIGHTBOX" || !viewportAutoplay,
+  );
   const autoplayAllowed = useSyncExternalStore(
     subscribeAutoplayPreference,
     autoplayAllowedSnapshot,
     () => false,
   );
-  const autoplayMode = mode === "LIGHTBOX" ? null : mode;
+  const autoplayMode =
+    mode === "LIGHTBOX" || !viewportAutoplay ? null : mode;
 
   useEffect(() => {
     const element = videoRef.current;

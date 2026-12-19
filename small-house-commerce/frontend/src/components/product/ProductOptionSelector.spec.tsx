@@ -305,6 +305,34 @@ function sizeCardProduct(): Product {
   return item;
 }
 
+/** A single-size product (colors only) where the hero dimension line applies. */
+function singleSizeSelectionProduct(): Product {
+  const item = structuredClone(product);
+  item.options = item.options.filter((option) => option.id !== "size");
+  const red = item.variants.find((variant) => variant.id === "red-small")!;
+  const blue = item.variants.find((variant) => variant.id === "blue-large")!;
+  item.variants = [
+    {
+      ...red,
+      id: "red",
+      name: "Red",
+      optionValueIds: ["red"],
+      combinationKey: "color:red",
+      sku: { ...red.sku! },
+    },
+    {
+      ...blue,
+      id: "blue",
+      name: "Blue",
+      optionValueIds: ["blue"],
+      combinationKey: "color:blue",
+      sku: { ...blue.sku!, status: "ACTIVE" },
+    },
+  ];
+  item.defaultDisplayVariantId = "red";
+  return item;
+}
+
 function jsonResponse(value: unknown): Response {
   return new Response(JSON.stringify(value), {
     status: 200,
@@ -692,13 +720,13 @@ describe("PDP conversion hero", () => {
 
   it("uses the Bundle dimension summary and matching component size guide without multiplying quantities", async () => {
     const user = userEvent.setup();
-    const item = structuredClone(product);
+    const item = singleSizeSelectionProduct();
     Object.assign(item, { width: 999, depth: 999, height: 999 });
-    Object.assign(item.variants.find(row => row.id === "red-small")!.sku!, { specificationSource: "BUNDLE_COMPONENTS", productWidth: 999, bundleComponents: [{
+    Object.assign(item.variants.find(row => row.id === "red")!.sku!, { specificationSource: "BUNDLE_COMPONENTS", productWidth: 999, bundleComponents: [{
       productName: "Chair", variantName: "Oak", quantity: 4, width: 45, depth: 50, height: 80,
       foldedWidth: null, foldedDepth: null, foldedHeight: null, productWeight: 4, materials: "Wood",
     }] });
-    renderPdp({ item, variantId: "red-small" });
+    renderPdp({ item, variantId: "red" });
     const summary = screen.getByTestId("pdp-dimensions-line");
     expect(summary).toHaveTextContent("Component dimensions:");
     expect(summary).toHaveTextContent("Chair × 4");
@@ -733,16 +761,16 @@ describe("PDP conversion hero", () => {
       expect([...screen.getByRole("dialog").querySelectorAll('[data-field="materials"]')].some(cell => cell.textContent?.includes("Wood"))).toBe(true);
     }
   });
-  it("switches the hero dimensions with the displayed SKU and preserves zero overrides", async () => {
+  it("switches the hero dimensions with the displayed single-size SKU and preserves zero overrides", async () => {
     const user = userEvent.setup();
-    const item = structuredClone(product);
+    const item = singleSizeSelectionProduct();
     Object.assign(item, { width: 100, depth: 50, height: 70 });
-    Object.assign(item.variants.find(row => row.id === "red-small")!.sku!, { productWidth: 120, productDepth: 60, productHeight: 75 });
-    Object.assign(item.variants.find(row => row.id === "red-large")!.sku!, { productWidth: 0, productDepth: null, productHeight: 95 });
-    renderPdp({ item, variantId: "red-small" });
+    Object.assign(item.variants.find(row => row.id === "red")!.sku!, { productWidth: 120, productDepth: 60, productHeight: 75 });
+    Object.assign(item.variants.find(row => row.id === "blue")!.sku!, { productWidth: 0, productDepth: null, productHeight: 95 });
+    renderPdp({ item, variantId: "red" });
     const hero = screen.getByTestId("pdp-purchase");
     expect(within(hero).getByTestId("pdp-dimensions-line").textContent).toBe("Dimensions: 120W × 75H × 60D cm");
-    await user.click(within(within(hero).getByRole("group", { name: "Size" })).getByRole("button", { name: "Large" }));
+    await user.click(within(within(hero).getByRole("group", { name: "Color" })).getByRole("button", { name: "Blue" }));
     expect(within(hero).getByTestId("pdp-dimensions-line").textContent).toBe("Dimensions: 0W × 95H × 50D cm");
   });
 
@@ -761,30 +789,43 @@ describe("PDP conversion hero", () => {
     ).toEqual(["Width", "90 cm", "Folded height", "10 cm", "Folded depth", "40 cm"]);
   });
 
-  it("does not show the default SKU size when only a different size option is selected", async () => {
+  it("hides the hero dimension line for products with multiple sizes", async () => {
     const user = userEvent.setup();
     const item = structuredClone(product);
     Object.assign(item.variants.find(row => row.id === "red-small")!.sku!, { productWidth: 94, productDepth: 43, productHeight: 93 });
     Object.assign(item.variants.find(row => row.id === "red-large")!.sku!, { productWidth: 141, productDepth: 60, productHeight: 120 });
     renderPdp({ item });
-    expect(screen.getByTestId("pdp-dimensions-line")).toHaveTextContent("Select a configuration");
+    expect(screen.queryByTestId("pdp-dimensions-line")).not.toBeInTheDocument();
     const hero = screen.getByTestId("pdp-purchase");
     await user.click(within(within(hero).getByRole("group", { name: "Size" })).getByRole("button", { name: "Large" }));
+    expect(screen.queryByTestId("pdp-dimensions-line")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Size guide" })).toBeEnabled();
+  });
+
+  it("shows a configuration prompt until a single-size product's variant resolves", async () => {
+    const user = userEvent.setup();
+    const item = singleSizeSelectionProduct();
+    Object.assign(item.variants.find(row => row.id === "red")!.sku!, { productWidth: 94, productDepth: 43, productHeight: 93 });
+    Object.assign(item.variants.find(row => row.id === "blue")!.sku!, { productWidth: 141, productDepth: 60, productHeight: 120 });
+    renderPdp({ item });
     expect(screen.getByTestId("pdp-dimensions-line")).toHaveTextContent("Select a configuration");
+    const hero = screen.getByTestId("pdp-purchase");
+    await user.click(within(within(hero).getByRole("group", { name: "Color" })).getByRole("button", { name: "Blue" }));
+    expect(screen.getByTestId("pdp-dimensions-line")).toHaveTextContent("Dimensions: 141W × 120H × 60D cm");
     expect(screen.getByTestId("pdp-dimensions-line")).not.toHaveTextContent("37W");
     expect(screen.getByRole("button", { name: "Size guide" })).toBeEnabled();
   });
 
-  it("shows a SKU-only zero dimension summary even without parent dimensions", () => {
-    const item = structuredClone(product);
-    Object.assign(item.variants.find(row => row.id === "red-small")!.sku!, { productWidth: 0, productDepth: null, productHeight: null });
-    renderPdp({ item, variantId: "red-small" });
+  it("shows a SKU-only zero dimension summary even without parent dimensions for one size", () => {
+    const item = singleSizeSelectionProduct();
+    Object.assign(item.variants.find(row => row.id === "red")!.sku!, { productWidth: 0, productDepth: null, productHeight: null });
+    renderPdp({ item, variantId: "red" });
     expect(screen.getByTestId("pdp-dimensions-line").textContent).toBe("Dimensions: 0W cm · H, D not provided");
   });
 
   it("orders real product facts, purchase actions, then truthful service assurances", () => {
     const item: Product = {
-      ...product,
+      ...singleSizeSelectionProduct(),
       tagline: "A compact chair for flexible homes.",
       ratingAverage: 4.8,
       reviewCount: 12,
@@ -801,7 +842,7 @@ describe("PDP conversion hero", () => {
       },
     };
 
-    renderPdp({ item, variantId: "red-small" });
+    renderPdp({ item, variantId: "red" });
 
     const hero = screen.getByTestId("pdp-purchase");
     const title = within(hero).getByRole("heading", { name: "Chair" });
@@ -840,8 +881,8 @@ describe("PDP conversion hero", () => {
     pills.forEach((pill) => expect(pill.querySelector("svg")).not.toBeNull());
     expect(sellingPoints.textContent ?? "").not.toMatch(/\p{Extended_Pictographic}/u);
 
-    // One compact dimension line, while the size guide sits beside the Size
-    // option instead of inside the dimensions row.
+    // One compact dimension line, while the size guide sits beside the
+    // first option instead of inside the dimensions row.
     expect(within(hero).getByTestId("pdp-dimensions-line")).toHaveTextContent(
       "Dimensions: 120W × 74H × 60D cm",
     );
@@ -852,14 +893,10 @@ describe("PDP conversion hero", () => {
     expect(
       within(dimensions).queryByRole("button", { name: "Size guide" }),
     ).toBeNull();
-    const sizeGroup = within(hero).getByRole("group", { name: "Size" });
-    const sizeLegend = sizeGroup.closest("fieldset")!.querySelector("legend")!;
+    const colorLegend = options.closest("fieldset")!.querySelector("legend")!;
     expect(
-      within(sizeLegend as HTMLElement).getByRole("button", { name: "Size guide" }),
+      within(colorLegend as HTMLElement).getByRole("button", { name: "Size guide" }),
     ).toBeVisible();
-    expect(
-      within(options.closest("fieldset")!).queryByRole("button", { name: "Size guide" }),
-    ).toBeNull();
 
     // Service assurances stand on their own: no delivery estimate beside
     // them and no card drawn around them.
@@ -1126,7 +1163,7 @@ describe("ProductOptionSelector", () => {
     );
   });
 
-  it("renders SIZE image values as compact cards with the real SKU size and a visible check", async () => {
+  it("renders SIZE image values as compact cards without fixed measurements when multiple sizes exist", async () => {
     const item = sizeCardProduct();
     render(
       <PdpPurchaseProvider product={item}>
@@ -1137,21 +1174,22 @@ describe("ProductOptionSelector", () => {
     const group = screen.getByRole("group", { name: "Size" });
     expect(group.className).toMatch(/\bgrid-cols-2\b/);
 
-    const standard = within(group).getByRole("button", { name: "Standard" });
-    const tall = within(group).getByRole("button", { name: "Tall" });
+    const standard = within(group).getByRole("button", { name: "Standard · 93 cm" });
+    const tall = within(group).getByRole("button", { name: "Tall · 121.5 cm" });
     const standardCard = standard.parentElement!;
     const tallCard = tall.parentElement!;
     const standardThumb = within(group).getByRole("button", {
-      name: "View Standard size image",
+      name: "View Standard · 93 cm size image",
     });
     expect(within(standardThumb).getByRole("img", { name: "Standard cabinet" })).toHaveAttribute(
       "src",
       "/standard.jpg",
     );
-    expect(within(standard).getByText("Standard")).toBeVisible();
-    expect(within(standard).getByText("93 cm")).toBeVisible();
-    expect(within(standard).queryByText("Standard · 93 cm")).not.toBeInTheDocument();
-    expect(within(tall).getByText("121.5 cm")).toBeVisible();
+    expect(within(standard).getByText("Standard · 93 cm")).toBeVisible();
+    expect(within(group).queryByText("93 cm")).not.toBeInTheDocument();
+    expect(within(tall).getByText("Tall · 121.5 cm")).toBeVisible();
+    expect(standard).not.toHaveAttribute("aria-describedby");
+    expect(tall).not.toHaveAttribute("aria-describedby");
 
     expect(standard).toHaveAttribute("aria-pressed", "false");
     expect(within(standardCard).queryByTestId("option-selected-check")).not.toBeInTheDocument();
@@ -1170,11 +1208,11 @@ describe("ProductOptionSelector", () => {
     );
 
     const group = screen.getByRole("group", { name: "Size" });
-    const standard = within(group).getByRole("button", { name: "Standard" });
+    const standard = within(group).getByRole("button", { name: "Standard · 93 cm" });
     expect(standard).toHaveAttribute("aria-pressed", "false");
 
     await user.click(
-      within(group).getByRole("button", { name: "View Standard size image" }),
+      within(group).getByRole("button", { name: "View Standard · 93 cm size image" }),
     );
 
     const dialog = screen.getByRole("dialog", { name: "Size image" });
@@ -1232,7 +1270,7 @@ describe("ProductOptionSelector", () => {
       </PdpPurchaseProvider>,
     );
 
-    await user.click(screen.getByRole("button", { name: "View Tall size image" }));
+    await user.click(screen.getByRole("button", { name: "View Tall · 121.5 cm size image" }));
     expect(
       within(screen.getByRole("dialog", { name: "Size image" })).getByRole("img", {
         name: "Tall cabinet",
@@ -1241,7 +1279,7 @@ describe("ProductOptionSelector", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Size image" })).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "View Tall size image" }));
+    await user.click(screen.getByRole("button", { name: "View Tall · 121.5 cm size image" }));
     await user.click(screen.getByRole("dialog", { name: "Size image" }));
     expect(screen.queryByRole("dialog", { name: "Size image" })).toBeNull();
   });
@@ -1261,15 +1299,15 @@ describe("ProductOptionSelector", () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Red" }));
-    await user.click(screen.getByRole("button", { name: "Tall" }));
+    await user.click(screen.getByRole("button", { name: "Tall · 121.5 cm" }));
     expect(screen.getByTestId("resolved")).toHaveTextContent("red-large");
-    expect(screen.getByRole("button", { name: "Tall" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Tall · 121.5 cm" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
   });
 
-  it("reads each card's size from the variant matching the other current selections", async () => {
+  it("omits per-card dimensions and aria descriptions for multiple sizes", async () => {
     const item = sizeCardProduct();
     Object.assign(
       item.variants.find((variant) => variant.id === "blue-large")!.sku!,
@@ -1281,12 +1319,14 @@ describe("ProductOptionSelector", () => {
       </PdpPurchaseProvider>,
     );
 
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Blue" }));
     const group = screen.getByRole("group", { name: "Size" });
-    expect(within(group).getByText("24W × 130H × 28D cm")).toBeVisible();
-    expect(within(group).getByRole("button", { name: "Tall" })).toHaveAccessibleDescription("24W × 130H × 28D cm");
-    expect(within(group).queryByText("121.5 cm")).not.toBeInTheDocument();
+    const tall = within(group).getByRole("button", { name: "Tall · 121.5 cm" });
+    expect(within(group).queryByText("24W × 130H × 28D cm")).not.toBeInTheDocument();
+    expect(tall).not.toHaveAttribute("aria-describedby");
+    expect(within(tall).getByText("Tall · 121.5 cm")).toBeVisible();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Blue" }));
+    expect(within(group).queryByText("24W × 130H × 28D cm")).not.toBeInTheDocument();
+    expect(within(tall).getByText("Tall · 121.5 cm")).toBeVisible();
   });
 
   it("uses a single full-width card for one value and falls back to inline buttons without thumbnails", () => {
@@ -1299,9 +1339,11 @@ describe("ProductOptionSelector", () => {
         <ProductOptionSelector lineId="primary" sizeCards />
       </PdpPurchaseProvider>,
     );
-    expect(screen.getByRole("group", { name: "Size" }).className).toMatch(
-      /\bgrid-cols-1\b/,
-    );
+    const singleGroup = screen.getByRole("group", { name: "Size" });
+    expect(singleGroup.className).toMatch(/\bgrid-cols-1\b/);
+    expect(within(singleGroup).getByText("24W × 93H × 28D cm")).toBeVisible();
+    expect(within(singleGroup).getByRole("button", { name: "Standard" }))
+      .toHaveAccessibleDescription("24W × 93H × 28D cm");
     unmount();
 
     const noThumbs = sizeCardProduct();
@@ -1327,7 +1369,7 @@ describe("ProductOptionSelector", () => {
     expect(group.className).not.toMatch(/\bgrid\b/);
   });
 
-  it("shows every differing axis and keeps labels without an embedded measurement", () => {
+  it("hides per-card dimensions for multiple sizes while keeping their labels", () => {
     const item = sizeCardProduct();
     const byId = new Map(item.variants.map((variant) => [variant.id, variant]));
     Object.assign(byId.get("red-small")!.sku!, {
@@ -1358,13 +1400,13 @@ describe("ProductOptionSelector", () => {
     );
 
     const group = screen.getByRole("group", { name: "Size" });
-    expect(within(group).getByText("94W × 93H × 43D cm")).toBeVisible();
-    expect(within(group).getByText("141W × 120H × 60D cm")).toBeVisible();
+    expect(within(group).queryByText("94W × 93H × 43D cm")).not.toBeInTheDocument();
+    expect(within(group).queryByText("141W × 120H × 60D cm")).not.toBeInTheDocument();
     expect(within(group).getByText("Standard")).toBeVisible();
     expect(within(group).getByText("Tall")).toBeVisible();
   });
 
-  it("does not guess a card measurement when its remaining SKU configurations disagree", async () => {
+  it("keeps full option labels without measurement descriptions when multiple sizes exist", async () => {
     const item = sizeCardProduct();
     item.variants.find((variant) => variant.id === "blue-large")!.sku!.productHeight = 130;
     render(
@@ -1376,7 +1418,8 @@ describe("ProductOptionSelector", () => {
     expect(within(tall).queryByText("121.5 cm")).not.toBeInTheDocument();
     expect(within(tall).getByText("Tall · 121.5 cm")).toBeVisible();
     await userEvent.setup().click(screen.getByRole("button", { name: "Red" }));
-    expect(within(tall).getByText("121.5 cm")).toBeVisible();
+    expect(within(tall).queryByText("121.5 cm")).not.toBeInTheDocument();
+    expect(within(tall).getByText("Tall · 121.5 cm")).toBeVisible();
   });
 
   it("does not quote a disabled SKU's measurement or borrow dimensions for a bundle", async () => {

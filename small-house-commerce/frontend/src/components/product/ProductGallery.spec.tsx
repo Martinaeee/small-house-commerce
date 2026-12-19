@@ -126,6 +126,20 @@ describe("ProductGallery video", () => {
     expect(stage).toHaveTextContent("▶");
   });
 
+  it("does not autoplay the active gallery video", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole("button", { name: "View media 2" }));
+
+    const stage = screen.getByRole("button", { name: "Open media 2" });
+    const video = stage.querySelector("video") as HTMLVideoElement;
+    expect(video).toHaveAttribute("src", "/demo.mp4");
+    expect(video).not.toHaveAttribute("autoplay");
+    expect(video).toHaveProperty("muted", true);
+    expect(stage).toHaveTextContent("▶");
+  });
+
   it("loads only the active video and keeps mixed-media indices stable", async () => {
     const user = userEvent.setup();
     render(<Harness />);

@@ -125,6 +125,7 @@ function sizeCardMeasurements(
   variants: readonly StorefrontProductVariant[],
   option: StorefrontProductOption,
   selectedValueIds: Readonly<Record<string, string>>,
+  showDimensions: boolean,
 ): Map<string, SizeCardMeasurement> {
   const axes = [
     { key: "width", letter: "W" },
@@ -162,7 +163,7 @@ function sizeCardMeasurements(
         `${formatCentimeters(cm)}${displayedAxes.length > 1 ? letter : ""}`,
       ];
     });
-    const dimension = parts.length ? `${parts.join(" × ")} cm` : null;
+    const dimension = showDimensions && parts.length ? `${parts.join(" × ")} cm` : null;
     return [value.id, {
       name: dimension ? sizeCardName(value.label) : value.label,
       dimension,
@@ -237,6 +238,7 @@ export function ProductOptionSelector({
               variants,
               option,
               line.selectedValueIds,
+              sortedValues.length === 1,
             )
           : null;
         // The legend repeats the size card's display name, so an operator
