@@ -137,6 +137,26 @@ describe("ViewportVideo", () => {
     );
   });
 
+  it("loads a gallery preview without autoplaying when viewport autoplay is disabled", () => {
+    render(
+      <ViewportVideo
+        src="/gallery.mp4"
+        mode="TEASER"
+        viewportAutoplay={false}
+        ariaLabel="Gallery preview"
+      />,
+    );
+    const video = screen.getByLabelText("Gallery preview") as HTMLVideoElement;
+
+    expect(video).toHaveAttribute("src", "/gallery.mp4");
+    expect(video).toHaveAttribute("preload", "metadata");
+    expect(video).toHaveAttribute("playsinline");
+    expect(video).not.toHaveAttribute("autoplay");
+    expect(video).toHaveProperty("muted", true);
+    expect(observers).toHaveLength(0);
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  });
+
   it("preloads near the viewport but waits for actual visibility to autoplay", async () => {
     render(
       <ViewportVideo
