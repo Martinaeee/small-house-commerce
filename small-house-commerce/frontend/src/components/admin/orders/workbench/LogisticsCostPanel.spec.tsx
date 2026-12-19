@@ -105,6 +105,19 @@ it("does not treat a zero carrier total as success", () => {
   expect(screen.queryByText("₱0.00")).not.toBeInTheDocument();
 });
 
+it("shows the recorded actual shipping cost total beside the estimate", () => {
+  render(
+    <LogisticsCostPanel
+      estimates={[estimate]}
+      summary={null}
+      actualShippingCost="130.50"
+      onRecheck={vi.fn()}
+      t={t}
+    />,
+  );
+  expect(screen.getByText(/orders_cost_actual_total/)).toHaveTextContent("₱130.50");
+});
+
 describe("manual recheck", () => {
   it("is absent without ORDER_CONFIRM", () => {
     render(<LogisticsCostPanel estimates={[]} summary={null} canRecheck={false} onRecheck={vi.fn()} t={t} />);

@@ -14,6 +14,7 @@ const apiMock = vi.hoisted(() => ({
   getOrder: vi.fn(),
   queryOrderPayment: vi.fn(),
   refreshJtTrace: vi.fn(),
+  setShipmentCost: vi.fn(),
 }));
 vi.mock("@/lib/admin-api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/admin-api")>(
@@ -281,5 +282,65 @@ describe("OrderDrawer J&T trace", () => {
 
     await waitFor(() => expect(apiMock.refreshJtTrace).toHaveBeenCalledWith("ship-1"));
     expect(onChanged).toHaveBeenCalled();
+  });
+});
+
+describe("OrderDrawer actual shipment cost", () => {
+  const shipment = {
+    id: "ship-1",
+    carrier: "J&T Cargo",
+    trackingNumber: "JT-1",
+    status: "SHIPPING",
+    shippingCost: null,
+    shippedAt: new Date().toISOString(),
+    signedAt: null,
+    createdAt: new Date().toISOString(),
+    items: [],
+    events: [],
+  };
+
+  it("records the actual cost through the API and reloads the detail", async () => {
+    apiMock.getOrder.mockResolvedValue(detail({ shipments: [shipment] } as never));
+    apiMock.setShipmentCost.mockResolvedValue({ ...shipment, shippingCost: "123.45" });
+    const onChanged = vi.fn();
+    renderDrawer(row({ orderStatus: "CONFIRMED" }), onChanged, true);
+
+    await userEvent.setup().click(
+      await screen.findByRole("button", { name: "orders_shipment_cost_edit" }),
+    );
+    await userEvent.setup().type(
+      screen.getByLabelText("orders_shipment_cost_input"),
+      "123.45",
+    );
+    await userEvent.setup().click(
+      screen.getByRole("button", { name: "orders_shipment_cost_save" }),
+    );
+
+    await waitFor(() =>
+      expect(apiMock.setShipmentCost).toHaveBeenCalledWith("order-1", "ship-1", "123.45"),
+    );
+    expect(onChanged).toHaveBeenCalled();
+    await waitFor(() => expect(apiMock.getOrder).toHaveBeenCalledTimes(2));
+  });
+
+  it("rejects an invalid amount without calling the API", async () => {
+    apiMock.getOrder.mockResolvedValue(detail({ shipments: [shipment] } as never));
+    renderDrawer(row({ orderStatus: "CONFIRMED" }), vi.fn(), true);
+
+    await userEvent.setup().click(
+      await screen.findByRole("button", { name: "orders_shipment_cost_edit" }),
+    );
+    await userEvent.setup().type(
+      screen.getByLabelText("orders_shipment_cost_input"),
+      "12.345",
+    );
+    await userEvent.setup().click(
+      screen.getByRole("button", { name: "orders_shipment_cost_save" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "orders_shipment_cost_invalid",
+    );
+    expect(apiMock.setShipmentCost).not.toHaveBeenCalled();
   });
 });

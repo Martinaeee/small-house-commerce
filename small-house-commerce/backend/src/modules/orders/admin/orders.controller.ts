@@ -41,6 +41,7 @@ import {
   mergeOrdersSchema,
   logisticsEventSchema,
   orderQuerySchema,
+  setShipmentCostSchema,
   shipOrderSchema,
   updateOrderStatusSchema,
   type AddCustomerNoteInput,
@@ -55,6 +56,7 @@ import {
   type LogisticsEventInput,
   type MergeOrdersInput,
   type OrderQuery,
+  type SetShipmentCostInput,
   type ShipOrderInput,
   type UpdateOrderStatusInput,
 } from '../dto/order.dto.js';
@@ -408,6 +410,18 @@ export class AdminOrdersController {
     @CurrentUser() user: { userId: string },
   ) {
     return this.ordersService.sign(id, shipmentId, user.userId);
+  }
+
+  /** Records (or clears) what the carrier actually charged for one parcel. */
+  @Patch(':id/shipments/:shipmentId/shipping-cost')
+  @Permissions('SHIPMENT_CREATE')
+  setShippingCost(
+    @Param('id') id: string,
+    @Param('shipmentId') shipmentId: string,
+    @Body(new ZodValidationPipe(setShipmentCostSchema)) body: SetShipmentCostInput,
+    @CurrentUser() user: { userId: string },
+  ) {
+    return this.ordersService.setShipmentCost(id, shipmentId, body.shippingCost, user.userId);
   }
 }
 

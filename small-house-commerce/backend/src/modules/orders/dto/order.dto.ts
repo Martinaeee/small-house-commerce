@@ -346,6 +346,20 @@ export const shipOrderSchema = z.object({
 });
 export type ShipOrderInput = z.infer<typeof shipOrderSchema>;
 
+/**
+ * What the carrier actually charged for one parcel. Null clears the value;
+ * otherwise a non-negative peso amount with at most two decimals.
+ */
+export const setShipmentCostSchema = z.object({
+  shippingCost: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,2})?$/, 'shippingCost must be a non-negative peso amount')
+    .max(12)
+    .nullable(),
+});
+export type SetShipmentCostInput = z.infer<typeof setShipmentCostSchema>;
+
 /** §64-66 a carrier event, either forwarded from a webhook or entered by hand. */
 export const logisticsEventSchema = z.object({
   normalizedStatus: z.enum([

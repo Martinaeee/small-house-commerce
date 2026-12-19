@@ -3371,6 +3371,44 @@ export class OrdersService {
     });
   }
 
+  /**
+   * Records what the carrier actually charged for one parcel (or clears it).
+   * The operator's calibration input against the cost estimates; the change
+   * is audited as a warehouse note.
+   */
+  async setShipmentCost(
+    orderId: string,
+    shipmentId: string,
+    cost: string | null,
+    operatorId: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const shipment = await tx.shipment.findUnique({
+        where: { id: shipmentId },
+        select: { id: true, orderId: true },
+      });
+      if (!shipment || shipment.orderId !== orderId) {
+        throw new NotFoundException('Shipment not found');
+      }
+      const updated = await tx.shipment.update({
+        where: { id: shipmentId },
+        data: { shippingCost: cost === null ? null : new Prisma.Decimal(cost) },
+      });
+      await tx.orderNote.create({
+        data: {
+          orderId,
+          userId: operatorId,
+          noteType: 'WAREHOUSE',
+          content:
+            cost === null
+              ? 'Cleared the actual shipping cost'
+              : `Recorded the actual shipping cost ₱${cost}`,
+        },
+      });
+      return updated;
+    });
+  }
+
   async get(orderId: string, includeCost = false) {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },

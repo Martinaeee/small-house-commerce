@@ -2521,6 +2521,16 @@ export const adminApi = {
       { method: "POST" },
     ),
 
+  setShipmentCost: (
+    id: string,
+    shipmentId: string,
+    shippingCost: string | null,
+  ): Promise<AdminShipment> =>
+    adminAuthedFetch<AdminShipment>(
+      `/api/v1/admin/orders/${encodeURIComponent(id)}/shipments/${encodeURIComponent(shipmentId)}/shipping-cost`,
+      { method: "PATCH", body: JSON.stringify({ shippingCost }) },
+    ),
+
   recordLogisticsEvent: (    orderId: string,
     shipmentId: string,
     input: {

@@ -135,6 +135,11 @@ export function OrderDrawer({
   // beside the panel so a rejection is never silent.
   const [jtTraceBusy, setJtTraceBusy] = useState<string | null>(null);
   const [jtTraceError, setJtTraceError] = useState<Record<string, string>>({});
+  // Actual carrier cost per shipment: the operator's calibration input
+  // against the estimates.
+  const [costDraft, setCostDraft] = useState<{ shipmentId: string; value: string } | null>(null);
+  const [costSaving, setCostSaving] = useState(false);
+  const [costError, setCostError] = useState<{ shipmentId: string; message: string } | null>(null);
   // The operator's on-demand SUNRATE query: one at a time, with its answer
   // kept beside the button so a rejection is never silent.
   const [paymentQuery, setPaymentQuery] = useState<{
@@ -230,8 +235,38 @@ export function OrderDrawer({
     setFulfillmentVersion((version) => version + 1);
   }
 
+  async function saveShipmentCost(shipmentId: string): Promise<void> {
+    if (!orderId || !costDraft || costDraft.shipmentId !== shipmentId || costSaving) return;
+    const raw = costDraft.value.trim();
+    if (raw !== "" && !/^\d+(\.\d{1,2})?$/.test(raw)) {
+      setCostError({ shipmentId, message: t("orders_shipment_cost_invalid") });
+      return;
+    }
+    setCostSaving(true);
+    setCostError(null);
+    try {
+      await adminApi.setShipmentCost(orderId, shipmentId, raw === "" ? null : raw);
+      setCostDraft(null);
+      setFulfillmentVersion((version) => version + 1);
+      onChanged?.();
+    } catch {
+      setCostError({ shipmentId, message: t("orders_shipment_cost_failed") });
+    } finally {
+      setCostSaving(false);
+    }
+  }
+
   const fulfillmentForOrder =
     fulfillment?.orderId === orderId ? fulfillment : null;
+  const actualCostShipments = (fulfillmentForOrder?.detail.shipments ?? []).filter(
+    (shipment) => shipment.shippingCost != null && shipment.shippingCost !== "",
+  );
+  const actualShippingCost =
+    actualCostShipments.length > 0
+      ? actualCostShipments
+          .reduce((sum, shipment) => sum + Number(shipment.shippingCost), 0)
+          .toFixed(2)
+      : null;
 
   useEffect(() => {
     if (!row) return;
@@ -853,8 +888,58 @@ export function OrderDrawer({
                                       {t("orders_logistics_record")}
                                     </button>
                                   ) : null}
+                                  {canShip ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setCostError(null);
+                                        setCostDraft({
+                                          shipmentId: shipment.id,
+                                          value: shipment.shippingCost ?? "",
+                                        });
+                                      }}
+                                      className="rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-cta hover:bg-primary-light/40"
+                                    >
+                                      {t("orders_shipment_cost_edit")}
+                                    </button>
+                                  ) : null}
                                 </span>
                               </div>
+                              {costDraft?.shipmentId === shipment.id ? (
+                                <div className="mt-1 flex flex-wrap items-center gap-2">
+                                  <input
+                                    value={costDraft.value}
+                                    onChange={(event) =>
+                                      setCostDraft({ shipmentId: shipment.id, value: event.target.value })
+                                    }
+                                    inputMode="decimal"
+                                    placeholder="0.00"
+                                    aria-label={t("orders_shipment_cost_input")}
+                                    className="w-24 rounded-md border border-border bg-background px-2 py-1 text-[11px]"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => void saveShipmentCost(shipment.id)}
+                                    disabled={costSaving}
+                                    className="rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-cta disabled:opacity-60"
+                                  >
+                                    {t(
+                                      costSaving
+                                        ? "orders_shipment_cost_saving"
+                                        : "orders_shipment_cost_save",
+                                    )}
+                                  </button>
+                                  {costError?.shipmentId === shipment.id ? (
+                                    <span role="alert" className="text-[11px] text-promo">
+                                      {costError.message}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ) : shipment.shippingCost != null && shipment.shippingCost !== "" ? (
+                                <p className="mt-1 text-[11px] text-ink-muted">
+                                  {t("orders_shipment_cost_actual", { cost: shipment.shippingCost })}
+                                </p>
+                              ) : null}
                               {(() => {
                                 const businessEvents = (shipment.events ?? []).filter(
                                   (event) =>
@@ -903,6 +988,7 @@ export function OrderDrawer({
                       <LogisticsCostPanel
                         estimates={fulfillmentForOrder.detail.costEstimates ?? []}
                         summary={fulfillmentForOrder.detail.costSummary ?? null}
+                        actualShippingCost={actualShippingCost}
                         canRecheck={canRecheckCost}
                         onRecheck={recheckShippingCost}
                         t={t}

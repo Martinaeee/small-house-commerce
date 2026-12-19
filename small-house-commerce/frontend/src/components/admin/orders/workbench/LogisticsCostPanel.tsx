@@ -30,6 +30,8 @@ const COST_PHASE_LABEL_KEYS: Record<AdminCostPhase, TKey> = {
 interface LogisticsCostPanelProps {
   estimates: AdminCostEstimate[];
   summary: AdminCostSummary | null;
+  /** What the carrier actually charged, summed across shipments (if recorded). */
+  actualShippingCost?: string | null;
   canRecheck?: boolean;
   onRecheck: () => Promise<unknown> | unknown;
   t: (key: TKey, vars?: Record<string, string | number>) => string;
@@ -205,6 +207,7 @@ function EstimateEvidence({
 export function LogisticsCostPanel({
   estimates,
   summary,
+  actualShippingCost = null,
   canRecheck = false,
   onRecheck,
   t,
@@ -262,6 +265,12 @@ export function LogisticsCostPanel({
       {recheckError ? (
         <p role="alert" className="mt-2 text-xs text-promo">
           {t("orders_cost_recheck_failed")}
+        </p>
+      ) : null}
+
+      {actualShippingCost !== null ? (
+        <p className="mt-2 text-xs font-medium tabular-nums text-ink-secondary">
+          {t("orders_cost_actual_total")}: {pesoExact(actualShippingCost)}
         </p>
       ) : null}
 
