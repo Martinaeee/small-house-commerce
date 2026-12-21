@@ -1502,6 +1502,7 @@ export const en: Record<ZhKey, string> = {
   orders_handling_problem: "Problem",
   orders_handling_done: "Verified",
   orders_handling_chip_hint: "Open the verification checklist",
+  orders_jt_out_of_area: "Out of J&T service area",
   orders_outcome_confirmed: "Order confirmed",
   orders_outcome_cancelled: "Cancelled",
   orders_outcome_shipping: "In transit",

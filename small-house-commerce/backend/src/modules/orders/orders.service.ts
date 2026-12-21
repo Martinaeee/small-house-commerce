@@ -25,6 +25,8 @@ import {
 } from '../inventory/bundle-inventory.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { JtCostInputService } from '../jt-cargo/jt-cost-input.service.js';
+import { JtServiceAreaService } from '../jt-cargo/jt-service-area.service.js';
+import { classifyJtServiceArea } from '../jt-cargo/jt-service-area.js';
 import { summarizeOrderCosts, type CostSummary } from '../jt-cargo/jt-cost-summary.js';
 import { routingEvidenceFromResponse } from '../jt-cargo/jt-routing.js';
 import { guestJtTracking, type GuestJtEvent } from '../jt-cargo/jt-guest-tracking.js';
@@ -422,6 +424,8 @@ export class OrdersService {
     // Cost snapshots are inserted inside the caller's transaction; there is no
     // external call here. Optional so hand-built services keep working.
     @Optional() private readonly jtCost?: JtCostInputService,
+    // Cached J&T Cargo destination coverage; optional for hand-built services.
+    @Optional() private readonly jtServiceArea?: JtServiceAreaService,
   ) {}
 
   /**
@@ -3090,10 +3094,17 @@ export class OrdersService {
       return page ? { slug: page.slug, productId: page.productId } : null;
     };
 
+    const serviceAreaDictionary = (await this.jtServiceArea?.getDictionary()) ?? null;
+
     const enriched = items.map((o) => {
       const { attribution, ...rest } = o;
       return {
         ...rest,
+        // J&T Cargo destination coverage for this order's address.
+        jtServiceArea: classifyJtServiceArea(
+          serviceAreaDictionary,
+          rest.shippingAddress,
+        ),
         deviceType:
           (o.trackingSessionId ? deviceBySession.get(o.trackingSessionId) : undefined) ??
           deviceByOrder.get(o.id) ??
@@ -3477,8 +3488,11 @@ export class OrdersService {
         })
       : null;
 
+    const serviceAreaDictionary = (await this.jtServiceArea?.getDictionary()) ?? null;
+
     const result = {
       ...order,
+      jtServiceArea: classifyJtServiceArea(serviceAreaDictionary, order.shippingAddress),
       items: items.map((item) => ({
         ...item,
         productSlug: item.productId

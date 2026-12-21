@@ -6,6 +6,8 @@ import { checkoutSchema, shipOrderSchema } from './dto/order.dto.js';
 import { idempotencyFingerprint } from './order-idempotency.js';
 import { buildBundleSnapshot } from './order-item-snapshot.js';
 import { OrdersService } from './orders.service.js';
+import type { JtServiceAreaDictionary } from '../jt-cargo/jt-service-area.js';
+import { buildJtServiceAreaDictionary } from '../jt-cargo/jt-service-area.js';
 
 // Valid v4 UUIDs: zod 4 enforces version/variant, and skuId/landingPageId pass
 // through z.string().uuid() at the DTO boundary.
@@ -63,6 +65,9 @@ function createHarness(options: {
     enqueueInitial: (...args: unknown[]) => Promise<unknown>;
     enqueueFulfillment: (...args: unknown[]) => Promise<unknown>;
   };
+  jtServiceArea?: {
+    getDictionary: (...args: unknown[]) => Promise<JtServiceAreaDictionary | null>;
+  };
 } = {}) {
   const skus = options.skus ?? { [SKU_ID]: skuRecord() };
   const tx: Record<string, any> = {
@@ -107,6 +112,8 @@ function createHarness(options: {
     sku: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => skus[where.id] ?? null) },
     order: {
       findUnique: vi.fn(),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
       // Post-commit review flags and other follow-ups run on the plain client.
       update: vi.fn(async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => ({
         id: 'order-1',
@@ -114,6 +121,7 @@ function createHarness(options: {
       })),
     },
     $queryRaw: vi.fn(async () => [{ nextval: 1n }]),
+    shipment: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)),
   };
   tx.order.findUnique.mockImplementation((args: { where: { id: string } }) => prisma.order.findUnique(args));
@@ -162,6 +170,7 @@ function createHarness(options: {
     qianyi as never,
     paymentMethods as never,
     options.jtCost as never,
+    options.jtServiceArea as never,
   );
   return {
     service,
@@ -1722,5 +1731,82 @@ describe('OrdersService.attemptStatus', () => {
       items: [],
     });
     expect(await harness.service.attemptStatus(KEY)).toBeNull();
+  });
+});
+
+describe('OrdersService J&T service-area annotation', () => {
+  const dictionary = buildJtServiceAreaDictionary([
+    { provinceName: 'BULACAN', cityName: 'BALAGTAS', areaName: 'BOROL 1ST' },
+  ]);
+
+  function orderRow(shippingAddress: {
+    province: string;
+    city: string;
+    barangay: string | null;
+  }) {
+    return {
+      id: 'order-1',
+      orderNumber: 'PH100001',
+      orderStatus: 'NEW',
+      confirmationStatus: 'UNCONFIRMED',
+      shippingAddress,
+      customer: { id: 'cust-1', name: 'Jane', notes: [], riskLogs: [] },
+      items: [],
+      riskFlags: [],
+      attribution: null,
+      payments: [],
+      sunrateAttempts: [],
+      verificationAssignments: [],
+      trackingSessionId: null,
+      assignedToId: null,
+      draftConvertedManually: false,
+      statusHistory: [],
+      notes: [],
+    };
+  }
+
+  it('tags each list row from the cached dictionary', async () => {
+    const jtServiceArea = { getDictionary: vi.fn(async () => dictionary) };
+    const { service, prisma } = createHarness({ jtServiceArea });
+    const rows = [
+      orderRow({ province: 'Bulacan', city: 'Balagtas', barangay: 'Borol 1st' }),
+      { ...orderRow({ province: 'Bulacan', city: 'Balagtas', barangay: 'Unknown' }), id: 'order-2', orderNumber: 'PH100002' },
+    ];
+    prisma.order.findMany.mockResolvedValue(rows);
+    prisma.order.count.mockResolvedValue(rows.length);
+    prisma.$transaction = vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)) as never;
+
+    const result = await service.list(
+      { page: 1, pageSize: 20, sort: 'newest' } as never,
+    );
+
+    expect(result.items.map((row) => row.jtServiceArea)).toEqual([
+      'IN_AREA',
+      'OUT_OF_AREA',
+    ]);
+    expect(jtServiceArea.getDictionary).toHaveBeenCalledOnce();
+  });
+
+  it('tags the order detail with the same classification', async () => {
+    const jtServiceArea = { getDictionary: vi.fn(async () => dictionary) };
+    const { service, prisma } = createHarness({ jtServiceArea });
+    prisma.order.findUnique.mockResolvedValue(
+      orderRow({ province: 'Bulacan', city: 'Balagtas', barangay: 'Unknown' }),
+    );
+
+    const detail = await service.get('order-1');
+
+    expect(detail.jtServiceArea).toBe('OUT_OF_AREA');
+  });
+
+  it('returns UNKNOWN when the service is not wired or has no dictionary', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findUnique.mockResolvedValue(
+      orderRow({ province: 'Bulacan', city: 'Balagtas', barangay: 'Borol 1st' }),
+    );
+
+    const detail = await service.get('order-1');
+
+    expect(detail.jtServiceArea).toBe('UNKNOWN');
   });
 });

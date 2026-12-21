@@ -131,8 +131,61 @@ describe('JtCargoAdminController', () => {
     expect(body).not.toHaveProperty('unknownScans');
   });
 
-  it('waits for a successful refresh before writing one SYSTEM note and returning the receipt', async () => {
-    vi.useFakeTimers();
+  it('includes service-area health when the service is injected', async () => {
+    const { scheduler, prisma, costScheduler } = setup();
+    const serviceArea = {
+      health: vi.fn(() => ({
+        enabled: true,
+        loaded: true,
+        provinces: 82,
+        cities: 1653,
+        areas: 42986,
+        fetchedAt: '2026-12-21T00:00:00.000Z',
+        lastError: null,
+      })),
+      refresh: vi.fn(async () => ({})),
+    };
+    const controller = new JtCargoAdminController(
+      scheduler as never,
+      prisma as never,
+      costScheduler as never,
+      serviceArea as never,
+    );
+    expect(controller.health()).toMatchObject({
+      serviceArea: {
+        loaded: true,
+        provinces: 82,
+        cities: 1653,
+        areas: 42986,
+      },
+    });
+    expect(serviceArea.health).toHaveBeenCalledOnce();
+  });
+
+  it('forces a service-area refresh and returns the refreshed health', async () => {
+    const { scheduler, prisma, costScheduler } = setup();
+    const serviceArea = {
+      health: vi.fn(() => ({ enabled: true, loaded: true, lastError: null })),
+      refresh: vi.fn(async () => ({})),
+    };
+    const controller = new JtCargoAdminController(
+      scheduler as never,
+      prisma as never,
+      costScheduler as never,
+      serviceArea as never,
+    );
+    await expect(controller.refreshServiceArea()).resolves.toMatchObject({ loaded: true });
+    expect(serviceArea.refresh).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a service-area refresh when the service is unavailable', async () => {
+    const { controller } = setup();
+    await expect(controller.refreshServiceArea()).rejects.toThrow(
+      'J&T service area is not configured',
+    );
+  });
+
+  it('waits for a successful refresh before writing one SYSTEM note and returning the receipt', async () => {    vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-30T01:00:00.000Z'));
     const { controller, scheduler, prisma } = setup();
     let completeRefresh!: (result: { inserted: number }) => void;

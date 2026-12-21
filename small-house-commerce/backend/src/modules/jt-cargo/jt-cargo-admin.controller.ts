@@ -1,9 +1,19 @@
-import { Controller, Get, Header, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Header,
+  Optional,
+  Param,
+  Post,
+  ServiceUnavailableException,
+  UseGuards,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { Permissions } from '../auth/permissions.decorator.js';
 import { PermissionsGuard } from '../auth/permissions.guard.js';
 import { JtCostScheduler } from './jt-cost.scheduler.js';
+import { JtServiceAreaService } from './jt-service-area.service.js';
 import { JtTraceScheduler } from './jt-trace.scheduler.js';
 
 @Controller('admin/jt-cargo')
@@ -14,6 +24,7 @@ export class JtCargoAdminController {
     private readonly scheduler: JtTraceScheduler,
     private readonly prisma: PrismaService,
     private readonly costScheduler: JtCostScheduler,
+    @Optional() private readonly serviceArea?: JtServiceAreaService,
   ) {}
 
   @Get('health')
@@ -25,7 +36,17 @@ export class JtCargoAdminController {
     return {
       ...this.scheduler.health(),
       cost: this.costScheduler.health(),
+      ...(this.serviceArea ? { serviceArea: this.serviceArea.health() } : {}),
     };
+  }
+
+  @Post('service-area/refresh')
+  async refreshServiceArea() {
+    if (!this.serviceArea) {
+      throw new ServiceUnavailableException('J&T service area is not configured');
+    }
+    await this.serviceArea.refresh();
+    return this.serviceArea.health();
   }
 
   @Post('shipments/:shipmentId/refresh')

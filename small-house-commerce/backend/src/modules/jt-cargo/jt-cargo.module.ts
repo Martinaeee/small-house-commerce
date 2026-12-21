@@ -10,6 +10,7 @@ import { readJtCargoConfig, type JtCargoConfig } from './jt-cargo.config.js';
 import { JtCostInputService } from './jt-cost-input.service.js';
 import { JtCostScheduler } from './jt-cost.scheduler.js';
 import { JT_CARGO_CONFIG, JtCostService } from './jt-cost.service.js';
+import { JtServiceAreaService } from './jt-service-area.service.js';
 import { JtTraceScheduler } from './jt-trace.scheduler.js';
 import { JtTraceService } from './jt-trace.service.js';
 
@@ -40,8 +41,15 @@ import { JtTraceService } from './jt-trace.service.js';
     JtAddressMapper,
     JtCostService,
     JtCostScheduler,
+    JtServiceAreaService,
     LogisticsEventService,
   ],
-  exports: [JtCargoClient, JtTraceService, JtCostInputService, JtCostService],
+  exports: [
+    JtCargoClient,
+    JtTraceService,
+    JtCostInputService,
+    JtCostService,
+    JtServiceAreaService,
+  ],
 })
 export class JtCargoModule {}

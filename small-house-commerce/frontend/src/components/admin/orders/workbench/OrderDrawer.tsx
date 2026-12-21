@@ -282,6 +282,7 @@ export function OrderDrawer({
   // The fetched detail is newer than the clicked row: after a return the
   // status changes under the drawer, so the actions must follow it.
   const displayStatus = fulfillmentForOrder?.detail.orderStatus ?? row.orderStatus;
+  const serviceArea = fulfillmentForOrder?.detail.jtServiceArea ?? row.jtServiceArea;
 
   const address = row.shippingAddress
     ? [
@@ -465,6 +466,14 @@ export function OrderDrawer({
                       <div className="text-[11px] text-ink-muted">
                         {row.shippingAddress?.city}, {row.shippingAddress?.province}
                       </div>
+                      {serviceArea === "OUT_OF_AREA" ? (
+                        <div
+                          data-testid="order-out-of-service-area"
+                          className="mt-1 text-[11px] font-semibold text-admin-error"
+                        >
+                          {t("orders_jt_out_of_area")}
+                        </div>
+                      ) : null}
                     </dd>
                     <dt className="text-[12.5px] text-ink-muted">{t("orders_col_note")}</dt>
                     <dd data-testid="order-overview-note" className="min-w-0 whitespace-pre-wrap break-words text-ink">

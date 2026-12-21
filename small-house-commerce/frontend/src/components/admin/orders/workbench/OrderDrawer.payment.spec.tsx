@@ -227,6 +227,21 @@ describe("OrderDrawer overview", () => {
 
     expect(await screen.findByTestId("order-overview-note")).toHaveTextContent("—");
   });
+
+  it("flags an order whose address is outside the J&T service area", async () => {
+    renderDrawer(row({ jtServiceArea: "OUT_OF_AREA" }));
+
+    expect(await screen.findByTestId("order-out-of-service-area")).toHaveTextContent(
+      "orders_jt_out_of_area",
+    );
+  });
+
+  it("does not flag an order inside the J&T service area", async () => {
+    renderDrawer(row({ jtServiceArea: "IN_AREA" }));
+
+    await screen.findByTestId("order-overview-note");
+    expect(screen.queryByTestId("order-out-of-service-area")).toBeNull();
+  });
 });
 
 describe("OrderDrawer J&T trace", () => {

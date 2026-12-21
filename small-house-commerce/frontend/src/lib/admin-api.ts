@@ -498,6 +498,8 @@ export interface AdminJtCostHealth {
   };
 }
 
+export type AdminJtServiceAreaStatus = "IN_AREA" | "OUT_OF_AREA" | "UNKNOWN";
+
 export interface AdminJtCargoHealth {
   enabled: boolean;
   pausedUntil: string | null;
@@ -505,6 +507,15 @@ export interface AdminJtCargoHealth {
   lastError: string | null;
   counts?: { due: number; unknownScans: number };
   cost: AdminJtCostHealth;
+  serviceArea?: {
+    enabled: boolean;
+    loaded: boolean;
+    provinces: number;
+    cities: number;
+    areas: number;
+    fetchedAt: string | null;
+    lastError: string | null;
+  };
 }
 
 export type AdminJtWarehouseProfileStatus = "ACTIVE" | "UNCONFIGURED" | "DISABLED";
@@ -636,6 +647,8 @@ export interface AdminOrderListRow extends AdminOrderRow {
   /** Absent when the current admin cannot view profit data. */
   costSummary?: AdminCostSummary | null;
   verification: AdminVerificationSummary;
+  /** J&T Cargo destination coverage for this order's delivery address. */
+  jtServiceArea?: AdminJtServiceAreaStatus;
   /** The newest carrier scan, shown as a transit/refusal/lost tag. */
   logistics?: {
     status: string;

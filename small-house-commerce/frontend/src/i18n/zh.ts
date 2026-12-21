@@ -1479,6 +1479,7 @@ export const zh = {
   orders_handling_problem: "有问题",
   orders_handling_done: "已核实",
   orders_handling_chip_hint: "打开核实弹窗",
+  orders_jt_out_of_area: "不在服务范围",
   orders_outcome_confirmed: "确认订单",
   orders_outcome_cancelled: "已取消",
   orders_outcome_shipping: "运输中",
