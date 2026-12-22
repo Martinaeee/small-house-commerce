@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { fetchSiteSettings } from "@/lib/site-settings";
+import { COMPANY_INFO } from "@/lib/company-info";
 
 export const metadata: Metadata = {
   title: "Contact Us",
@@ -110,6 +111,18 @@ export default async function ContactPage() {
             <div>
               <h3 className="text-sm font-semibold text-ink">Operating company</h3>
               <p className="mt-1.5 text-sm leading-6 text-ink-secondary">
+                {COMPANY_INFO.nameEn} ({COMPANY_INFO.nameZh})
+              </p>
+              <p className="mt-1 text-sm leading-6 text-ink-secondary">
+                Registered office: {COMPANY_INFO.addressEn}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-ink-secondary">
+                {COMPANY_INFO.addressZh}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-ink-secondary">
+                Business Registration No. {COMPANY_INFO.brNumber}
+              </p>
+              <p className="mt-1 text-sm leading-6 text-ink-secondary">
                 Our operating company is registered in Hong Kong SAR. Orders in
                 the Philippines are fulfilled and supported locally from
                 Bulacan.

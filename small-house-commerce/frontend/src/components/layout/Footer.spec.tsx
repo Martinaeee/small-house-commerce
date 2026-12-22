@@ -409,4 +409,16 @@ describe("Footer social icons, legal links and payment labels", () => {
     expect(screen.queryByRole("link", { name: "Privacy" })).toBeNull();
     expect(screen.queryByText("VISA")).toBeNull();
   });
+
+  it("always shows the registered company name and BR address", () => {
+    renderFooter({ shell, mode: "live" });
+
+    expect(
+      screen.getByText(/WinZoom International Trading Limited.*文卓國際貿易有限公司/),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Room 101A, 1\/F, Genplas Industrial Building, 56 Hoi Yuen Road, Kwun Tong, Hong Kong/),
+    ).toBeVisible();
+    expect(screen.getByText(/Business Registration No\. 78702440-000-08-26-1/)).toBeVisible();
+  });
 });
