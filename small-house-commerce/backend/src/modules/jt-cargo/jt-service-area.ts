@@ -1,8 +1,9 @@
 /**
- * J&T Cargo service-area coverage, built from the carrier's address
- * dictionary (`order/getAddress`). The dictionary is the carrier's current
- * destination list: a province/city/barangay missing from it is outside the
- * current service area.
+ * J&T Cargo service-area coverage, built from the carrier's published
+ * coverage table ("Updated Coverage Areas_JTC", embedded in
+ * jt-coverage-areas.ts). The table is the carrier's current destination
+ * list: a province/city/barangay missing from it is outside the current
+ * service area.
  *
  * Checkout stores PSGC names; the carrier dictionary uses its own spelling
  * (`NORTH-COTABATO-PRESIDENT-ROXAS`, `GEN.-MARIANO-ALVAREZ`, `AMAI-MANABILANG`,
@@ -10,12 +11,32 @@
  * match its carrier entry without a hand-maintained mapping per barangay.
  */
 
+import type { JtCoverageAreaTable } from './jt-coverage-areas.js';
+
 export type JtServiceAreaStatus = 'IN_AREA' | 'OUT_OF_AREA' | 'UNKNOWN';
 
 export interface JtAddressDictionaryRow {
   provinceName?: string | null;
   cityName?: string | null;
   areaName?: string | null;
+}
+
+export function coverageTableToServiceAreaRows(
+  table: JtCoverageAreaTable,
+): JtAddressDictionaryRow[] {
+  const rows: JtAddressDictionaryRow[] = [];
+  for (const [provinceName, cities] of Object.entries(table)) {
+    for (const [cityName, areas] of Object.entries(cities)) {
+      if (areas.length === 0) {
+        rows.push({ provinceName, cityName });
+      } else {
+        for (const areaName of areas) {
+          rows.push({ provinceName, cityName, areaName });
+        }
+      }
+    }
+  }
+  return rows;
 }
 
 export interface JtServiceAreaDictionary {

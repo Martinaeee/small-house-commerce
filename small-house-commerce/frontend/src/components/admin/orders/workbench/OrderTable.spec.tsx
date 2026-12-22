@@ -99,24 +99,25 @@ function renderTable(rows: AdminOrderListRow[]) {
   );
 }
 
-describe("OrderTable status row border", () => {
-  it.each([
-    ["NEW", "border-b-admin-warning"],
-    ["CONFIRMED", "border-b-admin-success"],
-    ["CANCELLED", "border-b-admin-error"],
-  ])("colors every cell bottom border for %s", (status, borderClass) => {
-    const { container } = renderTable([
-      row({ orderStatus: status as AdminOrderListRow["orderStatus"] }),
-    ]);
-    const tr = container.querySelector("tbody tr") as HTMLTableRowElement;
-    expect(tr.className).not.toMatch(/(^|\s)border-b(\s|$)/);
-    const cells = Array.from(tr.querySelectorAll("td"));
-    expect(cells.length).toBeGreaterThan(1);
-    for (const cell of cells) {
-      expect(cell.className).toContain("border-b");
-      expect(cell.className).toContain(borderClass);
-    }
-  });
+describe("OrderTable row borders", () => {
+  it.each(["NEW", "CONFIRMED", "CANCELLED"])(
+    "keeps the neutral row divider for %s instead of coloring cell borders",
+    (status) => {
+      const { container } = renderTable([
+        row({ orderStatus: status as AdminOrderListRow["orderStatus"] }),
+      ]);
+      const tr = container.querySelector("tbody tr") as HTMLTableRowElement;
+      expect(tr.className).toContain("border-b");
+      expect(tr.className).toContain("border-border");
+      const cells = Array.from(tr.querySelectorAll("td"));
+      expect(cells.length).toBeGreaterThan(1);
+      for (const cell of cells) {
+        expect(cell.className).not.toMatch(
+          /border-b-(admin-(success|warning|error)|border)/,
+        );
+      }
+    },
+  );
 });
 
 describe("OrderTable J&T service-area annotation", () => {

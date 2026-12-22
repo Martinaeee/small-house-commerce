@@ -8,7 +8,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import Link from "next/link";
-import { Badge, statusTone, type BadgeTone } from "@/components/admin/Badge";
+import { Badge } from "@/components/admin/Badge";
 import {
   type AdminOrderListRow,
 } from "@/lib/admin-api";
@@ -37,13 +37,6 @@ import {
   handlingState,
 } from "./handling-state";
 import { outcomeTag } from "./outcome-tag";
-
-const STATUS_ROW_BORDER: Record<BadgeTone, string> = {
-  green: "border-b-admin-success",
-  amber: "border-b-admin-warning",
-  red: "border-b-admin-error",
-  neutral: "border-b-border",
-};
 
 export interface OrderTableProps {
   rows: AdminOrderListRow[];
@@ -267,19 +260,20 @@ export function OrderTable({
             const outcome = outcomeTag(row);
             const rowTone = handling ? HANDLING_ROW_TONE[handling.key] : "";
             const rowBg = rowTone || "bg-card";
-            const statusBorder = STATUS_ROW_BORDER[statusTone(row.orderStatus)];
 
             return (
               <Fragment key={row.id}>
-                <tr className={`group hover:bg-primary-light/20 ${rowTone}`}>
-                  {selection ? <td className={`sticky left-0 z-20 border-b ${statusBorder} px-3 ${rowBg}`}>
+                <tr
+                  className={`group border-b border-border hover:bg-primary-light/20 ${rowTone}`}
+                >
+                  {selection ? <td className={`sticky left-0 z-20 px-3 ${rowBg}`}>
                     <input type="checkbox" aria-label={t("orders_select_one", { number: row.orderNumber })} checked={selection.ids.has(row.id)} onChange={() => selection.onToggle(row.id)} />
                   </td> : null}
                   {columns.map((column) => {
                     const sticky = column.sticky;
                     const offset = sticky === "right" ? undefined : offsets[column.key];
                     const cellClass = [
-                      `overflow-hidden border-b ${statusBorder} px-3 py-[9px] align-middle text-ink-secondary`,
+                      "overflow-hidden px-3 py-[9px] align-middle text-ink-secondary",
                       sticky === "right" ? `sticky right-0 z-10 ${rowBg}` : "",
                       sticky === "left" || sticky === "left2"
                         ? `sticky z-10 ${rowBg} hover:bg-primary-light/20`
@@ -762,7 +756,7 @@ export function OrderTable({
                 </tr>
                 {isExpanded ? (
                   <tr className="bg-background">
-                    <td colSpan={columns.length + (selection ? 1 : 0)} className={`border-b ${statusBorder} px-4 py-3`}>
+                    <td colSpan={columns.length + (selection ? 1 : 0)} className="px-4 py-3">
                       <div
                         className="flex flex-wrap items-start gap-6"
                         style={{ paddingLeft: frozenWidth }}

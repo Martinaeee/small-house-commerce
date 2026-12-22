@@ -4,7 +4,6 @@ import {
   jtHeaderDigest,
 } from './jt-cargo.signing.js';
 import type { JtCargoConfig } from './jt-cargo.config.js';
-import type { JtAddressDictionaryRow } from './jt-service-area.js';
 
 export type JtCargoErrorKind =
   | 'TRANSPORT'
@@ -137,27 +136,6 @@ export class JtCargoClient {
     return (data && typeof data === 'object' && !Array.isArray(data)
       ? data
       : {}) as JtAgingCostData;
-  }
-
-  /**
-   * The carrier's destination address dictionary (province/city/area rows).
-   * Used as the current service-area coverage list.
-   */
-  async addressDictionary(): Promise<JtAddressDictionaryRow[]> {
-    if (!this.config.enabled || !this.config.customerCode) {
-      throw new JtCargoError(
-        'BUSINESS_AUTH',
-        '',
-        'J&T Cargo service-area credentials are not configured',
-      );
-    }
-    const bizContent = JSON.stringify({ customerCode: this.config.customerCode });
-    const data = await this.post(
-      '/webopenplatformapi/api/order/getAddress',
-      bizContent,
-      encodeForm(bizContent).toString(),
-    );
-    return Array.isArray(data) ? (data as JtAddressDictionaryRow[]) : [];
   }
 
   private async post(
