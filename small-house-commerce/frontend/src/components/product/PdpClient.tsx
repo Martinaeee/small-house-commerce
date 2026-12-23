@@ -941,7 +941,6 @@ export function PdpClient({
           <ProductGallery
             images={galleryImages}
             active={galleryActive}
-            paused={overlayOpen}
             onSelect={(index) =>
               setGallerySelection({ scopeKey: requestedMediaScopeKey, index })
             }

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProductImage } from "@/lib/api";
 import { optimizedUploadImage, optimizedUploadImageSrcSet, COLUMN_IMAGE_WIDTHS } from "@/lib/image-url";
-import { ProductGallery, GALLERY_AUTO_ROTATE_MS } from "./ProductGallery";
+import { ProductGallery } from "./ProductGallery";
 import { installDesktopViewport } from "@/test/desktop-viewport";
 
 const media: ProductImage[] = [
@@ -42,36 +42,6 @@ function Harness() {
     />
   );
 }
-
-function AutoHarness({
-  images,
-  paused = false,
-}: {
-  images: ProductImage[];
-  paused?: boolean;
-}) {
-  const [active, setActive] = useState(0);
-  return (
-    <>
-      <output data-testid="active-media">{active}</output>
-      <ProductGallery
-        images={images}
-        active={active}
-        paused={paused}
-        onSelect={setActive}
-        onOpenLightbox={vi.fn()}
-      />
-    </>
-  );
-}
-
-const photos: ProductImage[] = Array.from({ length: 3 }, (_, index) => ({
-  ...media[0],
-  id: `photo-${index}`,
-  url: `/photo-${index}.jpg`,
-  altText: `Photo ${index + 1}`,
-  sortOrder: index,
-}));
 
 function giveTrackSize(track: HTMLElement, width = 300) {
   Object.defineProperty(track, "clientWidth", {
@@ -226,89 +196,26 @@ describe("ProductGallery phone presentation", () => {
   });
 });
 
-describe("ProductGallery auto-rotation", () => {
-  it("advances through photos automatically and wraps back to the first", () => {
+describe("ProductGallery autoplay", () => {
+  it("keeps the main media on the selected item until the shopper changes it", () => {
     vi.useFakeTimers();
-    render(<AutoHarness images={photos} />);
-    expect(screen.getByTestId("active-media")).toHaveTextContent("0");
-
-    act(() => {
-      vi.advanceTimersByTime(GALLERY_AUTO_ROTATE_MS - 1);
-    });
-    expect(screen.getByTestId("active-media")).toHaveTextContent("0");
-
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(screen.getByTestId("active-media")).toHaveTextContent("1");
-
-    act(() => {
-      vi.advanceTimersByTime(GALLERY_AUTO_ROTATE_MS);
-    });
-    expect(screen.getByTestId("active-media")).toHaveTextContent("2");
-
-    act(() => {
-      vi.advanceTimersByTime(GALLERY_AUTO_ROTATE_MS);
-    });
-    expect(screen.getByTestId("active-media")).toHaveTextContent("0");
-  });
-
-  it("pauses while an overlay covers the gallery and resumes afterwards", () => {
-    vi.useFakeTimers();
-    const { rerender } = render(<AutoHarness images={photos} paused />);
-
-    act(() => {
-      vi.advanceTimersByTime(GALLERY_AUTO_ROTATE_MS * 3);
-    });
-    expect(screen.getByTestId("active-media")).toHaveTextContent("0");
-
-    rerender(<AutoHarness images={photos} paused={false} />);
-    act(() => {
-      vi.advanceTimersByTime(GALLERY_AUTO_ROTATE_MS);
-    });
-    expect(screen.getByTestId("active-media")).toHaveTextContent("1");
-  });
-
-  it("does not auto-rotate when the visitor prefers reduced motion", () => {
-    vi.useFakeTimers();
-    vi.stubGlobal(
-      "matchMedia",
-      vi.fn().mockReturnValue({
-        matches: true,
-        media: "(prefers-reduced-motion: reduce)",
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      }),
-    );
-    render(<AutoHarness images={photos} />);
-
-    act(() => {
-      vi.advanceTimersByTime(GALLERY_AUTO_ROTATE_MS * 3);
-    });
-    expect(screen.getByTestId("active-media")).toHaveTextContent("0");
-  });
-
-  it("leaves single-image galleries and an active video alone", () => {
-    vi.useFakeTimers();
-    render(<AutoHarness images={[photos[0]]} />);
-    act(() => {
-      vi.advanceTimersByTime(GALLERY_AUTO_ROTATE_MS * 2);
-    });
-    expect(screen.getByTestId("active-media")).toHaveTextContent("0");
-
     const onSelect = vi.fn();
     render(
       <ProductGallery
         images={media}
-        active={1}
+        active={0}
         onSelect={onSelect}
         onOpenLightbox={vi.fn()}
       />,
     );
+
     act(() => {
-      vi.advanceTimersByTime(GALLERY_AUTO_ROTATE_MS * 2);
+      vi.advanceTimersByTime(60_000);
     });
     expect(onSelect).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Open media 1" }),
+    ).toHaveAttribute("aria-current", "true");
   });
 });
 
