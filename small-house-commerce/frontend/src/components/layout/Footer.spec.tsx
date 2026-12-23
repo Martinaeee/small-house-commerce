@@ -155,6 +155,14 @@ describe("Footer subscribe integration", () => {
     expect(band.className).toContain("text-footer-band-ink");
   });
 
+  it("keeps a compact gap between page content and the footer", () => {
+    renderFooter();
+
+    const footer = document.querySelector("footer");
+    expect(footer?.className).toContain("mt-8");
+    expect(footer?.className).not.toContain("mt-16");
+  });
+
   it("uses storefront theme tokens for the Footer surface and readable copy", () => {
     renderFooter();
 

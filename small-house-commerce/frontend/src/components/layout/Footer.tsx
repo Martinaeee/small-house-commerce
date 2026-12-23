@@ -288,7 +288,7 @@ export function Footer({
   const [openColumn, setOpenColumn] = useState<string | null>(null);
 
   return (
-    <footer className="mt-16 bg-footer-background text-footer-foreground">
+    <footer className="mt-8 bg-footer-background text-footer-foreground">
       {mode === "live" && !onCheckout ? <SubscribeBand /> : null}
 
       <div className="mx-auto w-full max-w-[1200px] px-4 py-10 sm:px-6 lg:py-14">
