@@ -178,14 +178,23 @@ describe("ProductGallery phone presentation", () => {
     expect(firstSlide.classList.contains("rounded-lg")).toBe(false);
   });
 
-  it("keeps the thumbnail strip off the phone screen (desktop keeps it)", () => {
+  it("shows the thumbnail strip under the phone gallery with compact tiles", async () => {
     installDesktopViewport(false);
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
     const many = Array.from({ length: 3 }, (_, index) => ({ ...media[0], id: `photo-${index}`, sortOrder: index }));
-    render(<ProductGallery images={many} active={0} onSelect={vi.fn()} onOpenLightbox={vi.fn()} />);
+    render(<ProductGallery images={many} active={0} onSelect={onSelect} onOpenLightbox={vi.fn()} />);
 
     const strip = screen.getByTestId("gallery-thumbs");
-    expect(strip).toHaveClass("hidden");
-    expect(strip).toHaveClass("lg:flex");
+    expect(strip).not.toHaveClass("hidden");
+    expect(strip).toHaveClass("flex");
+    const thumb = screen.getByRole("button", { name: "View media 2" });
+    for (const cls of ["h-12", "w-12"]) {
+      expect(thumb.classList.contains(cls)).toBe(true);
+    }
+
+    await user.click(thumb);
+    expect(onSelect).toHaveBeenCalledWith(1);
   });
 
   it("shows a JD-style position counter over the phone gallery", () => {
@@ -211,7 +220,7 @@ describe("ProductGallery phone presentation", () => {
     render(<Harness />);
 
     const thumb = screen.getByRole("button", { name: "View media 1" });
-    for (const cls of ["h-14", "w-14", "sm:h-20", "sm:w-20"]) {
+    for (const cls of ["h-12", "w-12", "sm:h-20", "sm:w-20"]) {
       expect(thumb.classList.contains(cls)).toBe(true);
     }
   });

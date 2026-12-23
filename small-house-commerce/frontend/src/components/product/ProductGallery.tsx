@@ -332,8 +332,8 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, pause
         ))}
       </div>
       {images.length > 1 && (
-        // JD-style position pill: phones lost the thumbnail strip, so this
-        // tells the shopper where they are in the gallery.
+        // JD-style position pill over the photo, useful when the strip below
+        // has scrolled out of view.
         <span
           data-testid="gallery-counter"
           className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-ink/60 px-2.5 py-1 text-xs font-medium leading-none text-white lg:hidden"
@@ -354,7 +354,7 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, pause
       </div>
 
       {images.length > 1 && (
-        <div data-testid="gallery-thumbs" className="relative mt-3 hidden min-w-0 lg:flex">
+        <div data-testid="gallery-thumbs" className="relative mt-3 flex min-w-0">
           <div
             ref={thumbsRef}
             data-testid="gallery-thumbs-track"
@@ -367,7 +367,7 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, pause
                 onClick={() => onSelect(index)}
                 aria-label={`View media ${index + 1}`}
                 aria-current={index === active ? "true" : undefined}
-                className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-md border-2 transition-colors sm:h-20 sm:w-20 ${
+                className={`relative h-12 w-12 shrink-0 overflow-hidden rounded-md border-2 transition-colors sm:h-20 sm:w-20 ${
                   index === active ? "border-cta" : "border-border hover:border-primary"
                 }`}
               >
@@ -382,7 +382,7 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, pause
               </button>
             ))}
           </div>
-          {thumbScroll.left && (
+          {desktop && thumbScroll.left && (
             <button
               ref={thumbPrevRef}
               type="button"
@@ -395,7 +395,7 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, pause
               </svg>
             </button>
           )}
-          {thumbScroll.right && (
+          {desktop && thumbScroll.right && (
             <button
               ref={thumbNextRef}
               type="button"
