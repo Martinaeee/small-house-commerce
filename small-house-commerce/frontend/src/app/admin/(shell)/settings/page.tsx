@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { Field, TextInput } from "@/components/admin/Field";
+import { ProductPickerDialog, ProductThumbnail, useProductSummaries } from "@/components/admin/ProductPicker";
 import { Button } from "@/components/ui/Button";
 import { useAdminI18n } from "@/lib/admin-i18n";
 import { adminApi, type AdminSiteSettings } from "@/lib/admin-api";
@@ -22,6 +23,7 @@ interface SettingsForm {
   newsletterEmailPlaceholder: string;
   newsletterConsentText: string;
   hideSellingPoints: boolean;
+  quickRecommendationProductIds: string[];
 }
 
 /** Published contact values, shown read-only; the footer owns their edits. */
@@ -32,6 +34,8 @@ interface PublishedContact {
 }
 
 type SettingsErrors = Partial<Record<keyof SettingsForm, string>>;
+
+const MAX_QUICK_RECOMMENDATIONS = 24;
 
 function isHttpsUrl(value: string): boolean {
   try {
@@ -106,6 +110,7 @@ function toForm(row: AdminSiteSettings): SettingsForm {
     newsletterEmailPlaceholder: row.newsletterEmailPlaceholder,
     newsletterConsentText: row.newsletterConsentText,
     hideSellingPoints: row.hideSellingPoints ?? false,
+    quickRecommendationProductIds: [...(row.quickRecommendationProductIds ?? [])],
   };
 }
 
@@ -119,6 +124,9 @@ export default function SiteSettingsPage(): ReactNode {
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const quickProductIds = data?.quickRecommendationProductIds ?? [];
+  const linkedPoolProducts = useProductSummaries(quickProductIds);
 
   useEffect(() => {
     let active = true;
@@ -158,6 +166,36 @@ export default function SiteSettingsPage(): ReactNode {
     setErrors((current) => ({ ...current, [key]: undefined }));
   }
 
+  function mutateQuickProducts(mutator: (ids: string[]) => string[]): void {
+    setData((current) =>
+      current
+        ? { ...current, quickRecommendationProductIds: mutator(current.quickRecommendationProductIds) }
+        : current,
+    );
+    setSaved(false);
+  }
+
+  function addQuickProduct(productId: string): void {
+    mutateQuickProducts((ids) =>
+      ids.includes(productId) || ids.length >= MAX_QUICK_RECOMMENDATIONS ? ids : [...ids, productId],
+    );
+  }
+
+  function removeQuickProduct(productId: string): void {
+    mutateQuickProducts((ids) => ids.filter((id) => id !== productId));
+  }
+
+  function moveQuickProduct(productId: string, delta: -1 | 1): void {
+    mutateQuickProducts((ids) => {
+      const index = ids.indexOf(productId);
+      const target = index + delta;
+      if (index < 0 || target < 0 || target >= ids.length) return ids;
+      const next = [...ids];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  }
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (!data || pending) return;
@@ -181,6 +219,7 @@ export default function SiteSettingsPage(): ReactNode {
         newsletterEmailPlaceholder: data.newsletterEmailPlaceholder.trim(),
         newsletterConsentText: data.newsletterConsentText.trim(),
         hideSellingPoints: data.hideSellingPoints,
+        quickRecommendationProductIds: data.quickRecommendationProductIds,
       })
       .then((row) => {
         setData(toForm(row));
@@ -321,6 +360,76 @@ export default function SiteSettingsPage(): ReactNode {
                 <span>{t("settings_hide_selling_points")}</span>
               </label>
               <p className="mt-2 text-sm text-ink-muted">{t("settings_hide_selling_points_hint")}</p>
+            </section>
+
+            <section className="border-t border-border pt-5" aria-labelledby="settings-quick-recommendations-title">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 id="settings-quick-recommendations-title" className="text-lg font-semibold text-ink">商品页快速推荐</h2>
+                  <p className="mt-1 text-sm text-ink-muted">
+                    手机商品页「Complete the room」按这里的顺序每次访问轮换展示 3 个商品，自动跳过当前商品、已在购物车和缺货商品。留空则沿用原来的自动推荐。最多 {MAX_QUICK_RECOMMENDATIONS} 个。
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={data.quickRecommendationProductIds.length >= MAX_QUICK_RECOMMENDATIONS}
+                  onClick={() => setPickerOpen(true)}
+                >
+                  添加商品
+                </Button>
+              </div>
+              {data.quickRecommendationProductIds.length === 0 ? (
+                <p className="mt-3 text-sm text-ink-muted">尚未选择商品，当前使用自动推荐。</p>
+              ) : (
+                <div className="mt-3 flex flex-col gap-2">
+                  {data.quickRecommendationProductIds.map((productId, index) => {
+                    const linked = linkedPoolProducts.get(productId);
+                    const name = linked?.name ?? productId;
+                    return (
+                      <div
+                        key={productId}
+                        data-testid={`quick-recommendation-row-${productId}`}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border p-3"
+                      >
+                        <span className="flex min-w-0 flex-1 items-center gap-2">
+                          <ProductThumbnail imageUrl={linked?.imageUrl ?? null} className="h-9 w-9" />
+                          <span className="min-w-0 truncate text-sm font-medium text-ink">{name}</span>
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            className="rounded px-2 py-1 text-xs text-ink-secondary hover:bg-surface disabled:cursor-not-allowed disabled:text-ink-muted"
+                            aria-label={`上移 ${name}`}
+                            disabled={index === 0}
+                            onClick={() => moveQuickProduct(productId, -1)}
+                          >
+                            上移
+                          </button>
+                          <button
+                            type="button"
+                            className="rounded px-2 py-1 text-xs text-ink-secondary hover:bg-surface disabled:cursor-not-allowed disabled:text-ink-muted"
+                            aria-label={`下移 ${name}`}
+                            disabled={index === data.quickRecommendationProductIds.length - 1}
+                            onClick={() => moveQuickProduct(productId, 1)}
+                          >
+                            下移
+                          </button>
+                          <button
+                            type="button"
+                            className="rounded px-2 py-1 text-xs text-sale hover:bg-sale/10"
+                            aria-label={`移除 ${name}`}
+                            onClick={() => removeQuickProduct(productId)}
+                          >
+                            移除
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
 
             <div className="border-t border-border pt-5">
@@ -501,6 +610,18 @@ export default function SiteSettingsPage(): ReactNode {
           </div>
         </form>
       )}
+      {data ? (
+        <ProductPickerDialog
+          open={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          onSelect={(product) => addQuickProduct(product.id)}
+          selectedIds={data.quickRecommendationProductIds}
+          disabledIds={data.quickRecommendationProductIds}
+          multiple
+          title="选择快速推荐商品"
+          searchLabel="搜索商品名称或编号"
+        />
+      ) : null}
     </div>
   );
 }

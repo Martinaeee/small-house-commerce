@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   CACHE_TAGS,
@@ -57,12 +57,28 @@ export class SettingsService {
       newsletterEmailPlaceholder: row.newsletterEmailPlaceholder,
       newsletterConsentText: row.newsletterConsentText,
       hideSellingPoints: row.hideSellingPoints,
+      quickRecommendationProductIds: row.quickRecommendationProductIds ?? [],
       newsletterOfferAvailable: promotion !== null,
       backInStockEnabled: isEmailDeliveryEnabled(this.config),
     };
   }
 
   async update(input: UpdateSettingsInput) {
+    if (
+      input.quickRecommendationProductIds !== undefined &&
+      input.quickRecommendationProductIds.length > 0
+    ) {
+      const ids = input.quickRecommendationProductIds;
+      const active = await this.prisma.product.findMany({
+        where: { id: { in: ids }, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      if (active.length !== ids.length) {
+        throw new BadRequestException(
+          '所选快速推荐商品中有已删除或未上架的商品，请移除后再保存。',
+        );
+      }
+    }
     // Keep this allowlist explicit: supportEmail/supportHours now belong to the
     // Storefront Shell and are mirrored here only by its publish transaction.
     const data: UpdateSettingsInput = {
@@ -98,6 +114,9 @@ export class SettingsService {
       ...(input.hideSellingPoints === undefined
         ? {}
         : { hideSellingPoints: input.hideSellingPoints }),
+      ...(input.quickRecommendationProductIds === undefined
+        ? {}
+        : { quickRecommendationProductIds: input.quickRecommendationProductIds }),
     };
     await this.prisma.siteSetting.upsert({
       where: { id: SITE_SETTINGS_ID },

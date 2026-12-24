@@ -103,3 +103,51 @@ describe('updateSettingsSchema supportPhone', () => {
     ).toBe(false);
   });
 });
+
+describe('updateSettingsSchema quickRecommendationProductIds', () => {
+  const ids = [
+    '11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+  ];
+
+  it('accepts an ordered list of up to 24 unique product ids', () => {
+    const result = updateSettingsSchema.parse({
+      ...base,
+      quickRecommendationProductIds: ids,
+    });
+    expect(result.quickRecommendationProductIds).toEqual(ids);
+  });
+
+  it('accepts twenty-four ids and rejects twenty-five', () => {
+    const many = Array.from({ length: 24 }, (_, index) =>
+      `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    );
+    expect(
+      updateSettingsSchema.safeParse({
+        ...base,
+        quickRecommendationProductIds: many,
+      }).success,
+    ).toBe(true);
+    expect(
+      updateSettingsSchema.safeParse({
+        ...base,
+        quickRecommendationProductIds: [...many, '00000000-0000-4000-8000-000000000025'],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects duplicate ids and non-uuid values', () => {
+    expect(
+      updateSettingsSchema.safeParse({
+        ...base,
+        quickRecommendationProductIds: [ids[0], ids[0]],
+      }).success,
+    ).toBe(false);
+    expect(
+      updateSettingsSchema.safeParse({
+        ...base,
+        quickRecommendationProductIds: ['not-a-uuid'],
+      }).success,
+    ).toBe(false);
+  });
+});

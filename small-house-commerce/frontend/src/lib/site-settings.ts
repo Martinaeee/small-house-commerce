@@ -20,6 +20,8 @@ export interface SiteSettings {
   newsletterOfferAvailable: boolean;
   /** Site-wide default for the PDP selling-point pills. */
   hideSellingPoints: boolean;
+  /** Ordered manual pool for the PDP quick-recommendation strip; empty = automatic. */
+  quickRecommendationProductIds: string[];
   /** False in production until a real email provider is fully configured. */
   backInStockEnabled: boolean;
 }
@@ -42,6 +44,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     "By subscribing, you agree to receive LUWAG offers and updates. Unsubscribe anytime.",
   newsletterOfferAvailable: false,
   hideSellingPoints: false,
+  quickRecommendationProductIds: [],
   backInStockEnabled: false,
 };
 
@@ -100,6 +103,9 @@ export function normalizeSiteSettings(
       typeof data?.hideSellingPoints === "boolean"
         ? data.hideSellingPoints
         : DEFAULT_SITE_SETTINGS.hideSellingPoints,
+    quickRecommendationProductIds: Array.isArray(data?.quickRecommendationProductIds)
+      ? data.quickRecommendationProductIds.filter((id): id is string => typeof id === "string")
+      : DEFAULT_SITE_SETTINGS.quickRecommendationProductIds,
     backInStockEnabled:
       typeof data?.backInStockEnabled === "boolean"
         ? data.backInStockEnabled

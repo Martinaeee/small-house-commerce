@@ -1710,6 +1710,7 @@ export interface AdminSiteSettings {
   newsletterEmailPlaceholder: string;
   newsletterConsentText: string;
   hideSellingPoints: boolean;
+  quickRecommendationProductIds: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -1731,6 +1732,7 @@ export interface UpdateSiteSettingsInput {
   newsletterEmailPlaceholder?: string;
   newsletterConsentText?: string;
   hideSellingPoints?: boolean;
+  quickRecommendationProductIds?: string[];
 }
 
 /** Hero appearance payload (see the backend heroStyle input contract).
