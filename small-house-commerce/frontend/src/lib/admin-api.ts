@@ -950,6 +950,30 @@ export interface AdminReturnAcceptance {
   items: AdminReturnAcceptanceItem[];
 }
 
+export type CodPaymentStatus = Extract<
+  PaymentStatus,
+  "COD_PENDING" | "COLLECTED" | "SETTLEMENT_PENDING" | "SETTLED"
+>;
+
+export interface AdminJtShipmentLabel {
+  billCode: string | null;
+  label: string | null;
+  pdfBase64: string | null;
+}
+
+export interface AdminCodStatusResult {
+  id: string;
+  paymentStatus: CodPaymentStatus;
+  payment: {
+    id: string;
+    method: string;
+    status: CodPaymentStatus;
+    amount: string;
+    reference: string | null;
+    paidAt: string | null;
+  };
+}
+
 export interface AdminShipment {
   id: string;
   carrier: string;
@@ -2597,6 +2621,26 @@ export const adminApi = {
     adminAuthedFetch(
       `/api/v1/admin/jt-cargo/shipments/${encodeURIComponent(shipmentId)}/refresh`,
       { method: "POST" },
+    ),
+
+  getJtShipmentLabel: (shipmentId: string): Promise<AdminJtShipmentLabel> =>
+    adminAuthedFetch<AdminJtShipmentLabel>(
+      `/api/v1/admin/jt-cargo/shipments/${encodeURIComponent(shipmentId)}/label`,
+      { method: "POST" },
+    ),
+
+  updateCodStatus: (
+    orderId: string,
+    input: {
+      status: CodPaymentStatus;
+      reference?: string | null;
+      note?: string;
+      paidAt?: string | null;
+    },
+  ): Promise<AdminCodStatusResult> =>
+    adminAuthedFetch<AdminCodStatusResult>(
+      `/api/v1/admin/orders/${encodeURIComponent(orderId)}/cod-status`,
+      { method: "PATCH", body: JSON.stringify(input) },
     ),
 
   recheckShippingCost: (orderId: string): Promise<AdminShippingCostRecheckReceipt> =>

@@ -1417,6 +1417,7 @@ function OrdersPageContent() {
           if (drawerRow) openDialog("confirm", drawerRow);
         }}
         canConfirm={canConfirmPerm && (drawerRow?.riskFlags.length ?? 0) === 0}
+        canReconcileCod={canConfirmPerm}
         canVerify={canConfirmPerm}
         canAssignVerification={canAssignPerm}
         canCancel={canCancelPerm}

@@ -15,6 +15,8 @@ const apiMock = vi.hoisted(() => ({
   queryOrderPayment: vi.fn(),
   refreshJtTrace: vi.fn(),
   setShipmentCost: vi.fn(),
+  getJtShipmentLabel: vi.fn(),
+  updateCodStatus: vi.fn(),
 }));
 vi.mock("@/lib/admin-api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/admin-api")>(
@@ -112,6 +114,7 @@ function renderDrawer(
   orderRow = row(),
   onChanged = vi.fn(),
   canShip = false,
+  canReconcileCod = false,
 ) {
   return render(
     <OrderDrawer
@@ -123,6 +126,7 @@ function renderDrawer(
       onAssign={vi.fn()}
       onConfirm={vi.fn()}
       canConfirm={false}
+      canReconcileCod={canReconcileCod}
       confirmBlockedReason={null}
       canHandover={false}
       canShip={canShip}
@@ -206,6 +210,64 @@ describe("OrderDrawer payment block", () => {
     renderDrawer(row({ paymentStatus: "COD_PENDING", paymentMethod: "COD", paymentChannel: null }));
 
     expect(await screen.findByText("COD")).toBeInTheDocument();
+  });
+
+  it("records COD collection from the drawer and reloads the detail", async () => {
+    apiMock.getOrder.mockResolvedValue(
+      detail({
+        payments: [
+          {
+            id: "pay-1",
+            method: "COD",
+            status: "COD_PENDING",
+            amount: "1999.00",
+            reference: null,
+            paidAt: null,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      }),
+    );
+    apiMock.updateCodStatus.mockResolvedValue({
+      id: "order-1",
+      paymentStatus: "COLLECTED",
+      payment: {
+        id: "pay-1",
+        method: "COD",
+        status: "COLLECTED",
+        amount: "1999.00",
+        reference: "REF-1",
+        paidAt: new Date().toISOString(),
+      },
+    });
+    const onChanged = vi.fn();
+    renderDrawer(
+      row({ orderStatus: "SIGNED", paymentStatus: "COD_PENDING", paymentMethod: "COD", paymentChannel: null }),
+      onChanged,
+      false,
+      true,
+    );
+
+    await userEvent.setup().click(await screen.findByTestId("cod-status-edit"));
+    await userEvent.setup().selectOptions(
+      screen.getByLabelText("orders_cod_status"),
+      "COLLECTED",
+    );
+    await userEvent.setup().type(
+      screen.getByLabelText("orders_cod_reference"),
+      "REF-1",
+    );
+    await userEvent.setup().click(
+      screen.getByRole("button", { name: "orders_cod_save" }),
+    );
+
+    await waitFor(() =>
+      expect(apiMock.updateCodStatus).toHaveBeenCalledWith("order-1", {
+        status: "COLLECTED",
+        reference: "REF-1",
+      }),
+    );
+    expect(onChanged).toHaveBeenCalled();
   });
 });
 
@@ -297,6 +359,28 @@ describe("OrderDrawer J&T trace", () => {
 
     await waitFor(() => expect(apiMock.refreshJtTrace).toHaveBeenCalledWith("ship-1"));
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("prints the Cargo label from the shipment block", async () => {
+    apiMock.getJtShipmentLabel.mockResolvedValue({
+      billCode: "JT-1",
+      label: null,
+      pdfBase64: "JVBERi0=",
+    });
+    URL.createObjectURL = vi.fn(() => "blob:label");
+    URL.revokeObjectURL = vi.fn();
+    const popup = { opener: null, location: { href: "" }, close: vi.fn() };
+    vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+    renderDrawer(row({ orderStatus: "CONFIRMED" }), vi.fn(), true);
+
+    await userEvent.setup().click(
+      await screen.findByRole("button", { name: "orders_jt_label_print" }),
+    );
+
+    await waitFor(() =>
+      expect(apiMock.getJtShipmentLabel).toHaveBeenCalledWith("ship-1"),
+    );
+    expect(popup.location.href).toBe("blob:label");
   });
 });
 

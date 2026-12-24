@@ -15,6 +15,8 @@ import {
 } from "react";
 import { OrderProcessTimes } from "@/components/admin/orders/workbench/OrderProcessTimes";
 import { JtTracePanel } from "@/components/admin/orders/workbench/JtTracePanel";
+import { JtLabelButton } from "@/components/admin/orders/workbench/JtLabelButton";
+import { CodStatusDialog } from "@/components/admin/orders/workbench/CodStatusDialog";
 import { LogisticsCostPanel } from "@/components/admin/orders/workbench/LogisticsCostPanel";
 import { VerificationChecklist } from "@/components/admin/orders/VerificationChecklist";
 import {
@@ -59,6 +61,13 @@ const CANCEL_BLOCKED = new Set<OrderStatus>([
   "SIGNED",
   "AFTER_SALES",
   "SHIPPING",
+  "RETURNED",
+  "PARTIALLY_RETURNED",
+]);
+
+const COD_STATUS_LOCKED = new Set<OrderStatus>([
+  "CANCELLED",
+  "DENIED",
   "RETURNED",
   "PARTIALLY_RETURNED",
 ]);
@@ -175,6 +184,9 @@ function OrderDetailPage(): ReactNode {
   // --- detail data ----------------------------------------------------------
 
   const [order, setOrder] = useState<AdminOrderDetail | null>(null);
+  const [codPayment, setCodPayment] = useState<
+    AdminOrderDetail["payments"][number] | null
+  >(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -341,6 +353,7 @@ function OrderDetailPage(): ReactNode {
     setShipTracking("");
     setShipProvider("");
     setShipError(null);
+    setCodPayment(null);
   }
 
   // --- ship dialog helpers ---------------------------------------------------
@@ -1317,18 +1330,30 @@ function OrderDetailPage(): ReactNode {
                         {sh.signedAt ? formatDateTime(sh.signedAt) : "—"}
                       </td>
                       <td className="px-3 py-2 text-right">
-                        {sh.status === "SHIPPING" && canShipPerm ? (
-                          <Button
-                            variant="text"
-                            onClick={() => void signShipment(sh.id)}
-                            disabled={signingShipmentId === sh.id}
-                            aria-busy={signingShipmentId === sh.id}
-                          >
-                            {signingShipmentId === sh.id
-                              ? "Signing…"
-                              : "Mark signed"}
-                          </Button>
-                        ) : null}
+                        <div className="flex items-center justify-end gap-2">
+                          {sh.trackingProvider === "JT_CARGO" &&
+                          sh.trackingNumber &&
+                          sh.status !== "CANCELLED" &&
+                          canShipPerm ? (
+                            <JtLabelButton
+                              shipmentId={sh.id}
+                              trackingNumber={sh.trackingNumber}
+                              t={t}
+                            />
+                          ) : null}
+                          {sh.status === "SHIPPING" && canShipPerm ? (
+                            <Button
+                              variant="text"
+                              onClick={() => void signShipment(sh.id)}
+                              disabled={signingShipmentId === sh.id}
+                              aria-busy={signingShipmentId === sh.id}
+                            >
+                              {signingShipmentId === sh.id
+                                ? "Signing…"
+                                : "Mark signed"}
+                            </Button>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                     {sh.trackingProvider === "JT_CARGO" ||
@@ -1517,6 +1542,7 @@ function OrderDetailPage(): ReactNode {
                     <th scope="col" className="px-3 py-2">
                       Paid at
                     </th>
+                    <th scope="col" className="px-3 py-2 text-right" />
                   </tr>
                 </thead>
                 <tbody>
@@ -1537,6 +1563,19 @@ function OrderDetailPage(): ReactNode {
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-ink-secondary">
                         {formatDateTime(payment.paidAt)}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {payment.method === "COD" &&
+                        canConfirmPerm &&
+                        !COD_STATUS_LOCKED.has(order.orderStatus) ? (
+                          <Button
+                            type="button"
+                            variant="text"
+                            onClick={() => setCodPayment(payment)}
+                          >
+                            {t("orders_cod_update")}
+                          </Button>
+                        ) : null}
                       </td>
                     </tr>
                   ))}
@@ -2287,6 +2326,21 @@ function OrderDetailPage(): ReactNode {
           </div>
         </form>
       </Dialog>
+      {codPayment ? (
+        <CodStatusDialog
+          open
+          orderId={order.id}
+          orderNumber={order.orderNumber}
+          currentStatus={codPayment.status as "COD_PENDING" | "COLLECTED" | "SETTLEMENT_PENDING" | "SETTLED"}
+          currentReference={codPayment.reference}
+          currentPaidAt={codPayment.paidAt}
+          onClose={() => setCodPayment(null)}
+          onSaved={() => {
+            setCodPayment(null);
+            setNonce((n) => n + 1);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -90,11 +90,23 @@ function fixture(
         carrierOrderNumber: 'PH100001-1',
         trackingNumber: '200000187863',
       })),
+      findUnique: vi.fn(async () => ({
+        id: 'shipment-1',
+        orderId: 'order-1',
+        status: 'SHIPPING',
+        trackingProvider: 'JT_CARGO',
+        trackingNumber: '200000187863',
+      })),
     },
   };
   const client = {
     enabled: true,
     createEnabled: true,
+    printOrder: vi.fn(async () => ({
+      billCode: '200000187863',
+      label: null,
+      pdfBase64: 'JVBERi0=',
+    })),
     createOrder: vi.fn(async () => ({
       billCode: '200000187863',
       txlogisticId: 'PH100001-1',
@@ -361,6 +373,49 @@ describe('JtCargoWaybillService.createForOrder', () => {
     const service = new JtCargoWaybillService(prisma as never, client as never);
     await expect(service.createForOrder('order-1', fullItems)).rejects.toThrow(
       /J&T Cargo waybill creation failed: bad address/,
+    );
+  });
+});
+
+describe('JtCargoWaybillService.labelForShipment', () => {
+  it('prints the PDF label for a Cargo shipment', async () => {
+    const { prisma, client } = fixture();
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+    await expect(service.labelForShipment('shipment-1')).resolves.toEqual({
+      billCode: '200000187863',
+      label: null,
+      pdfBase64: 'JVBERi0=',
+    });
+    expect(client.printOrder).toHaveBeenCalledWith('200000187863');
+  });
+
+  it.each([
+    ['another provider', { trackingProvider: 'JT_EXPRESS' }],
+    ['no waybill number', { trackingNumber: null }],
+    ['a cancelled waybill', { status: 'CANCELLED' }],
+  ])('refuses %s', async (_label, overrides) => {
+    const { prisma, client } = fixture();
+    prisma.shipment.findUnique.mockResolvedValueOnce({
+      id: 'shipment-1',
+      orderId: 'order-1',
+      status: 'SHIPPING',
+      trackingProvider: 'JT_CARGO',
+      trackingNumber: '200000187863',
+      ...overrides,
+    } as never);
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+    await expect(service.labelForShipment('shipment-1')).rejects.toThrow();
+    expect(client.printOrder).not.toHaveBeenCalled();
+  });
+
+  it('wraps a label printing failure', async () => {
+    const { prisma, client } = fixture();
+    client.printOrder.mockRejectedValueOnce(
+      new JtCargoError('BUSINESS', '145003301', 'waybill not found'),
+    );
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+    await expect(service.labelForShipment('shipment-1')).rejects.toThrow(
+      /J&T Cargo label printing failed/,
     );
   });
 });

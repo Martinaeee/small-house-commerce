@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { describe, expect, it, vi } from 'vitest';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { checkoutSchema, shipOrderSchema } from './dto/order.dto.js';
 import { idempotencyFingerprint } from './order-idempotency.js';
@@ -1935,5 +1935,129 @@ describe('OrdersService J&T service-area annotation', () => {
     const detail = await service.get('order-1');
 
     expect(detail.jtServiceArea).toBe('UNKNOWN');
+  });
+});
+
+describe('OrdersService.recordCodStatus', () => {
+  const codPayment = {
+    id: 'pay-1',
+    orderId: 'order-1',
+    method: 'COD',
+    status: 'COD_PENDING',
+    amount: new Prisma.Decimal('1999'),
+    reference: null,
+    paidAt: null,
+    createdAt: new Date('2026-12-24T00:00:00Z'),
+  };
+
+  function setup(overrides: Record<string, unknown> = {}) {
+    const harness = createHarness();
+    const { tx } = harness;
+    tx.order.findUnique.mockResolvedValue({
+      id: 'order-1',
+      orderNumber: 'PH100030',
+      orderStatus: 'SIGNED',
+      paymentStatus: 'COD_PENDING',
+      grandTotal: new Prisma.Decimal('1999'),
+      payments: [codPayment],
+      ...overrides,
+    });
+    tx.payment = {
+      findFirst: vi.fn(),
+      update: vi.fn(async (args: { data: Record<string, unknown> }) => ({
+        ...codPayment,
+        ...args.data,
+      })),
+      create: vi.fn(async (args: { data: Record<string, unknown> }) => ({
+        id: 'pay-created',
+        ...args.data,
+      })),
+    };
+    return { ...harness, tx };
+  }
+
+  it('records collection with reference and paidAt and appends payment history', async () => {
+    const { service, tx } = setup();
+    const paidAt = new Date('2026-12-24T08:00:00Z');
+    const result = await service.recordCodStatus(
+      'order-1',
+      { status: 'COLLECTED', reference: ' J&T-REF-1 ', paidAt, note: 'Remitted by rider' },
+      'op-1',
+    );
+
+    expect(tx.order.update).toHaveBeenCalledWith({
+      where: { id: 'order-1' },
+      data: { paymentStatus: 'COLLECTED' },
+    });
+    expect(tx.payment.update).toHaveBeenCalledWith({
+      where: { id: 'pay-1' },
+      data: { status: 'COLLECTED', reference: 'J&T-REF-1', paidAt },
+    });
+    expect(tx.orderStatusHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        orderId: 'order-1',
+        statusDomain: 'PAYMENT_STATUS',
+        oldStatus: 'COD_PENDING',
+        newStatus: 'COLLECTED',
+        source: 'ADMIN',
+        operatorId: 'op-1',
+      }),
+    });
+    const history = tx.orderStatusHistory.create.mock.calls.find(
+      (call) => (call[0] as { data: { statusDomain?: string } }).data.statusDomain === 'PAYMENT_STATUS',
+    )![0].data as { comment: string };
+    expect(history.comment).toContain('J&T-REF-1');
+    expect(history.comment).toContain('Remitted by rider');
+    expect(result).toMatchObject({
+      id: 'order-1',
+      paymentStatus: 'COLLECTED',
+      payment: { id: 'pay-1', status: 'COLLECTED', reference: 'J&T-REF-1' },
+    });
+  });
+
+  it('keeps the existing reference when omitted and stamps settlement time for SETTLED', async () => {
+    const { service, tx } = setup({ paymentStatus: 'SETTLEMENT_PENDING' });
+    tx.order.findUnique.mockResolvedValue({
+      id: 'order-1',
+      orderNumber: 'PH100030',
+      orderStatus: 'SIGNED',
+      paymentStatus: 'SETTLEMENT_PENDING',
+      grandTotal: new Prisma.Decimal('1999'),
+      payments: [{ ...codPayment, status: 'SETTLEMENT_PENDING', reference: 'OLD-REF' }],
+    });
+    const before = Date.now();
+    await service.recordCodStatus('order-1', { status: 'SETTLED' }, 'op-1');
+    const update = tx.payment.update.mock.calls[0]![0].data as { paidAt: Date };
+    expect(update.paidAt).toBeInstanceOf(Date);
+    expect(update.paidAt.getTime()).toBeGreaterThanOrEqual(before);
+    expect(tx.payment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ reference: 'OLD-REF' }),
+      }),
+    );
+  });
+
+  it('rejects a non-COD order and terminal orders', async () => {
+    const online = setup({
+      payments: [{ ...codPayment, method: 'SUNRATE', status: 'PAID' }],
+    });
+    await expect(
+      online.service.recordCodStatus('order-1', { status: 'COLLECTED' }, 'op-1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(online.tx.payment.update).not.toHaveBeenCalled();
+
+    const cancelled = setup({ orderStatus: 'CANCELLED' });
+    await expect(
+      cancelled.service.recordCodStatus('order-1', { status: 'COLLECTED' }, 'op-1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(cancelled.tx.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 for an unknown order', async () => {
+    const { service, tx } = setup();
+    tx.order.findUnique.mockResolvedValue(null);
+    await expect(
+      service.recordCodStatus('missing', { status: 'COLLECTED' }, 'op-1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

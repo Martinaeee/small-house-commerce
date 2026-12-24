@@ -36,6 +36,7 @@ import {
   assignOrderSchema,
   adminCheckoutSchema,
   cancelOrderSchema,
+  codStatusSchema,
   confirmDecisionSchema,
   editOrderSchema,
   mergeOrdersSchema,
@@ -51,6 +52,7 @@ import {
   type AssignOrderInput,
   type AdminCheckoutInput,
   type CancelOrderInput,
+  type CodStatusInput,
   type ConfirmDecisionInput,
   type EditOrderInput,
   type LogisticsEventInput,
@@ -410,6 +412,17 @@ export class AdminOrdersController {
     @CurrentUser() user: { userId: string },
   ) {
     return this.ordersService.sign(id, shipmentId, user.userId);
+  }
+
+  /** Manual COD collection/settlement reconciliation. */
+  @Patch(':id/cod-status')
+  @Permissions('ORDER_CONFIRM')
+  recordCodStatus(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(codStatusSchema)) body: CodStatusInput,
+    @CurrentUser() user: { userId: string },
+  ) {
+    return this.ordersService.recordCodStatus(id, body, user.userId);
   }
 
   /** Records (or clears) what the carrier actually charged for one parcel. */

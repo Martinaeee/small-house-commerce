@@ -322,6 +322,48 @@ export class JtCargoWaybillService {
     }
   }
 
+  async labelForShipment(shipmentId: string) {
+    const shipment = await this.prisma.shipment.findUnique({
+      where: { id: shipmentId },
+      select: {
+        id: true,
+        status: true,
+        trackingProvider: true,
+        trackingNumber: true,
+      },
+    });
+    if (
+      !shipment ||
+      shipment.trackingProvider !== 'JT_CARGO' ||
+      !shipment.trackingNumber
+    ) {
+      throw new BadRequestException(
+        'Only a J&T Cargo shipment with a waybill number can print a label',
+      );
+    }
+    if (shipment.status === 'CANCELLED') {
+      throw new BadRequestException(
+        'Cancelled J&T Cargo waybill cannot print a label',
+      );
+    }
+    try {
+      const result = await this.client.printOrder(shipment.trackingNumber);
+      if (!result.pdfBase64 && !result.label) {
+        throw new BadRequestException('J&T Cargo returned no label');
+      }
+      return {
+        billCode: result.billCode ?? shipment.trackingNumber,
+        label: result.label ?? null,
+        pdfBase64: result.pdfBase64 ?? null,
+      };
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      throw new BadRequestException(
+        `J&T Cargo label printing failed: ${(error as Error).message}`,
+      );
+    }
+  }
+
   async cancelForShipment(orderId: string, shipmentId: string, reason: string) {
     if (!this.client.createEnabled) {
       throw new BadRequestException('J&T Cargo integration is not enabled');

@@ -57,7 +57,7 @@ import {
   type OrderItemSnapshotWrite,
 } from './order-item-snapshot.js';
 import type { BulkOrdersInput } from './dto/order-workbench.dto.js';
-import { checkoutSchema, type CancelReasonCode, type CheckoutInput, type EditOrderInput, type MergeOrdersInput, type OrderQuery, type ShipOrderInput } from './dto/order.dto.js';
+import { checkoutSchema, type CancelReasonCode, type CheckoutInput, type CodStatusInput, type EditOrderInput, type MergeOrdersInput, type OrderQuery, type ShipOrderInput } from './dto/order.dto.js';
 import { persistConvertedDraft } from '../checkout-drafts/converted-draft.js';
 import { idempotencyFingerprint } from './order-idempotency.js';
 import { signShipmentWithin } from './sign-shipment.js';
@@ -1954,6 +1954,108 @@ export class OrdersService {
   }
 
   // --- Order workbench operations (2026-09-18 spec) ------------------------
+
+  /**
+   * Manual COD reconciliation: the carrier/bank statement is the source of
+   * truth, so an operator records the collection or settlement here. Order
+   * and payment rows share one status; every edit leaves a PAYMENT_STATUS
+   * history entry with the operator and reference.
+   */
+  async recordCodStatus(
+    orderId: string,
+    input: CodStatusInput,
+    operatorId: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        include: { payments: { orderBy: { createdAt: 'asc' } } },
+      });
+      if (!order) throw new NotFoundException('Order not found');
+      if (
+        ['CANCELLED', 'DENIED', 'RETURNED', 'PARTIALLY_RETURNED'].includes(
+          order.orderStatus,
+        )
+      ) {
+        throw new BadRequestException(
+          `COD status cannot be changed for an order that is ${order.orderStatus}`,
+        );
+      }
+      const codPayment = order.payments.find((payment) => payment.method === 'COD');
+      if (!codPayment && order.payments.length > 0) {
+        throw new BadRequestException('Only COD orders have a COD collection status');
+      }
+
+      const reference =
+        input.reference === undefined
+          ? (codPayment?.reference ?? null)
+          : input.reference?.trim() || null;
+      const paidAt =
+        input.paidAt !== undefined
+          ? input.paidAt
+          : input.status === 'COLLECTED' || input.status === 'SETTLED'
+            ? new Date()
+            : (codPayment?.paidAt ?? null);
+
+      await tx.order.update({
+        where: { id: orderId },
+        data: { paymentStatus: input.status },
+      });
+      const payment = codPayment
+        ? await tx.payment.update({
+            where: { id: codPayment.id },
+            data: { status: input.status, reference, paidAt },
+          })
+        : await tx.payment.create({
+            data: {
+              orderId,
+              method: 'COD',
+              status: input.status,
+              amount: order.grandTotal,
+              reference,
+              paidAt,
+            },
+          });
+
+      const label = {
+        COD_PENDING: 'COD pending',
+        COLLECTED: 'COD collected',
+        SETTLEMENT_PENDING: 'COD awaiting settlement',
+        SETTLED: 'COD settled',
+      }[input.status];
+      const comment = [
+        label,
+        reference ? `Ref: ${reference}` : null,
+        input.note?.trim() || null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      await tx.orderStatusHistory.create({
+        data: {
+          orderId,
+          statusDomain: 'PAYMENT_STATUS',
+          oldStatus: order.paymentStatus,
+          newStatus: input.status,
+          source: 'ADMIN',
+          operatorId,
+          comment,
+        },
+      });
+      return {
+        id: orderId,
+        paymentStatus: input.status,
+        payment: {
+          id: payment.id,
+          method: payment.method,
+          status: payment.status,
+          amount: payment.amount,
+          reference: payment.reference,
+          paidAt: payment.paidAt,
+        },
+      };
+    });
+  }
 
   /** Users eligible as customer-service assignees (all ACTIVE admins). */
   async assignees() {

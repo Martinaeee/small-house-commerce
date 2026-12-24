@@ -153,4 +153,42 @@ describe("adminApi J&T trace", () => {
     );
     expect(body.trackingProvider).toBe("JT_CARGO");
   });
+
+  it("fetches a Cargo shipment label through the shipment label endpoint", async () => {
+    authMock.fetch.mockResolvedValueOnce({
+      billCode: "200005137575",
+      label: null,
+      pdfBase64: "JVBERi0=",
+    });
+
+    const label = await adminApi.getJtShipmentLabel("ship/1");
+
+    expect(authMock.fetch).toHaveBeenCalledWith(
+      "/api/v1/admin/jt-cargo/shipments/ship%2F1/label",
+      { method: "POST" },
+    );
+    expect(label.billCode).toBe("200005137575");
+  });
+
+  it("records COD status with a PATCH body", async () => {
+    authMock.fetch.mockResolvedValueOnce({ id: "order-1", paymentStatus: "COLLECTED" });
+
+    await adminApi.updateCodStatus("order/1", {
+      status: "COLLECTED",
+      reference: "REF-1",
+      note: "Rider remitted",
+    });
+
+    expect(authMock.fetch).toHaveBeenCalledWith(
+      "/api/v1/admin/orders/order%2F1/cod-status",
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          status: "COLLECTED",
+          reference: "REF-1",
+          note: "Rider remitted",
+        }),
+      },
+    );
+  });
 });

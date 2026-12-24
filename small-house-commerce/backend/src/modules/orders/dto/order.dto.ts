@@ -263,6 +263,22 @@ export const cancelOrderSchema = z
   });
 export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
 
+export const COD_PAYMENT_STATUSES = [
+  'COD_PENDING',
+  'COLLECTED',
+  'SETTLEMENT_PENDING',
+  'SETTLED',
+] as const;
+export const codStatusSchema = z
+  .object({
+    status: z.enum(COD_PAYMENT_STATUSES),
+    reference: z.string().trim().max(120).nullable().optional(),
+    note: z.string().trim().max(500).optional(),
+    paidAt: z.coerce.date().nullable().optional(),
+  })
+  .strict();
+export type CodStatusInput = z.infer<typeof codStatusSchema>;
+
 // Optional on purpose: the legacy confirm call posts NO body at all (plain
 // order confirm); RPT/RECHECK review decisions send { decision, note? }.
 export const confirmDecisionSchema = z

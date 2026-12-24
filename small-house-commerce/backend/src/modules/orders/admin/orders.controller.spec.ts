@@ -14,6 +14,7 @@ function harness(has: (...args: string[]) => Promise<boolean>) {
     updateStatus: vi.fn(async () => ({})),
     list: vi.fn(async () => ({ items: [], total: 0 })),
     get: vi.fn(async () => ({})),
+    recordCodStatus: vi.fn(async () => ({})),
   };
   const verification = {} as never;
   const permissions = { has: vi.fn(has), hasRole: vi.fn(async () => false) };
@@ -204,5 +205,31 @@ describe('AdminOrdersController permission rules', () => {
     await expect(
       controller.recheckShippingCost('order-1', USER),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('records COD status with ORDER_CONFIRM and delegates to the service', async () => {
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        AdminOrdersController.prototype.recordCodStatus,
+      ),
+    ).toEqual(['ORDER_CONFIRM']);
+    expect(
+      Reflect.getMetadata(
+        PATH_METADATA,
+        AdminOrdersController.prototype.recordCodStatus,
+      ),
+    ).toBe(':id/cod-status');
+    expect(
+      Reflect.getMetadata(
+        METHOD_METADATA,
+        AdminOrdersController.prototype.recordCodStatus,
+      ),
+    ).toBe(RequestMethod.PATCH);
+
+    const { controller, orders } = harness(() => Promise.resolve(true));
+    const input = { status: 'COLLECTED' as const, reference: 'REF-1' };
+    await controller.recordCodStatus('order-1', input as never, USER);
+    expect(orders.recordCodStatus).toHaveBeenCalledWith('order-1', input, USER.userId);
   });
 });

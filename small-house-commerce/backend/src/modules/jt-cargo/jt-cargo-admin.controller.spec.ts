@@ -55,14 +55,22 @@ function setup(trackingProvider = 'JT_CARGO') {
     },
     orderNote: { create: vi.fn(async () => ({})) },
   };
+  const waybill = {
+    labelForShipment: vi.fn(async (_shipmentId: string) => ({
+      billCode: '200000187863',
+      label: null,
+      pdfBase64: 'JVBERi0=',
+    })),
+  };
   const controller = new JtCargoAdminController(
     scheduler as never,
     prisma as never,
     costScheduler as never,
     undefined,
     expressScheduler as never,
+    waybill as never,
   );
-  return { controller, scheduler, expressScheduler, costScheduler, prisma };
+  return { controller, scheduler, expressScheduler, costScheduler, prisma, waybill };
 }
 
 afterEach(() => {
@@ -110,6 +118,20 @@ describe('JtCargoAdminController', () => {
     });
     expect(Reflect.getMetadata(PATH_METADATA, refresh)).toBe('shipments/:shipmentId/refresh');
     expect(Reflect.getMetadata(METHOD_METADATA, refresh)).toBe(RequestMethod.POST);
+  });
+
+  it('prints a shipment label with the shipment permission', async () => {
+    const { label } = JtCargoAdminController.prototype;
+    expect(Reflect.getMetadata(PATH_METADATA, label)).toBe('shipments/:shipmentId/label');
+    expect(Reflect.getMetadata(METHOD_METADATA, label)).toBe(RequestMethod.POST);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, label)).toEqual(['SHIPMENT_CREATE']);
+    const { controller, waybill } = setup();
+    await expect(controller.label('shipment-synthetic')).resolves.toEqual({
+      billCode: '200000187863',
+      label: null,
+      pdfBase64: 'JVBERi0=',
+    });
+    expect(waybill.labelForShipment).toHaveBeenCalledWith('shipment-synthetic');
   });
 
   it('returns trace health at the top level and cost/express health nested', async () => {

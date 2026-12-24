@@ -13,6 +13,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { Permissions } from '../auth/permissions.decorator.js';
 import { PermissionsGuard } from '../auth/permissions.guard.js';
 import { JtCostScheduler } from './jt-cost.scheduler.js';
+import { JtCargoWaybillService } from './jt-cargo-waybill.service.js';
 import { JtExpressTraceScheduler } from './jt-express-trace.scheduler.js';
 import { JtServiceAreaService } from './jt-service-area.service.js';
 import { JtTraceScheduler } from './jt-trace.scheduler.js';
@@ -27,6 +28,7 @@ export class JtCargoAdminController {
     private readonly costScheduler: JtCostScheduler,
     @Optional() private readonly serviceArea?: JtServiceAreaService,
     @Optional() private readonly expressScheduler?: JtExpressTraceScheduler,
+    @Optional() private readonly waybill?: JtCargoWaybillService,
   ) {}
 
   @Get('health')
@@ -52,6 +54,15 @@ export class JtCargoAdminController {
     }
     await this.serviceArea.refresh();
     return this.serviceArea.health();
+  }
+
+  @Post('shipments/:shipmentId/label')
+  @Permissions('SHIPMENT_CREATE')
+  label(@Param('shipmentId') shipmentId: string) {
+    if (!this.waybill) {
+      throw new ServiceUnavailableException('J&T Cargo label printing is not configured');
+    }
+    return this.waybill.labelForShipment(shipmentId);
   }
 
   @Post('shipments/:shipmentId/refresh')

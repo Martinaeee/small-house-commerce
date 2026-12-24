@@ -26,6 +26,8 @@ import { useCustomerHistory } from "./useCustomerHistory";
 import { LogisticsEventDialog } from "./LogisticsEventDialog";
 import { ReturnAcceptanceDialog } from "./ReturnAcceptanceDialog";
 import { JtTracePanel } from "./JtTracePanel";
+import { JtLabelButton } from "./JtLabelButton";
+import { CodStatusDialog } from "./CodStatusDialog";
 import { LogisticsCostPanel } from "./LogisticsCostPanel";
 import { LOGISTICS_STATUS_KEYS } from "./logistics-labels";
 
@@ -41,6 +43,7 @@ export interface OrderDrawerProps {
   onAssign: () => void;
   onConfirm: () => void;
   canConfirm: boolean;
+  canReconcileCod?: boolean;
   canVerify?: boolean;
   canAssignVerification?: boolean;
   canCancel?: boolean;
@@ -89,6 +92,7 @@ export function OrderDrawer({
   onAssign,
   onConfirm,
   canConfirm,
+  canReconcileCod = false,
   canVerify = true,
   canAssignVerification = true,
   canCancel = false,
@@ -149,6 +153,7 @@ export function OrderDrawer({
     ok: boolean;
   }>({ busy: false, message: null, ok: false });
   const [returnOpen, setReturnOpen] = useState(false);
+  const [codDialogOpen, setCodDialogOpen] = useState(false);
 
   // A pending online payment is only late compared with the clock, so the
   // comparison happens in an effect rather than during render.
@@ -350,6 +355,12 @@ export function OrderDrawer({
 
   const attempts = fulfillmentForOrder?.detail.sunrateAttempts ?? [];
   const paymentMethod = row ? paymentMethodLabel(row) : "";
+  const codPayment = fulfillmentForOrder?.detail.payments.find(
+    (payment) => payment.method === "COD",
+  );
+  const codTerminal = ["CANCELLED", "DENIED", "RETURNED", "PARTIALLY_RETURNED"].includes(
+    displayStatus,
+  );
 
   const tabs: { key: DrawerTab; label: string }[] = [    { key: "overview", label: t("orders_drawer_overview") },
     { key: "verify", label: t("orders_drawer_verify") },
@@ -620,6 +631,30 @@ export function OrderDrawer({
                     {t("orders_payment_awaiting_30m")}
                   </p>
                 ) : null}
+                {codPayment ? (
+                  <div className="mt-2 space-y-1 text-[11.5px] text-ink-secondary">
+                    {codPayment.reference ? (
+                      <p>
+                        {t("orders_cod_reference")}: {codPayment.reference}
+                      </p>
+                    ) : null}
+                    {codPayment.paidAt ? (
+                      <p>
+                        {t("orders_cod_paid_at")}: {fullDateTime(codPayment.paidAt)}
+                      </p>
+                    ) : null}
+                    {canReconcileCod && !codTerminal ? (
+                      <button
+                        type="button"
+                        data-testid="cod-status-edit"
+                        onClick={() => setCodDialogOpen(true)}
+                        className="rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-cta hover:bg-primary-light/40"
+                      >
+                        {t("orders_cod_update")}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
                 {attempts.length > 0 ? (
                   <ul className="mt-2 space-y-2" data-testid="payment-attempts">
                     {attempts.map((attempt, index) => (
@@ -889,6 +924,16 @@ export function OrderDrawer({
                                 <span className="flex items-center gap-2 tabular-nums">
                                   {shipment.items.reduce((sum, item) => sum + item.quantity, 0)}{" "}
                                   {t("orders_shipment_items")}
+                                  {canShip &&
+                                  shipment.trackingProvider === "JT_CARGO" &&
+                                  shipment.trackingNumber &&
+                                  shipment.status !== "CANCELLED" ? (
+                                    <JtLabelButton
+                                      shipmentId={shipment.id}
+                                      trackingNumber={shipment.trackingNumber}
+                                      t={t}
+                                    />
+                                  ) : null}
                                   {canShip ? (
                                     <button
                                       type="button"
@@ -1203,6 +1248,23 @@ export function OrderDrawer({
           detail={fulfillmentForOrder.detail}
           onClose={() => setReturnOpen(false)}
           onDone={() => {
+            setFulfillmentVersion((version) => version + 1);
+            onChanged?.();
+          }}
+        />
+      ) : null}
+
+      {codPayment && codDialogOpen ? (
+        <CodStatusDialog
+          open
+          orderId={row.id}
+          orderNumber={row.orderNumber}
+          currentStatus={codPayment.status as "COD_PENDING" | "COLLECTED" | "SETTLEMENT_PENDING" | "SETTLED"}
+          currentReference={codPayment.reference}
+          currentPaidAt={codPayment.paidAt}
+          onClose={() => setCodDialogOpen(false)}
+          onSaved={() => {
+            setCodDialogOpen(false);
             setFulfillmentVersion((version) => version + 1);
             onChanged?.();
           }}
