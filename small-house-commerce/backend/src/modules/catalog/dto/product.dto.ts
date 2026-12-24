@@ -220,7 +220,8 @@ export const storefrontProductQuerySchema = z.object({
   maxPrice: z.coerce.number().nonnegative().optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().min(1).max(48).default(24),
-  // Homepage "Recently Viewed": ordered id batch lookup (max 12).
+  // Ordered id batch lookup shared by Recently Viewed (max 8) and the PDP
+  // quick-recommendation pool (max 24).
   ids: z
     .preprocess(
       (value) =>
@@ -230,7 +231,7 @@ export const storefrontProductQuerySchema = z.object({
               .map((part) => part.trim())
               .filter(Boolean)
           : value,
-      z.array(z.string().uuid()).max(12),
+      z.array(z.string().uuid()).max(24),
     )
     .optional(),
 });

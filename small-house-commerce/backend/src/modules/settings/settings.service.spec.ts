@@ -137,6 +137,7 @@ describe.skipIf(!database)('SettingsService newsletter surface', () => {
         newsletterPopupEnabled: false,
         newsletterPopupDelaySeconds: 5,
         newsletterBandEnabled: true,
+        quickRecommendationProductIds: [],
       },
     });
   });
@@ -157,6 +158,7 @@ describe.skipIf(!database)('SettingsService newsletter surface', () => {
         newsletterPopupEnabled: false,
         newsletterPopupDelaySeconds: 5,
         newsletterBandEnabled: true,
+        quickRecommendationProductIds: [],
       },
     });
     await prisma.$disconnect();
@@ -210,5 +212,109 @@ describe.skipIf(!database)('SettingsService newsletter surface', () => {
       newsletterEmailPlaceholder: 'name@example.com',
       newsletterConsentText: 'Occasional emails. Unsubscribe anytime.',
     });
+  });
+});
+
+describe('SettingsService quick recommendation pool', () => {
+  const ids = [
+    '11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+  ];
+
+  function settingsWith(prisma: PrismaService) {
+    return new SettingsService(
+      prisma,
+      new ConfigService({ app: { isProduction: false } }),
+    );
+  }
+
+  it('projects the ordered product id pool on the public payload', async () => {
+    const row = {
+      messengerUrl: '',
+      supportEmail: 'support@luwag.ph',
+      supportPhone: '',
+      supportHours: 'Mon–Sat, 9am–6pm (PHT)',
+      newsletterBandEnabled: true,
+      newsletterPopupEnabled: false,
+      newsletterPopupDelaySeconds: 5,
+      newsletterOfferTitle: '',
+      newsletterOfferBody: '',
+      newsletterEyebrow: 'The LUWAG edit',
+      newsletterFormTitle: 'Subscribe by email',
+      newsletterEmailPlaceholder: 'Your email address',
+      newsletterConsentText: 'Unsubscribe anytime.',
+      hideSellingPoints: false,
+      quickRecommendationProductIds: ids,
+    };
+    const prisma = {
+      siteSetting: { findUnique: vi.fn().mockResolvedValue(row) },
+      newsletterPromotion: { findFirst: vi.fn().mockResolvedValue(null) },
+    } as unknown as PrismaService;
+
+    await expect(settingsWith(prisma).getPublic()).resolves.toMatchObject({
+      quickRecommendationProductIds: ids,
+    });
+  });
+
+  it('rejects ids that are missing or not ACTIVE without saving', async () => {
+    const prisma = {
+      product: {
+        findMany: vi.fn().mockResolvedValue([{ id: ids[0] }]),
+      },
+      siteSetting: {
+        upsert: vi.fn(),
+      },
+    } as unknown as PrismaService;
+
+    await expect(
+      settingsWith(prisma).update({
+        messengerUrl: '',
+        quickRecommendationProductIds: ids,
+      } as never),
+    ).rejects.toThrow('快速推荐商品');
+    expect(prisma.siteSetting.upsert).not.toHaveBeenCalled();
+  });
+
+  it('persists a validated ordered pool and clears it when saved empty', async () => {
+    const findMany = vi.fn().mockResolvedValue([{ id: ids[1] }, { id: ids[0] }]);
+    const prisma = {
+      product: {
+        findMany,
+      },
+      siteSetting: {
+        upsert: vi.fn().mockResolvedValue({}),
+        findUnique: vi.fn().mockResolvedValue({
+          quickRecommendationProductIds: [...ids].reverse(),
+        }),
+      },
+    } as unknown as PrismaService;
+
+    await settingsWith(prisma).update({
+      messengerUrl: '',
+      quickRecommendationProductIds: ids,
+    } as never);
+    expect(prisma.product.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ids }, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    expect(prisma.siteSetting.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({
+          quickRecommendationProductIds: ids,
+        }),
+      }),
+    );
+
+    findMany.mockClear();
+    await settingsWith(prisma).update({
+      messengerUrl: '',
+      quickRecommendationProductIds: [],
+    } as never);
+    expect(findMany).not.toHaveBeenCalled();
+    expect(prisma.siteSetting.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({ quickRecommendationProductIds: [] }),
+      }),
+    );
   });
 });

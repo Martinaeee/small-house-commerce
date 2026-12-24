@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { COMPANY_INFO } from "@/lib/company-info";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 const SECTIONS = [
   {
     title: "About these terms",
-    body: "By placing an order on luwag.shop you agree to these terms. The store is operated by LUWAG, an online furniture store for Filipino homes; our operating company is registered in Hong Kong SAR, and orders in the Philippines are fulfilled and supported locally from Bulacan.",
+    body: `By placing an order on luwag.shop you agree to these terms. The store is operated by LUWAG, an online furniture store for Filipino homes. Our operating company is ${COMPANY_INFO.nameEn} (${COMPANY_INFO.nameZh}), registered in Hong Kong SAR at ${COMPANY_INFO.addressEn} (${COMPANY_INFO.addressZh}). Orders in the Philippines are fulfilled and supported locally from Bulacan.`,
   },
   {
     title: "Orders",
@@ -39,11 +40,11 @@ const SECTIONS = [
   },
   {
     title: "Governing law",
-    body: "These terms are governed by the laws of Hong Kong SAR, where our operating company is registered. Deliveries made within the Philippines remain subject to applicable Philippine consumer-protection regulations, and any dispute is first handled by our customer support team using the contact details below.",
+    body: `These terms are governed by the laws of Hong Kong SAR, where ${COMPANY_INFO.nameEn} is registered. Deliveries made within the Philippines remain subject to applicable Philippine consumer-protection regulations, and any dispute is first handled by our customer support team using the contact details below.`,
   },
   {
     title: "Contact",
-    body: "Questions about these terms — email hello@luwag.shop or call 0935 977 7504 (Mon–Sat, 9:00 AM–6:00 PM PHT).",
+    body: `Questions about these terms — email hello@luwag.shop or call 0935 977 7504 (Mon–Sat, 9:00 AM–6:00 PM PHT). Registered office: ${COMPANY_INFO.nameEn}, ${COMPANY_INFO.addressEn} (${COMPANY_INFO.addressZh}); Business Registration No. ${COMPANY_INFO.brNumber}.`,
   },
 ];
 

@@ -6,6 +6,8 @@ import SiteSettingsPage from "./page";
 const apiMock = vi.hoisted(() => ({
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
+  listProducts: vi.fn(),
+  getProduct: vi.fn(),
 }));
 vi.mock("@/lib/admin-api", () => ({ adminApi: apiMock }));
 vi.mock("@/lib/admin-i18n", () => ({
@@ -35,6 +37,8 @@ const settings = {
 beforeEach(() => {
   vi.clearAllMocks();
   apiMock.getSettings.mockResolvedValue(settings);
+  apiMock.listProducts.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 50 });
+  apiMock.getProduct.mockReset();
   apiMock.updateSettings.mockResolvedValue({
     ...settings,
     newsletterPopupEnabled: true,
@@ -97,6 +101,7 @@ describe("SiteSettingsPage newsletter fields", () => {
         newsletterEmailPlaceholder: "Your email address",
         newsletterConsentText:
           "By subscribing, you agree to receive LUWAG offers and updates. Unsubscribe anytime.",
+        quickRecommendationProductIds: [],
       }),
     );
   });
@@ -123,6 +128,59 @@ describe("SiteSettingsPage newsletter fields", () => {
     expect(
       screen.getByRole("link", { name: "settings_footer_handoff_link" }),
     ).toHaveAttribute("href", "/admin/storefront-shell?tab=footer");
+  });
+
+  it("reorders and removes quick recommendation products before saving", async () => {
+    const products = ["pool-a", "pool-b", "pool-c"].map((id) => ({
+      id, name: `Pool ${id.slice(-1).toUpperCase()}`, slug: id, productCode: id.toUpperCase(),
+      images: [], variants: [],
+    }));
+    apiMock.getSettings.mockResolvedValue({
+      ...settings,
+      quickRecommendationProductIds: products.map((product) => product.id),
+    });
+    apiMock.listProducts.mockResolvedValue({ items: products, total: 3, page: 1, pageSize: 50 });
+    apiMock.updateSettings.mockImplementation(async (input: { quickRecommendationProductIds: string[] }) => ({
+      ...settings,
+      ...input,
+    }));
+    const user = userEvent.setup();
+    render(<SiteSettingsPage />);
+
+    await screen.findByText("Pool A");
+    await user.click(screen.getByRole("button", { name: "下移 Pool A" }));
+    await user.click(screen.getByRole("button", { name: "移除 Pool C" }));
+    await user.click(screen.getByRole("button", { name: "保存设置" }));
+
+    await waitFor(() => expect(apiMock.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ quickRecommendationProductIds: ["pool-b", "pool-a"] }),
+    ));
+  });
+
+  it("adds a product from the shared picker to the quick recommendation pool", async () => {
+    const product = {
+      id: "pool-c", name: "Pool C", slug: "pool-c", productCode: "POOL-C",
+      images: [], variants: [],
+    };
+    apiMock.getSettings.mockResolvedValue({
+      ...settings,
+      quickRecommendationProductIds: [],
+    });
+    apiMock.listProducts.mockResolvedValue({ items: [product], total: 1, page: 1, pageSize: 50 });
+    apiMock.updateSettings.mockResolvedValue({
+      ...settings,
+      quickRecommendationProductIds: ["pool-c"],
+    });
+    const user = userEvent.setup();
+    render(<SiteSettingsPage />);
+
+    await user.click(await screen.findByRole("button", { name: "添加商品" }));
+    await user.click(await screen.findByRole("button", { name: "Pool C" }));
+    await user.click(screen.getByRole("button", { name: "保存设置" }));
+
+    await waitFor(() => expect(apiMock.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ quickRecommendationProductIds: ["pool-c"] }),
+    ));
   });
 
   it("rejects blank required newsletter copy before calling the API", async () => {

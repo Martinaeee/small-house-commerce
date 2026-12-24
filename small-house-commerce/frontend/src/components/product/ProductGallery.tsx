@@ -13,23 +13,12 @@ interface Props {
   active: number;
   onSelect: (index: number) => void;
   onOpenLightbox: (index: number) => void;
-  /** True while another layer (lightbox, drawer, dialog) covers the gallery. */
-  paused?: boolean;
 }
 
 /** A tap that moved the track more than this is a swipe, not an open. */
 const CLICK_SUPPRESS_PX = 8;
 /** Wait for the momentum scroll to settle before reporting the new index. */
 const SCROLL_SETTLE_MS = 100;
-/** How long each gallery frame stays on screen before advancing on its own. */
-export const GALLERY_AUTO_ROTATE_MS = 4000;
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
 
 /** Play glyph for video gallery entries. */
 function PlayBadge() {
@@ -115,53 +104,18 @@ function revealThumbnail(track: HTMLDivElement, index: number) {
  * Gallery entries can be photos or short videos — only the active video is
  * mounted, with a play badge until its inline preview starts playing.
  */
-export function ProductGallery({ images, active, onSelect, onOpenLightbox, paused = false }: Props) {
+export function ProductGallery({ images, active, onSelect, onOpenLightbox }: Props) {
   const desktop = useDesktopViewport();
   const hasRealImages = images.length > 0 && images.some((image) => image.url);
   const thumbsRef = useRef<HTMLDivElement>(null);
   const thumbPrevRef = useRef<HTMLButtonElement>(null);
   const thumbNextRef = useRef<HTMLButtonElement>(null);
   const activeRef = useRef(active);
-  const onSelectRef = useRef(onSelect);
   const [thumbScroll, setThumbScroll] = useState({ left: false, right: false });
-
-  useEffect(() => {
-    onSelectRef.current = onSelect;
-  }, [onSelect]);
 
   useEffect(() => {
     activeRef.current = active;
   }, [active]);
-
-  useEffect(() => {
-    if (paused || images.length <= 1 || images[active]?.type === "VIDEO") return;
-    if (prefersReducedMotion()) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const clear = () => {
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const schedule = () => {
-      clear();
-      if (document.visibilityState === "hidden") return;
-      timer = setTimeout(() => {
-        timer = null;
-        if (document.visibilityState === "hidden") return;
-        const count = images.length;
-        if (count <= 1) return;
-        const current = Math.min(Math.max(0, activeRef.current), count - 1);
-        onSelectRef.current((current + 1) % count);
-      }, GALLERY_AUTO_ROTATE_MS);
-    };
-    schedule();
-    document.addEventListener("visibilitychange", schedule);
-    return () => {
-      clear();
-      document.removeEventListener("visibilitychange", schedule);
-    };
-  }, [active, images, paused]);
 
   useEffect(() => {
     const track = thumbsRef.current;
@@ -332,8 +286,8 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, pause
         ))}
       </div>
       {images.length > 1 && (
-        // JD-style position pill: phones lost the thumbnail strip, so this
-        // tells the shopper where they are in the gallery.
+        // JD-style position pill over the photo, useful when the strip below
+        // has scrolled out of view.
         <span
           data-testid="gallery-counter"
           className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-ink/60 px-2.5 py-1 text-xs font-medium leading-none text-white lg:hidden"
@@ -354,7 +308,7 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, pause
       </div>
 
       {images.length > 1 && (
-        <div data-testid="gallery-thumbs" className="relative mt-3 hidden min-w-0 lg:flex">
+        <div data-testid="gallery-thumbs" className="relative mt-3 flex min-w-0">
           <div
             ref={thumbsRef}
             data-testid="gallery-thumbs-track"
@@ -367,7 +321,7 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, pause
                 onClick={() => onSelect(index)}
                 aria-label={`View media ${index + 1}`}
                 aria-current={index === active ? "true" : undefined}
-                className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-md border-2 transition-colors sm:h-20 sm:w-20 ${
+                className={`relative h-12 w-12 shrink-0 overflow-hidden rounded-md border-2 transition-colors sm:h-20 sm:w-20 ${
                   index === active ? "border-cta" : "border-border hover:border-primary"
                 }`}
               >
@@ -382,7 +336,7 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, pause
               </button>
             ))}
           </div>
-          {thumbScroll.left && (
+          {desktop && thumbScroll.left && (
             <button
               ref={thumbPrevRef}
               type="button"
@@ -395,7 +349,7 @@ export function ProductGallery({ images, active, onSelect, onOpenLightbox, pause
               </svg>
             </button>
           )}
-          {thumbScroll.right && (
+          {desktop && thumbScroll.right && (
             <button
               ref={thumbNextRef}
               type="button"

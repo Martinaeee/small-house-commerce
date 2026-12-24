@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import type { Product } from "@/lib/api";
+import { api, type Product } from "@/lib/api";
+import { useSiteSettings } from "@/components/site/SiteSettingsProvider";
 import { useCart } from "@/components/cart/CartContext";
 import { useCartRecommendations, defaultAddSku, quickAddEligible, discountPct } from "@/lib/useCartRecommendations";
 import { addToCartEvent, emitCommerceEvent } from "@/lib/commerce-events";
@@ -15,6 +16,7 @@ import styles from "./PdpMobile.module.css";
 
 /** Three compact cards fit one phone screen without becoming a second product rail. */
 const QUICK_TAKE = 3;
+export const QUICK_RECOMMENDATION_CURSOR_KEY = "luwag:pdp-quick-recommendations:cursor";
 
 function lowestPrice(product: Product): number | null {
   const prices = product.variants
@@ -34,26 +36,73 @@ export function PdpQuickRecommendations({ currentProduct, fallback }: {
   fallback: Product[];
 }): ReactNode {
   const { cart, addItem, openPicker } = useCart();
+  const settings = useSiteSettings();
   const desktop = useDesktopViewport();
   const fromCart = useCartRecommendations(cart, QUICK_TAKE, true);
   const [busySlug, setBusySlug] = useState<string | null>(null);
   const [addedSlug, setAddedSlug] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
   const alive = useRef(true);
+  const poolKey = (settings.quickRecommendationProductIds ?? []).join(",");
+  const [poolState, setPoolState] = useState<{ key: string; products: Product[] } | null>(null);
+  const [poolStart, setPoolStart] = useState<number | null>(null);
+  const rotatedKeyRef = useRef<string | null>(null);
+  const visitKey = `${currentProduct.id}:${poolKey}`;
+  const poolProducts = poolState?.key === poolKey ? poolState.products : null;
+
+  useEffect(() => {
+    rotatedKeyRef.current = null;
+    if (!poolKey) return;
+    let cancelled = false;
+    api.getProductsByIds(poolKey.split(","))
+      .then(result => { if (!cancelled) setPoolState({ key: poolKey, products: result.items }); })
+      .catch(() => { if (!cancelled) setPoolState({ key: poolKey, products: [] }); });
+    return () => { cancelled = true; };
+  }, [poolKey]);
+
+  useEffect(() => {
+    if (!poolKey || !poolProducts || poolProducts.length === 0) return;
+    if (rotatedKeyRef.current === visitKey) return;
+    rotatedKeyRef.current = visitKey;
+    let start = 0;
+    try {
+      const raw = window.localStorage.getItem(QUICK_RECOMMENDATION_CURSOR_KEY);
+      const parsed = raw === null ? 0 : Number.parseInt(raw, 10);
+      const cursor = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+      start = cursor % poolProducts.length;
+      window.localStorage.setItem(
+        QUICK_RECOMMENDATION_CURSOR_KEY,
+        String((start + QUICK_TAKE) % poolProducts.length),
+      );
+    } catch {
+      start = 0;
+    }
+    setPoolStart(start);
+  }, [poolKey, poolProducts, visitKey]);
 
   const list = useMemo(() => {
     const cartSlugs = new Set((cart?.items ?? []).map(item => item.productSlug));
     const chosen: Product[] = [];
     const seen = new Set<string>();
-    for (const product of [...fallback, ...fromCart]) {
-      if (product.id === currentProduct.id || cartSlugs.has(product.slug) || seen.has(product.slug)) continue;
-      if (!quickAddEligible(product)) continue;
+    const take = (product: Product): boolean => {
+      if (product.id === currentProduct.id || cartSlugs.has(product.slug)) return false;
+      if (seen.has(product.slug) || !quickAddEligible(product)) return false;
       seen.add(product.slug);
       chosen.push(product);
-      if (chosen.length >= QUICK_TAKE) break;
+      return chosen.length >= QUICK_TAKE;
+    };
+    if (poolKey) {
+      if (!poolProducts || poolStart === null || poolProducts.length === 0) return chosen;
+      for (let offset = 0; offset < poolProducts.length; offset += 1) {
+        if (take(poolProducts[(poolStart + offset) % poolProducts.length])) break;
+      }
+      return chosen;
+    }
+    for (const product of [...fallback, ...fromCart]) {
+      if (take(product)) break;
     }
     return chosen;
-  }, [cart, currentProduct.id, fromCart, fallback]);
+  }, [cart, currentProduct.id, fromCart, fallback, poolKey, poolProducts, poolStart]);
 
   if (desktop || list.length === 0) return null;
 

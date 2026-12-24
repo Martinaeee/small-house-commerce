@@ -20,6 +20,9 @@ model SiteSetting {
   /// Site-wide default for the PDP selling-point pills. Products left on
   /// INHERIT follow this switch; SHOW/HIDE on a product always wins.
   hideSellingPoints           Boolean  @default(false) @map("hide_selling_points")
+  /// Ordered global pool for the PDP "Complete the room" quick-recommend
+  /// strip. Empty keeps the automatic recommender in charge.
+  quickRecommendationProductIds String[] @default([]) @map("quick_recommendation_product_ids")
   createdAt                   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 

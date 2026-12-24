@@ -41,7 +41,7 @@ export function LandingPdpPreview({
   ) : null;
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 pb-24 pt-0 sm:px-6 md:pb-8 lg:pt-8">
+    <div className="mx-auto max-w-[1200px] px-4 pb-8 pt-0 sm:px-6 lg:pt-8">
       <CartPreviewProvider>
         <PdpPurchaseProvider product={merged}>
           <PdpClient

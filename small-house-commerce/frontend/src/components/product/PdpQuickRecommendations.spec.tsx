@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   addItem: vi.fn(),
   openPicker: vi.fn(),
   emit: vi.fn(),
+  poolIds: [] as string[],
+  getProductsByIds: vi.fn(),
 }));
 vi.mock("@/components/cart/CartContext", () => ({
   useCart: () => ({ cart: mocks.cart, addItem: mocks.addItem, openPicker: mocks.openPicker }),
@@ -24,6 +26,13 @@ vi.mock("@/lib/commerce-events", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/commerce-events")>(),
   emitCommerceEvent: mocks.emit,
 }));
+vi.mock("@/components/site/SiteSettingsProvider", () => ({
+  useSiteSettings: () => ({ quickRecommendationProductIds: mocks.poolIds }),
+}));
+vi.mock("@/lib/api", async importOriginal => {
+  const original = await importOriginal<typeof import("@/lib/api")>();
+  return { ...original, api: { ...original.api, getProductsByIds: mocks.getProductsByIds } };
+});
 
 function singleProduct(slug: string, stock = 4): Product {
   const product = cardTestProduct({ id: slug, slug, name: slug });
@@ -44,6 +53,10 @@ beforeEach(() => {
   mocks.cart = { items: [] };
   mocks.recommendations = [];
   mocks.addItem.mockResolvedValue({});
+  mocks.poolIds = [];
+  mocks.getProductsByIds.mockReset();
+  mocks.getProductsByIds.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 0 });
+  window.localStorage.clear();
 });
 
 describe("PdpQuickRecommendations", () => {
@@ -127,6 +140,51 @@ describe("PdpQuickRecommendations", () => {
   it("does not render an empty strip", () => {
     const { container } = render(<PdpQuickRecommendations currentProduct={current} fallback={[current, singleProduct("sold-out", 0)]} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("rotates the manual pool three products per visit", async () => {
+    const pool = ["p1", "p2", "p3", "p4", "p5", "p6"].map(slug => singleProduct(slug));
+    mocks.poolIds = pool.map(product => product.id);
+    mocks.getProductsByIds.mockResolvedValue({
+      items: pool, total: pool.length, page: 1, pageSize: pool.length,
+    });
+
+    const first = render(<PdpQuickRecommendations currentProduct={current} fallback={[]} />);
+    expect(mocks.getProductsByIds).toHaveBeenCalledWith(mocks.poolIds);
+    await screen.findByRole("button", { name: "Add p3 to cart" });
+    expect(within(screen.getByRole("region", { name: "Quick add recommendations" }))
+      .getAllByRole("listitem").map(card => card.querySelector("a")?.getAttribute("href")))
+      .toEqual(["/products/p1", "/products/p2", "/products/p3"]);
+
+    first.unmount();
+    render(<PdpQuickRecommendations currentProduct={current} fallback={[]} />);
+    await screen.findByRole("button", { name: "Add p6 to cart" });
+    expect(within(screen.getByRole("region", { name: "Quick add recommendations" }))
+      .getAllByRole("listitem").map(card => card.querySelector("a")?.getAttribute("href")))
+      .toEqual(["/products/p4", "/products/p5", "/products/p6"]);
+    expect(window.localStorage.getItem("luwag:pdp-quick-recommendations:cursor")).toBe("0");
+  });
+
+  it("skips the current product, cart products and sold-out pool entries", async () => {
+    mocks.cart = { items: [{ productSlug: "owned" }] };
+    const eligible = ["a", "b"].map(slug => singleProduct(slug));
+    const pool = [current, singleProduct("sold-out", 0), singleProduct("owned"), ...eligible];
+    mocks.poolIds = pool.map(product => product.id);
+    mocks.getProductsByIds.mockResolvedValue({
+      items: pool, total: pool.length, page: 1, pageSize: pool.length,
+    });
+
+    render(<PdpQuickRecommendations currentProduct={current} fallback={[]} />);
+    await screen.findByRole("button", { name: "Add b to cart" });
+    expect(within(screen.getByRole("region", { name: "Quick add recommendations" }))
+      .getAllByRole("listitem").map(card => card.querySelector("a")?.getAttribute("href")))
+      .toEqual(["/products/a", "/products/b"]);
+  });
+
+  it("keeps automatic recommendations when the manual pool is empty", () => {
+    render(<PdpQuickRecommendations currentProduct={current} fallback={[singleProduct("a")]} />);
+    expect(screen.getByRole("button", { name: "Add a to cart" })).toBeInTheDocument();
+    expect(mocks.getProductsByIds).not.toHaveBeenCalled();
   });
 
   it("leaves desktop recommendations unchanged", () => {

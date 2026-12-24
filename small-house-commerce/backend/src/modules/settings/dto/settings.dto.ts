@@ -51,6 +51,14 @@ export const updateSettingsSchema = z.object({
   // Site-wide default for the PDP selling-point pills; products left on
   // INHERIT follow it, SHOW/HIDE on a product wins.
   hideSellingPoints: z.boolean().optional(),
+  // Ordered global pool for PDP quick recommendations (max 24).
+  quickRecommendationProductIds: z
+    .array(z.string().uuid())
+    .max(24)
+    .refine((ids) => new Set(ids).size === ids.length, {
+      message: 'quickRecommendationProductIds must not contain duplicates',
+    })
+    .optional(),
 });
 
 export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useId, useState, type ReactNode } from "react";
 import { CookieSettingsButton } from "@/components/consent/CookieSettingsButton";
 import { SubscribeBand } from "@/components/newsletter/SubscribeBand";
+import { COMPANY_INFO } from "@/lib/company-info";
 import type {
   PublicStorefrontShell,
   ResolvedFooterView,
@@ -287,7 +288,7 @@ export function Footer({
   const [openColumn, setOpenColumn] = useState<string | null>(null);
 
   return (
-    <footer className="mt-16 bg-footer-background text-footer-foreground">
+    <footer className="mt-8 bg-footer-background text-footer-foreground">
       {mode === "live" && !onCheckout ? <SubscribeBand /> : null}
 
       <div className="mx-auto w-full max-w-[1200px] px-4 py-10 sm:px-6 lg:py-14">
@@ -370,10 +371,17 @@ export function Footer({
 
       <div className="border-t border-footer-border/70">
         <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 px-4 py-6 text-[13px] text-footer-muted sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-          <p>
-            © {new Date().getFullYear()} {footer.copyrightBrand}. All rights
-            reserved.
-          </p>
+          <div className="min-w-0 space-y-1">
+            <p>
+              © {new Date().getFullYear()} {footer.copyrightBrand}. All rights
+              reserved.
+            </p>
+            <p className="text-[12px] leading-5">
+              {COMPANY_INFO.nameEn} ({COMPANY_INFO.nameZh}) · Registered office:{" "}
+              {COMPANY_INFO.addressEn} ({COMPANY_INFO.addressZh}) · Business
+              Registration No. {COMPANY_INFO.brNumber}
+            </p>
+          </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <ul className="flex flex-wrap items-center gap-4">
               {footer.legal.map((link) => (

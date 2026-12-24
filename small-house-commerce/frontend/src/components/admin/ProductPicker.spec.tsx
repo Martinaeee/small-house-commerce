@@ -71,6 +71,44 @@ describe("ProductPickerDialog", () => {
     );
   });
 
+  it("uses the default variant card media when a product has no shared gallery images", async () => {
+    const variantOnly = {
+      ...OAK,
+      id: "00000000-0000-7000-8000-000000000603",
+      name: "Khaki Recliner",
+      slug: "khaki-recliner",
+      defaultDisplayVariantId: "variant-khaki",
+      images: [],
+      variants: [
+        {
+          ...OAK.variants[0],
+          id: "variant-black",
+          name: "black",
+          cardMedia: {
+            cover: { type: "IMAGE", url: "https://cdn.test/black.webp", altText: null },
+            hover: null,
+          },
+        },
+        {
+          ...OAK.variants[0],
+          id: "variant-khaki",
+          name: "Khaki",
+          cardMedia: {
+            cover: { type: "IMAGE", url: "https://cdn.test/khaki.webp", altText: null },
+            hover: null,
+          },
+        },
+      ],
+    };
+    listProducts.mockResolvedValue({ items: [variantOnly], total: 1, page: 1, pageSize: 50 });
+    renderWithI18n(
+      <ProductPickerDialog open onClose={() => {}} onSelect={() => {}} />,
+    );
+    expect(
+      await screen.findByTestId("product-picker-thumb-khaki-recliner"),
+    ).toHaveAttribute("src", "https://cdn.test/khaki.webp");
+  });
+
   it("returns the picked product and closes", async () => {
     listProducts.mockResolvedValue({ items: [OAK, BAMBOO], total: 2, page: 1, pageSize: 50 });
     const onSelect = vi.fn();
