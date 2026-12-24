@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { JT_COVERAGE_AREAS } from './jt-coverage-areas.js';
 
 const clean = (value: string | null | undefined) =>
   (value ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
@@ -60,6 +61,51 @@ export function addressCandidates(
     seen.add(key);
     return true;
   });
+}
+
+export function carrierAddress(
+  province: string,
+  city: string,
+  area: string | null | undefined,
+) {
+  const candidates = addressCandidates(province, city, area);
+  const fallback = candidates[1] ?? candidates[0] ?? { province: '', city: '', area: '' };
+  const canonical = (value: string | null | undefined) =>
+    normalize(value).replace(/[^A-Z0-9]+/g, ' ').trim();
+  const withoutCity = (value: string) =>
+    value.endsWith(' CITY') ? value.slice(0, -5).trim() : value;
+  const compactKey = (value: string) => value.replace(/ /g, '');
+
+  const provinceKey = Object.keys(JT_COVERAGE_AREAS).find(
+    (key) => canonical(key) === canonical(province),
+  );
+  if (!provinceKey) return fallback;
+  const cities = JT_COVERAGE_AREAS[provinceKey];
+
+  const cityKeys = Object.keys(cities);
+  const cityForms = new Set([
+    canonical(city),
+    canonical(hyphenated(city)),
+  ]);
+  let cityKey = cityKeys.find((key) => cityForms.has(canonical(key)));
+  if (!cityKey) {
+    const relaxed = new Set([...cityForms].map(withoutCity));
+    const matches = cityKeys.filter((key) => relaxed.has(withoutCity(canonical(key))));
+    if (matches.length === 1) cityKey = matches[0];
+  }
+  if (!cityKey) return fallback;
+
+  const areaKeys = cities[cityKey] ?? [];
+  const areaCanonical = canonical(area);
+  const areaMatch = areaCanonical
+    ? areaKeys.find((key) => canonical(key) === areaCanonical) ??
+      areaKeys.find((key) => compactKey(canonical(key)) === compactKey(areaCanonical))
+    : null;
+  return {
+    province: provinceKey,
+    city: cityKey,
+    area: areaMatch ?? fallback.area,
+  };
 }
 
 @Injectable()

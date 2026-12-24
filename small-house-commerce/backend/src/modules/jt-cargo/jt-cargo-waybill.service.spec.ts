@@ -223,6 +223,29 @@ describe('JtCargoWaybillService.createForOrder', () => {
     });
   });
 
+  it('resolves receiver short city names to the carrier dictionary spelling', async () => {
+    const { prisma, client } = fixture({
+      shippingAddress: {
+        ...baseOrder().shippingAddress,
+        province: 'Metro Manila',
+        city: 'Quezon',
+        barangay: 'Fairview',
+        postalCode: '1118',
+      },
+    });
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+    await service.createForOrder('order-1', fullItems);
+    expect(client.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        receiver: expect.objectContaining({
+          prov: 'METRO-MANILA',
+          city: 'QUEZON-CITY',
+          area: 'FAIRVIEW',
+        }),
+      }),
+    );
+  });
+
   it('uses the profile monthly payment type for a prepaid order and no COD value', async () => {
     const { prisma, client } = fixture(
       { paymentStatus: 'PAID' },

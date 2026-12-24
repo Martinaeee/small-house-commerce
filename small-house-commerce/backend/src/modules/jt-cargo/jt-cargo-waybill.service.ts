@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { addressCandidates } from './jt-address-mapper.js';
+import { carrierAddress } from './jt-address-mapper.js';
 import { JtCargoClient, type JtCargoParty } from './jt-cargo.client.js';
 
 const money = (value: unknown) => Number(String(value ?? 0)).toFixed(2);
@@ -14,8 +14,7 @@ function jtsAddress(
   city: string | null | undefined,
   area: string | null | undefined,
 ) {
-  const candidates = addressCandidates(province ?? '', city ?? '', area ?? '');
-  return candidates[1] ?? candidates[0] ?? { province: '', city: '', area: '' };
+  return carrierAddress(province ?? '', city ?? '', area ?? '');
 }
 
 function party(

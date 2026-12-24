@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   addressCandidates,
+  carrierAddress,
   JtAddressMapper,
   psgcKey,
 } from './jt-address-mapper.js';
@@ -40,6 +41,47 @@ describe('addressCandidates', () => {
 
   it('dedupes identical candidates for single-token province and city', () => {
     expect(addressCandidates('Bulacan', 'Balagtas', null)).toHaveLength(1);
+  });
+});
+
+describe('carrierAddress', () => {
+  it('adds the CITY suffix the carrier dictionary expects', () => {
+    expect(carrierAddress('Metro Manila', 'Quezon', 'Fairview')).toEqual({
+      province: 'METRO-MANILA',
+      city: 'QUEZON-CITY',
+      area: 'FAIRVIEW',
+    });
+    expect(carrierAddress('Laguna', 'Santa Rosa', 'Dita')).toEqual({
+      province: 'LAGUNA',
+      city: 'SANTA-ROSA-CITY',
+      area: 'DITA',
+    });
+    expect(carrierAddress('Misamis Oriental', 'Cagayan de Oro', 'Balulang')).toEqual({
+      province: 'MISAMIS-ORIENTAL',
+      city: 'CAGAYAN-DE-ORO-CITY',
+      area: 'BALULANG',
+    });
+  });
+
+  it('keeps exact carrier names and normalizes barangay spelling', () => {
+    expect(carrierAddress('Bulacan', 'Balagtas', 'Borol 1st')).toEqual({
+      province: 'BULACAN',
+      city: 'BALAGTAS',
+      area: 'BOROL 1ST',
+    });
+    expect(carrierAddress('Metro Manila', 'Quezon City', 'Quezon City CPO')).toEqual({
+      province: 'METRO-MANILA',
+      city: 'QUEZON-CITY',
+      area: 'QUEZON CITY CPO',
+    });
+  });
+
+  it('falls back to the hyphenated candidate when the carrier does not list it', () => {
+    expect(carrierAddress('Atlantis', 'Lost City', 'Nowhere')).toEqual({
+      province: 'ATLANTIS',
+      city: 'LOST-CITY',
+      area: 'NOWHERE',
+    });
   });
 });
 
