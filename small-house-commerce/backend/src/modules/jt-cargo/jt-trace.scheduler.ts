@@ -250,7 +250,7 @@ export class JtTraceScheduler implements OnModuleInit, OnApplicationShutdown {
       trackingProvider: 'JT_CARGO',
       trackingNumber: { not: null },
       shippedAt: { gte: new Date(now.getTime() - LOOKBACK_MS) },
-      status: { not: 'SIGNED' },
+      status: { notIn: ['SIGNED', 'CANCELLED'] },
       OR: [
         { trackingNextCheckAt: null },
         { trackingNextCheckAt: { lte: now } },

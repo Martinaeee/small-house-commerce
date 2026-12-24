@@ -157,7 +157,13 @@ export function OrderRowDialogs({ kind, row, onClose, onDone }: OrderRowDialogsP
 
         {kind === "cancel" ? (
           <>
-            <p className="text-[13px] text-ink-secondary">{t("orders_dialog_cancel_hint")}</p>
+            <p className="text-[13px] text-ink-secondary">
+              {t(
+                row.orderStatus === "SHIPPING"
+                  ? "orders_dialog_cancel_shipped_hint"
+                  : "orders_dialog_cancel_hint",
+              )}
+            </p>
             <CancelReasonFields
               reasonCode={cancelReason}
               note={cancelNote}

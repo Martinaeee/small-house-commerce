@@ -507,6 +507,13 @@ export interface AdminJtCargoHealth {
   lastError: string | null;
   counts?: { due: number; unknownScans: number };
   cost: AdminJtCostHealth;
+  express?: {
+    enabled: boolean;
+    pausedUntil: string | null;
+    lastSuccessAt: string | null;
+    lastError: string | null;
+    counts?: { due: number; unknownScans: number };
+  };
   serviceArea?: {
     enabled: boolean;
     loaded: boolean;
@@ -530,6 +537,10 @@ export interface AdminJtWarehouseProfileInput {
   sendProvince?: string;
   sendCity?: string;
   sendArea?: string;
+  senderName?: string;
+  senderPhone?: string;
+  senderAddress?: string;
+  senderPostalCode?: string;
 }
 
 export interface AdminJtWarehouseProfile {
@@ -545,6 +556,10 @@ export interface AdminJtWarehouseProfile {
   sendProvince: string | null;
   sendCity: string | null;
   sendArea: string | null;
+  senderName?: string | null;
+  senderPhone?: string | null;
+  senderAddress?: string | null;
+  senderPostalCode?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -902,7 +917,7 @@ export interface AdminLogisticsEvent {
   rawPayloadReference: string | null;
   createdAt: string;
   /** Where the scan came from (J&T pull, manual entry, ERP hand-off). */
-  source?: "QIANYI" | "JT_CARGO" | "ADMIN";
+  source?: "QIANYI" | "JT_CARGO" | "JT_EXPRESS" | "ADMIN";
   /** Human-readable J&T scan text, shown verbatim in the admin trace panel. */
   description?: string | null;
   scanCode?: string | null;
@@ -939,7 +954,7 @@ export interface AdminShipment {
   id: string;
   carrier: string;
   trackingNumber: string | null;
-  status: "SHIPPING" | "SIGNED" | "RETURNED" | "PARTIALLY_RETURNED";
+  status: "SHIPPING" | "SIGNED" | "CANCELLED" | "RETURNED" | "PARTIALLY_RETURNED";
   shippingCost: string | null;
   shippedAt: string;
   signedAt: string | null;
@@ -947,7 +962,11 @@ export interface AdminShipment {
   items: AdminShipmentItem[];
   events?: AdminLogisticsEvent[];
   /** Which integration owns automatic tracking, if any. */
-  trackingProvider?: "JT_CARGO" | null;
+  trackingProvider?: "JT_CARGO" | "JT_EXPRESS" | null;
+  /** LUWAG-created carrier order id (legacy JTS txlogisticid). */
+  carrierOrderNumber?: string | null;
+  sortingCode?: string | null;
+  sortingNo?: string | null;
   trackingCheckedAt?: string | null;
   trackingNextCheckAt?: string | null;
   trackingFailures?: number;
@@ -2292,6 +2311,10 @@ function warehouseProfileInput(
     sendProvince: input.sendProvince,
     sendCity: input.sendCity,
     sendArea: input.sendArea,
+    senderName: input.senderName,
+    senderPhone: input.senderPhone,
+    senderAddress: input.senderAddress,
+    senderPostalCode: input.senderPostalCode,
   };
 }
 
@@ -2515,8 +2538,8 @@ export const adminApi = {
     input: {
       carrier: string;
       trackingNumber?: string;
-      /** Set to JT_CARGO so the backend owns automatic tracking for this box. */
-      trackingProvider?: "JT_CARGO" | null;
+      /** Set to JT_CARGO / JT_EXPRESS so the backend owns automatic tracking for this box. */
+      trackingProvider?: "JT_CARGO" | "JT_EXPRESS" | null;
       items: { orderItemId: string; quantity: number }[];
     },
   ): Promise<{ shipmentId: string; orderStatus: string; confirmationStatus: string }> =>

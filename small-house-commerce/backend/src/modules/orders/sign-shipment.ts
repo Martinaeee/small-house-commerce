@@ -14,6 +14,7 @@ export async function signShipmentWithin(
   const shipment = order.shipments.find(box => box.id === shipmentId);
   if (!shipment) throw new NotFoundException('Shipment not found on this order');
   if (shipment.status === 'SIGNED') throw new BadRequestException('Shipment is already signed');
+  if (shipment.status === 'CANCELLED') throw new BadRequestException('Shipment was cancelled; it cannot be signed');
   if (shipment.status === 'RETURNED' || shipment.status === 'PARTIALLY_RETURNED') {
     throw new BadRequestException(`Shipment was already returned; its goods cannot be signed (current: ${shipment.status})`);
   }

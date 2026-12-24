@@ -55,4 +55,11 @@ describe('readQianyiConfig', () => {
   it('defaults the tracking provider to NONE', () => {
     expect(readQianyiConfig(configOf({})).trackingProvider).toBe('NONE');
   });
+
+  it('keeps inbound callbacks enabled by default and can disable them', () => {
+    expect(readQianyiConfig(configOf(COMPLETE)).inboundEnabled).toBe(true);
+    expect(readQianyiConfig(configOf({
+      qianyi: { ...COMPLETE.qianyi, inboundEnabled: 'false' },
+    })).inboundEnabled).toBe(false);
+  });
 });

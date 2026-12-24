@@ -52,6 +52,24 @@ function photos(value: JtTraceDetail['picUrl']): string[] {
   return value ? [value] : [];
 }
 
+const DELIVERED_SCAN_CODES = new Set(['113']);
+const DELIVERED_SCAN_TYPES = /^(?:delivered|signed|已签收|签收)$/i;
+
+function normalizedStatus(
+  scanCode: string | undefined,
+  scanType: string | undefined,
+) {
+  const code = scanCode?.trim() ?? '';
+  const type = scanType?.trim() ?? '';
+  if (
+    (code !== '' && DELIVERED_SCAN_CODES.has(code)) ||
+    (type !== '' && DELIVERED_SCAN_TYPES.test(type))
+  ) {
+    return 'SIGNED' as const;
+  }
+  return 'UNKNOWN' as const;
+}
+
 export function mapJtScan(
   billCode: string,
   detail: JtTraceDetail,
@@ -61,7 +79,7 @@ export function mapJtScan(
   if (!at) return null;
   return {
     source: 'JT_CARGO',
-    normalizedStatus: 'UNKNOWN',
+    normalizedStatus: normalizedStatus(detail.scanCode, detail.scanType),
     externalStatus: detail.scanType || detail.scanCode || 'JT_CARGO_SCAN',
     externalEventId: fingerprint(billCode, detail, at),
     eventTime: at,

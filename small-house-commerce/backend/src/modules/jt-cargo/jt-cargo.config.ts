@@ -15,6 +15,7 @@ export interface JtCargoConfig {
   privateKey: string;
   timeoutMs: number;
   costEnabled: boolean;
+  createEnabled: boolean;
   customerCode: string;
   passwordCipher: string;
   freightVatRate: string;
@@ -44,6 +45,11 @@ export function readJtCargoConfig(config: ConfigService): JtCargoConfig {
   const apiAccount = config.get<string>('jtCargo.apiAccount') ?? '';
   const privateKey = config.get<string>('jtCargo.privateKey') ?? '';
   const costFlag = String(config.get<string>('jtCargo.costEnabled') ?? 'false')
+    .trim()
+    .toLowerCase();
+  const createFlag = String(
+    config.get<string>('jtCargo.createEnabled') ?? 'false',
+  )
     .trim()
     .toLowerCase();
   const customerCode = config.get<string>('jtCargo.customerCode') ?? '';
@@ -77,6 +83,9 @@ export function readJtCargoConfig(config: ConfigService): JtCargoConfig {
           codFeeRate &&
           codFeeVatRate,
       ),
+    createEnabled:
+      (createFlag === 'true' || createFlag === '1') &&
+      Boolean(apiAccount && privateKey && customerCode && passwordCipher),
     customerCode,
     passwordCipher,
     freightVatRate,

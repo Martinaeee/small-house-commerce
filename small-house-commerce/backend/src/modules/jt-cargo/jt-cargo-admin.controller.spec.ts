@@ -15,7 +15,7 @@ import { PermissionsGuard } from '../auth/permissions.guard.js';
 import { JtCargoAdminController } from './jt-cargo-admin.controller.js';
 import { JtCargoModule } from './jt-cargo.module.js';
 
-function setup() {
+function setup(trackingProvider = 'JT_CARGO') {
   const scheduler = {
     health: vi.fn(() => ({
       enabled: true,
@@ -23,6 +23,16 @@ function setup() {
       lastSuccessAt: null,
       lastError: null,
       counts: { due: 2, unknownScans: 1 },
+    })),
+    refresh: vi.fn(async (_shipmentId: string) => ({ inserted: 0 })),
+  };
+  const expressScheduler = {
+    health: vi.fn(() => ({
+      enabled: true,
+      pausedUntil: null,
+      lastSuccessAt: null,
+      lastError: null,
+      counts: { due: 1, unknownScans: 0 },
     })),
     refresh: vi.fn(async (_shipmentId: string) => ({ inserted: 0 })),
   };
@@ -40,6 +50,7 @@ function setup() {
       findUnique: vi.fn(async () => ({
         orderId: 'order-synthetic',
         trackingNumber: 'tracking-synthetic',
+        trackingProvider,
       })),
     },
     orderNote: { create: vi.fn(async () => ({})) },
@@ -48,8 +59,10 @@ function setup() {
     scheduler as never,
     prisma as never,
     costScheduler as never,
+    undefined,
+    expressScheduler as never,
   );
-  return { controller, scheduler, costScheduler, prisma };
+  return { controller, scheduler, expressScheduler, costScheduler, prisma };
 }
 
 afterEach(() => {
@@ -99,8 +112,8 @@ describe('JtCargoAdminController', () => {
     expect(Reflect.getMetadata(METHOD_METADATA, refresh)).toBe(RequestMethod.POST);
   });
 
-  it('returns trace health at the top level and cost health nested', async () => {
-    const { controller, scheduler, costScheduler, prisma } = setup();
+  it('returns trace health at the top level and cost/express health nested', async () => {
+    const { controller, scheduler, costScheduler, expressScheduler, prisma } = setup();
     await expect(Promise.resolve(controller.health())).resolves.toEqual({
       enabled: true,
       pausedUntil: null,
@@ -114,8 +127,16 @@ describe('JtCargoAdminController', () => {
         lastError: null,
         counts: { pending: 3, unconfigured: 1, unmapped: 2, unavailable: 4 },
       },
+      express: {
+        enabled: true,
+        pausedUntil: null,
+        lastSuccessAt: null,
+        lastError: null,
+        counts: { due: 1, unknownScans: 0 },
+      },
     });
     expect(scheduler.health).toHaveBeenCalledOnce();
+    expect(expressScheduler.health).toHaveBeenCalledOnce();
     expect(costScheduler.health).toHaveBeenCalledOnce();
     expect(scheduler.refresh).not.toHaveBeenCalled();
     expect(prisma.orderNote.create).not.toHaveBeenCalled();
@@ -187,26 +208,27 @@ describe('JtCargoAdminController', () => {
 
   it('waits for a successful refresh before writing one SYSTEM note and returning the receipt', async () => {    vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-30T01:00:00.000Z'));
-    const { controller, scheduler, prisma } = setup();
+    const { controller, scheduler, expressScheduler, prisma } = setup();
     let completeRefresh!: (result: { inserted: number }) => void;
     scheduler.refresh.mockReturnValueOnce(new Promise((resolve) => {
       completeRefresh = resolve;
     }));
 
     const result = controller.refresh('shipment-synthetic');
+    await Promise.resolve();
     expect(scheduler.refresh).toHaveBeenCalledExactlyOnceWith('shipment-synthetic');
-    expect(prisma.shipment.findUnique).not.toHaveBeenCalled();
+    expect(prisma.shipment.findUnique).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'shipment-synthetic' },
+      select: { orderId: true, trackingNumber: true, trackingProvider: true },
+    });
     expect(prisma.orderNote.create).not.toHaveBeenCalled();
+    expect(expressScheduler.refresh).not.toHaveBeenCalled();
 
     completeRefresh({ inserted: 0 });
     await expect(result).resolves.toEqual({
       shipmentId: 'shipment-synthetic',
       refreshedAt: '2026-11-30T01:00:00.000Z',
       trackingNumber: 'tracking-synthetic',
-    });
-    expect(prisma.shipment.findUnique).toHaveBeenCalledExactlyOnceWith({
-      where: { id: 'shipment-synthetic' },
-      select: { orderId: true, trackingNumber: true },
     });
     expect(prisma.orderNote.create).toHaveBeenCalledExactlyOnceWith({
       data: {
@@ -215,6 +237,31 @@ describe('JtCargoAdminController', () => {
         content: 'J&T Cargo trace refreshed manually',
       },
     });
+  });
+
+  it('routes a JT_EXPRESS shipment refresh through the Express scheduler', async () => {
+    const { controller, scheduler, expressScheduler, prisma } = setup('JT_EXPRESS');
+    await expect(controller.refresh('shipment-synthetic')).resolves.toMatchObject({
+      shipmentId: 'shipment-synthetic',
+      trackingNumber: 'tracking-synthetic',
+    });
+    expect(expressScheduler.refresh).toHaveBeenCalledExactlyOnceWith('shipment-synthetic');
+    expect(scheduler.refresh).not.toHaveBeenCalled();
+    expect(prisma.orderNote.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ content: 'J&T Express trace refreshed manually' }),
+    });
+  });
+
+  it('rejects a JT_EXPRESS refresh when the Express scheduler is not wired', async () => {
+    const { prisma, scheduler, costScheduler } = setup('JT_EXPRESS');
+    const controller = new JtCargoAdminController(
+      scheduler as never,
+      prisma as never,
+      costScheduler as never,
+    );
+    await expect(controller.refresh('shipment-synthetic')).rejects.toThrow(
+      'J&T Express tracking is not configured',
+    );
   });
 
   it.each([
@@ -227,7 +274,6 @@ describe('JtCargoAdminController', () => {
     scheduler.refresh.mockRejectedValueOnce(failure);
 
     await expect(controller.refresh('shipment-synthetic')).rejects.toBe(failure);
-    expect(prisma.shipment.findUnique).not.toHaveBeenCalled();
     expect(prisma.orderNote.create).not.toHaveBeenCalled();
   });
 

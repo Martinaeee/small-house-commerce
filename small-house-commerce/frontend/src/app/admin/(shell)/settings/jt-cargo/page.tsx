@@ -40,6 +40,10 @@ function profileInput(profile: AdminJtWarehouseProfile): AdminJtWarehouseProfile
     sendProvince: profile.sendProvince ?? undefined,
     sendCity: profile.sendCity ?? undefined,
     sendArea: profile.sendArea ?? undefined,
+    senderName: profile.senderName ?? undefined,
+    senderPhone: profile.senderPhone ?? undefined,
+    senderAddress: profile.senderAddress ?? undefined,
+    senderPostalCode: profile.senderPostalCode ?? undefined,
   };
 }
 
@@ -179,6 +183,10 @@ export default function JtCargoSettingsPage() {
         sendProvince: profileDraft.sendProvince,
         sendCity: profileDraft.sendCity,
         sendArea: profileDraft.sendArea,
+        senderName: profileDraft.senderName,
+        senderPhone: profileDraft.senderPhone,
+        senderAddress: profileDraft.senderAddress,
+        senderPostalCode: profileDraft.senderPostalCode,
       });
       setEditingProfile(null);
       setProfileDraft(null);
@@ -463,6 +471,18 @@ export default function JtCargoSettingsPage() {
             </Field>
             <Field label={t("jt_cost_send_area")}>
               <TextInput aria-label={t("jt_cost_send_area")} value={profileDraft.sendArea ?? ""} onChange={(event) => setProfileDraft({ ...profileDraft, sendArea: event.target.value || undefined })} />
+            </Field>
+            <Field label={t("jt_cost_sender_name")}>
+              <TextInput aria-label={t("jt_cost_sender_name")} value={profileDraft.senderName ?? ""} onChange={(event) => setProfileDraft({ ...profileDraft, senderName: event.target.value || undefined })} />
+            </Field>
+            <Field label={t("jt_cost_sender_phone")}>
+              <TextInput aria-label={t("jt_cost_sender_phone")} value={profileDraft.senderPhone ?? ""} onChange={(event) => setProfileDraft({ ...profileDraft, senderPhone: event.target.value || undefined })} />
+            </Field>
+            <Field label={t("jt_cost_sender_address")}>
+              <TextInput aria-label={t("jt_cost_sender_address")} value={profileDraft.senderAddress ?? ""} onChange={(event) => setProfileDraft({ ...profileDraft, senderAddress: event.target.value || undefined })} />
+            </Field>
+            <Field label={t("jt_cost_sender_postal_code")}>
+              <TextInput aria-label={t("jt_cost_sender_postal_code")} value={profileDraft.senderPostalCode ?? ""} onChange={(event) => setProfileDraft({ ...profileDraft, senderPostalCode: event.target.value || undefined })} />
             </Field>
             {saveError ? <p role="alert" className="text-xs text-promo sm:col-span-2">{saveError}</p> : null}
             <div className="flex justify-end sm:col-span-2">

@@ -36,6 +36,10 @@ export const warehouseProfileSchema = z
     sendProvince: optionalText(255),
     sendCity: optionalText(255),
     sendArea: optionalText(255),
+    senderName: optionalText(100),
+    senderPhone: optionalText(50),
+    senderAddress: optionalText(300),
+    senderPostalCode: optionalText(20),
   })
   .strict()
   .superRefine((value, context) => {
@@ -103,6 +107,10 @@ type WarehouseProfileRow = {
   sendProvince: string | null;
   sendCity: string | null;
   sendArea: string | null;
+  senderName: string | null;
+  senderPhone: string | null;
+  senderAddress: string | null;
+  senderPostalCode: string | null;
   createdAt: Date;
   updatedAt: Date;
   warehouse: { name: string };
@@ -126,6 +134,10 @@ function profileView(row: WarehouseProfileRow) {
     sendProvince: row.sendProvince,
     sendCity: row.sendCity,
     sendArea: row.sendArea,
+    senderName: row.senderName,
+    senderPhone: row.senderPhone,
+    senderAddress: row.senderAddress,
+    senderPostalCode: row.senderPostalCode,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -168,6 +180,10 @@ export class JtCargoCostAdminController {
       sendProvince: body.sendProvince ?? null,
       sendCity: body.sendCity ?? null,
       sendArea: body.sendArea ?? null,
+      senderName: body.senderName ?? null,
+      senderPhone: body.senderPhone ?? null,
+      senderAddress: body.senderAddress ?? null,
+      senderPostalCode: body.senderPostalCode ?? null,
     };
     // Upsert only the profile columns: cost estimates reference this row and
     // must survive a configuration change untouched.

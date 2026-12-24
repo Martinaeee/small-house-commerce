@@ -54,7 +54,7 @@ export function guestJtTracking(
     const stages = [event.scanType, event.description]
       .map((value) => value?.trim())
       .filter((value): value is string => Boolean(value));
-    const isDelivery = event.source === 'JT_CARGO' &&
+    const isDelivery = (event.source === 'JT_CARGO' || event.source === 'JT_EXPRESS') &&
       stages.some((field) => DELIVERY_STAGE.test(field)) &&
       !stages.some((field) => NEGATIVE_STAGE.test(field));
     const phone = event.staffContact?.trim();

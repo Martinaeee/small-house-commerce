@@ -67,6 +67,33 @@ describe('mapJtScan', () => {
     expect(event).toMatchObject({ scanCode: null, normalizedStatus: 'UNKNOWN' });
   });
 
+  it('classifies 113 Delivered as SIGNED', () => {
+    const event = mapJtScan('JT-TEST-1', {
+      scanTime: '2026-05-09 09:57:32',
+      scanCode: '113',
+      scanType: 'Delivered',
+      desc: 'Parcel delivered',
+    }, new Date());
+    expect(event).toMatchObject({
+      source: 'JT_CARGO',
+      normalizedStatus: 'SIGNED',
+      scanCode: '113',
+      scanType: 'Delivered',
+    });
+  });
+
+  it('classifies an explicit Delivered scan type as SIGNED even without a code', () => {
+    const event = mapJtScan('JT-TEST-1', {
+      scanTime: '2026-05-09 09:57:32',
+      scanType: 'Delivered',
+    }, new Date());
+    expect(event).toMatchObject({
+      source: 'JT_CARGO',
+      normalizedStatus: 'SIGNED',
+      scanCode: null,
+    });
+  });
+
   it('returns null when scan time is malformed', () => {
     expect(mapJtScan('JT-TEST-1', { scanTime: 'bad' }, new Date())).toBeNull();
   });

@@ -10,6 +10,7 @@ const config = {
   privateKey: KEY,
   timeoutMs: 1000,
   costEnabled: true,
+  createEnabled: true,
   customerCode: '',
   passwordCipher: '',
   freightVatRate: '0.12',
@@ -153,6 +154,181 @@ describe('JtCargoClient.trace', () => {
       kind: 'TRANSPORT',
       retryable: true,
     });
+  });
+});
+
+describe('JtCargoClient order lifecycle', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const createConfig = {
+    ...config,
+    customerCode: 'CUSTOMER-SYNTHETIC',
+    passwordCipher: 'A'.repeat(32),
+  };
+
+  const party = {
+    name: 'Test Party',
+    mobile: '09000000000',
+    phone: '09000000000',
+    countryCode: 'PH',
+    prov: 'BULACAN',
+    city: 'BALAGTAS',
+    area: 'BOROL 1ST',
+    address: 'Test address',
+  };
+
+  it('creates an order through order/addOrder with the business digest', async () => {
+    let postedBody = '';
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      expect(url).toBe(
+        'https://openapi.jtcargo.com.ph/webopenplatformapi/api/order/addOrder',
+      );
+      const headers = init.headers as Record<string, string>;
+      postedBody = String(init.body);
+      const bizContent = new URLSearchParams(postedBody).get('bizContent') ?? '';
+      expect(headers.digest).toBe(jtHeaderDigest(bizContent, KEY));
+      expect(headers.apiAccount).toBe('api-account-synthetic');
+      expect(JSON.parse(bizContent)).toMatchObject({
+        customerCode: 'CUSTOMER-SYNTHETIC',
+        txlogisticId: 'PH100001-1',
+        orderType: '2',
+        expressType: 'SC',
+        serviceType: '01',
+        deliveryType: '101',
+        goodsType: 'bm000007',
+        payType: 'CC_CASH',
+        weight: '2.500',
+        totalQuantity: 1,
+        operateType: 1,
+      });
+      return response({
+        code: '1',
+        msg: 'success',
+        data: {
+          billCode: ['200000187863'],
+          txlogisticId: 'PH100001-1',
+          createOrderTime: '2026-12-23 10:00:00',
+          sortingCode: 'TST-TST001A',
+        },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new JtCargoClient(createConfig);
+    await expect(
+      client.createOrder({
+        txlogisticId: 'PH100001-1',
+        orderType: '2',
+        expressType: 'SC',
+        serviceType: '01',
+        deliveryType: '101',
+        goodsType: 'bm000007',
+        payType: 'CC_CASH',
+        sender: party,
+        receiver: party,
+        weight: '2.500',
+        totalQuantity: 1,
+        itemsValue: '999.00',
+        priceCurrency: 'PHP',
+        operateType: 1,
+        items: [],
+      }),
+    ).resolves.toEqual({
+      billCode: '200000187863',
+      txlogisticId: 'PH100001-1',
+      createOrderTime: '2026-12-23 10:00:00',
+      sortingCode: 'TST-TST001A',
+    });
+    expect(postedBody).toContain('%3D%3D');
+  });
+
+  it('rejects order creation when the creation switch is off', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const client = new JtCargoClient({ ...createConfig, createEnabled: false });
+    await expect(
+      client.createOrder({} as never),
+    ).rejects.toMatchObject({ kind: 'BUSINESS_AUTH' });
+  });
+
+  it('classifies duplicate order codes as BUSINESS', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({ code: '145002001', msg: 'duplicate' })),
+    );
+    const client = new JtCargoClient(createConfig);
+    await expect(
+      client.createOrder({} as never),
+    ).rejects.toMatchObject({ kind: 'BUSINESS', code: '145002001' });
+  });
+
+  it('cancels an order with bill code, transaction id and contract customer', async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      expect(url).toBe(
+        'https://openapi.jtcargo.com.ph/webopenplatformapi/api/order/cancelOrder',
+      );
+      const bizContent =
+        new URLSearchParams(String(init.body)).get('bizContent') ?? '';
+      expect(JSON.parse(bizContent)).toMatchObject({
+        customerCode: 'CUSTOMER-SYNTHETIC',
+        orderType: '2',
+        billCode: '200000187863',
+        txlogisticId: 'PH100001-1',
+        reason: 'Customer cancelled',
+      });
+      return response({
+        code: 1,
+        msg: 'success',
+        data: { billCode: '200000187863', txlogisticId: 'PH100001-1' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new JtCargoClient(createConfig);
+    await expect(
+      client.cancelOrder({
+        billCode: '200000187863',
+        txlogisticId: 'PH100001-1',
+        reason: 'Customer cancelled',
+      }),
+    ).resolves.toEqual({
+      billCode: '200000187863',
+      txlogisticId: 'PH100001-1',
+    });
+  });
+
+  it('queries orders by customer order number', async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      expect(url).toBe(
+        'https://openapi.jtcargo.com.ph/webopenplatformapi/api/order/getOrders',
+      );
+      const bizContent =
+        new URLSearchParams(String(init.body)).get('bizContent') ?? '';
+      expect(JSON.parse(bizContent)).toMatchObject({
+        customerCode: 'CUSTOMER-SYNTHETIC',
+        command: 1,
+        serialNumber: ['PH100001-1'],
+      });
+      return response({
+        code: '1',
+        msg: 'success',
+        data: [
+          {
+            txlogisticId: 'PH100001-1',
+            billCode: '200000187863',
+            sortingCode: 'TST-TST001A',
+          },
+        ],
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new JtCargoClient(createConfig);
+    await expect(
+      client.queryOrder({ command: 1, serialNumber: ['PH100001-1'] }),
+    ).resolves.toEqual([
+      {
+        txlogisticId: 'PH100001-1',
+        billCode: '200000187863',
+        sortingCode: 'TST-TST001A',
+      },
+    ]);
   });
 });
 

@@ -66,6 +66,7 @@ const CONFIRMATION_STATUS_KEYS: Record<string, TKey> = {
 const SHIPMENT_STATUS_KEYS: Record<string, TKey> = {
   SHIPPING: "admin_search_shipment_status_SHIPPING",
   SIGNED: "admin_search_shipment_status_SIGNED",
+  CANCELLED: "admin_search_shipment_status_CANCELLED",
 };
 
 function groupItems(

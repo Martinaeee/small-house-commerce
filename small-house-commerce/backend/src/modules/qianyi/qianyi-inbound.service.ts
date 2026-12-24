@@ -41,7 +41,7 @@ export class QianyiInboundService {
   }
 
   async handle(serviceType: string, payload: Payload, client?: Prisma.TransactionClient): Promise<void> {
-    if (!this.config.enabled) return;
+    if (!this.config.enabled || !this.config.inboundEnabled) return;
     const apply = async (tx: Prisma.TransactionClient) => {
       if (serviceType === 'PUSH_ODO_ORDER' && payload.status === 'SHIPPED') await this.outbound(tx, payload);
       if (serviceType === 'PUSH_SALES_ORDER_SHIPPING_INFO') await this.shippingInfo(tx, payload);

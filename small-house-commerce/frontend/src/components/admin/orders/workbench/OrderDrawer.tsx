@@ -59,6 +59,7 @@ export interface OrderDrawerProps {
 const SHIPMENT_STATUS_KEYS: Record<AdminShipment["status"], TKey> = {
   SHIPPING: "orders_shipment_in_transit",
   SIGNED: "orders_shipment_signed",
+  CANCELLED: "orders_shipment_status_cancelled",
   RETURNED: "orders_shipment_status_returned",
   PARTIALLY_RETURNED: "orders_shipment_status_partially_returned",
 };
@@ -953,6 +954,7 @@ export function OrderDrawer({
                                 const businessEvents = (shipment.events ?? []).filter(
                                   (event) =>
                                     event.source !== "JT_CARGO" &&
+                                    event.source !== "JT_EXPRESS" &&
                                     event.normalizedStatus !== "UNKNOWN",
                                 );
                                 return businessEvents.length > 0 ? (
@@ -971,16 +973,18 @@ export function OrderDrawer({
                                   </p>
                                 );
                               })()}
-                              {shipment.trackingProvider === "JT_CARGO" ? (
+                              {shipment.trackingProvider === "JT_CARGO" ||
+                              shipment.trackingProvider === "JT_EXPRESS" ? (
                                 <JtTracePanel
                                   events={(shipment.events ?? []).filter(
-                                    (event) => event.source === "JT_CARGO",
+                                    (event) =>
+                                      event.source === shipment.trackingProvider,
                                   )}
                                   lastCheckedAt={shipment.trackingCheckedAt ?? null}
                                   error={
                                     jtTraceError[shipment.id] ?? shipment.trackingError ?? null
                                   }
-                                  canRefresh={canShip}
+                                  canRefresh={canShip && shipment.status !== "CANCELLED"}
                                   trackingNumber={shipment.trackingNumber}
                                   loading={jtTraceBusy === shipment.id}
                                   onRefresh={() => refreshJtTrace(shipment.id)}

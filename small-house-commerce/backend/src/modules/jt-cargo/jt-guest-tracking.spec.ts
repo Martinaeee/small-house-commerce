@@ -47,6 +47,13 @@ describe('guestJtTracking', () => {
     expect(result.every((event) => !('courierPhone' in event))).toBe(true);
   });
 
+  it('also shows the delivery phone for JT_EXPRESS scans', () => {
+    expect(guestJtTracking([{ ...base, source: 'JT_EXPRESS' }])[0]).toHaveProperty(
+      'courierPhone',
+      '09000000000',
+    );
+  });
+
   it('never shows a Qianyi phone', () => {
     expect(guestJtTracking([{ ...base, source: 'QIANYI' }])[0]).not.toHaveProperty(
       'courierPhone',

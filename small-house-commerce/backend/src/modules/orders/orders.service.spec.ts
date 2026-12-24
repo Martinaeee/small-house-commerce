@@ -68,6 +68,22 @@ function createHarness(options: {
   jtServiceArea?: {
     getDictionary: (...args: unknown[]) => Promise<JtServiceAreaDictionary | null>;
   };
+  jtExpressWaybill?: {
+    createForOrder: (...args: unknown[]) => Promise<{
+      txlogisticid: string;
+      mailno: string;
+      sortingcode: string | null;
+      sortingNo: string | null;
+    }>;
+  };
+  jtCargoWaybill?: {
+    createForOrder: (...args: unknown[]) => Promise<{
+      txlogisticid: string;
+      mailno: string;
+      sortingcode: string | null;
+      sortingNo: string | null;
+    }>;
+  };
 } = {}) {
   const skus = options.skus ?? { [SKU_ID]: skuRecord() };
   const tx: Record<string, any> = {
@@ -171,6 +187,8 @@ function createHarness(options: {
     paymentMethods as never,
     options.jtCost as never,
     options.jtServiceArea as never,
+    options.jtExpressWaybill as never,
+    options.jtCargoWaybill as never,
   );
   return {
     service,
@@ -599,6 +617,92 @@ describe('OrdersService.ship (§22.3, gates from workbench §6.1)', () => {
     expect(jtCost.enqueueFulfillment).toHaveBeenCalledWith(tx, 'ship-1');
   });
 
+  it('creates a J&T Express waybill automatically when the tracking number is blank', async () => {
+    const jtExpressWaybill = {
+      createForOrder: vi.fn(async () => ({
+        txlogisticid: 'PH100001-1',
+        mailno: 'JT000000000001',
+        sortingcode: '622-720001',
+        sortingNo: 'A130',
+      })),
+    };
+    const { service, prisma, tx, inventory } = createHarness({ jtExpressWaybill });
+    prisma.order.findUnique.mockResolvedValue(confirmedOrder());
+    tx.shipment = { create: vi.fn(async () => ({ id: 'ship-1' })) };
+    tx.inventoryReservation = {
+      findMany: vi.fn(async () => []),
+      update: vi.fn(async () => ({})),
+    };
+    tx.inventory = { update: vi.fn(async () => ({})) };
+    tx.inventoryMovement = { create: vi.fn(async () => ({})) };
+    inventory.consumeForOrder = vi.fn(async () => {});
+
+    const input = shipOrderSchema.parse({
+      carrier: 'J&T Express',
+      trackingProvider: 'JT_EXPRESS',
+      items: shipInput.items,
+    });
+    await expect(service.ship('order-1', input, 'op-1')).resolves.toMatchObject({
+      shipmentId: 'ship-1',
+    });
+    expect(jtExpressWaybill.createForOrder).toHaveBeenCalledWith('order-1', shipInput.items);
+    expect(tx.shipment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          carrier: 'J&T Express',
+          trackingNumber: 'JT000000000001',
+          trackingProvider: 'JT_EXPRESS',
+          carrierOrderNumber: 'PH100001-1',
+          sortingCode: '622-720001',
+          sortingNo: 'A130',
+        }),
+      }),
+    );
+  });
+
+  it('creates a J&T Cargo waybill automatically when the tracking number is blank', async () => {
+    const jtCargoWaybill = {
+      createForOrder: vi.fn(async () => ({
+        txlogisticid: 'PH100001-1',
+        mailno: '200000187863',
+        sortingcode: 'TST-TST001A',
+        sortingNo: null,
+      })),
+    };
+    const { service, prisma, tx, inventory } = createHarness({ jtCargoWaybill });
+    prisma.order.findUnique.mockResolvedValue(confirmedOrder());
+    tx.shipment = { create: vi.fn(async () => ({ id: 'ship-1' })) };
+    tx.inventoryReservation = {
+      findMany: vi.fn(async () => []),
+      update: vi.fn(async () => ({})),
+    };
+    tx.inventory = { update: vi.fn(async () => ({})) };
+    tx.inventoryMovement = { create: vi.fn(async () => ({})) };
+    inventory.consumeForOrder = vi.fn(async () => {});
+
+    const input = shipOrderSchema.parse({
+      carrier: 'J&T Cargo',
+      trackingProvider: 'JT_CARGO',
+      items: shipInput.items,
+    });
+    await expect(service.ship('order-1', input, 'op-1')).resolves.toMatchObject({
+      shipmentId: 'ship-1',
+    });
+    expect(jtCargoWaybill.createForOrder).toHaveBeenCalledWith('order-1', shipInput.items);
+    expect(tx.shipment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          carrier: 'J&T Cargo',
+          trackingNumber: '200000187863',
+          trackingProvider: 'JT_CARGO',
+          carrierOrderNumber: 'PH100001-1',
+          sortingCode: 'TST-TST001A',
+          sortingNo: null,
+        }),
+      }),
+    );
+  });
+
   it('does not infer the manual tracking provider from J&T carrier text', async () => {
     const { service, prisma, tx } = createHarness();
     prisma.order.findUnique.mockResolvedValue(confirmedOrder());
@@ -803,6 +907,29 @@ describe('OrdersService.sign (§69)', () => {
     await expect(service.sign('order-1', 'ship-missing', 'op-1')).rejects.toThrow(
       NotFoundException,
     );
+  });
+
+  it('does not sign a cancelled shipment', async () => {
+    const { service, prisma, tx } = createHarness();
+    tx.shipment = { update: vi.fn() };
+    prisma.order.findUnique.mockResolvedValue({
+      id: 'order-1',
+      orderStatus: 'SHIPPING',
+      items: [{ id: 'line-1', quantity: 1 }],
+      shipments: [
+        {
+          id: 'ship-1',
+          status: 'CANCELLED',
+          carrier: 'J&T Express',
+          trackingNumber: 'JT-1',
+          items: [{ orderItemId: 'line-1', quantity: 1 }],
+        },
+      ],
+    });
+    await expect(service.sign('order-1', 'ship-1', 'op-1')).rejects.toThrow(
+      /cancelled/i,
+    );
+    expect(tx.shipment.update).not.toHaveBeenCalled();
   });
 
   it('signs the last shipment and flips the order to SIGNED', async () => {

@@ -233,9 +233,52 @@ export const envSchema = z.object({
     blankAsUndefined,
     z.string().min(16).max(4096).optional(),
   ),
+  // J&T Cargo order creation/cancellation. Separate from tracing and cost so
+  // a deployment can never start creating real waybills by accident.
+  JT_CARGO_CREATE_ENABLED: z.preprocess(
+    blankAsUndefined,
+    z.enum(['true', 'false', '1']).optional(),
+  ),
+  // J&T Express legacy JTS tracking (read-only TRACKQUERY). Optional like
+  // Cargo tracing; the superRefine below refuses a half-configured switch-on.
+  JT_EXPRESS_ENABLED: z.preprocess(
+    blankAsUndefined,
+    z.enum(['true', 'false', '1']).optional(),
+  ),
+  JT_EXPRESS_BASE_URL: z.preprocess(
+    blankAsUndefined,
+    z
+      .string()
+      .url()
+      .refine(
+        (value) =>
+          value === 'https://jtapi.jtexpress.ph' ||
+          value === 'https://test-api.jtexpress.ph',
+        { message: 'JT_EXPRESS_BASE_URL must be an official J&T Express legacy host' },
+      )
+      .optional(),
+  ),
+  JT_EXPRESS_ECCOMPANYID: z.preprocess(
+    blankAsUndefined,
+    z.string().min(2).max(64).optional(),
+  ),
+  JT_EXPRESS_CUSTOMERID: z.preprocess(
+    blankAsUndefined,
+    z.string().min(2).max(64).optional(),
+  ),
+  JT_EXPRESS_KEY: z.preprocess(
+    blankAsUndefined,
+    z.string().min(16).max(128).optional(),
+  ),
   QIANYI_TRACKING_PROVIDER: z.preprocess(
     blankAsUndefined,
     z.enum(['JT_CARGO', 'NONE']).optional(),
+  ),
+  // When false, Qianyi webhooks are archived but no longer move shipments or
+  // order state (LUWAG becomes the shipment authority).
+  QIANYI_INBOUND_ENABLED: z.preprocess(
+    blankAsUndefined,
+    z.enum(['true', 'false', '1']).optional(),
   ),
   // J&T Cargo freight quoting. Independently switchable from tracing; every
   // value is optional so an unconfigured deployment boots unchanged, and the
@@ -337,6 +380,21 @@ export const envSchema = z.object({
       }
     }
   }
+  if (env.JT_EXPRESS_ENABLED === 'true' || env.JT_EXPRESS_ENABLED === '1') {
+    for (const key of [
+      'JT_EXPRESS_ECCOMPANYID',
+      'JT_EXPRESS_CUSTOMERID',
+      'JT_EXPRESS_KEY',
+    ] as const) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `${key} is required when JT_EXPRESS_ENABLED is true`,
+        });
+      }
+    }
+  }
   if (env.JT_CARGO_TRACE_ENABLED === 'true' || env.JT_CARGO_TRACE_ENABLED === '1') {
     for (const key of ['JT_CARGO_API_ACCOUNT', 'JT_CARGO_PRIVATE_KEY'] as const) {
       if (!env[key]) {
@@ -344,6 +402,25 @@ export const envSchema = z.object({
           code: 'custom',
           path: [key],
           message: `${key} is required when JT_CARGO_TRACE_ENABLED is true`,
+        });
+      }
+    }
+  }
+  if (
+    env.JT_CARGO_CREATE_ENABLED === 'true' ||
+    env.JT_CARGO_CREATE_ENABLED === '1'
+  ) {
+    for (const key of [
+      'JT_CARGO_API_ACCOUNT',
+      'JT_CARGO_PRIVATE_KEY',
+      'JT_CARGO_CUSTOMER_CODE',
+      'JT_CARGO_PASSWORD_CIPHER',
+    ] as const) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `${key} is required when JT_CARGO_CREATE_ENABLED is true`,
         });
       }
     }

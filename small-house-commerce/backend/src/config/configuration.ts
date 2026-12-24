@@ -106,6 +106,7 @@ export function projectConfiguration(env: Env) {
       baseUrl: env.JT_CARGO_BASE_URL ?? 'https://openapi.jtcargo.com.ph',
       apiAccount: env.JT_CARGO_API_ACCOUNT ?? '',
       privateKey: env.JT_CARGO_PRIVATE_KEY ?? '',
+      createEnabled: env.JT_CARGO_CREATE_ENABLED ?? 'false',
       costEnabled: env.JT_CARGO_COST_ENABLED ?? 'false',
       customerCode: env.JT_CARGO_CUSTOMER_CODE ?? '',
       passwordCipher: env.JT_CARGO_PASSWORD_CIPHER ?? '',
@@ -114,6 +115,13 @@ export function projectConfiguration(env: Env) {
       codFeeVatRate: env.JT_CARGO_COD_FEE_VAT_RATE ?? '',
       contractRates: env.JT_CARGO_CONTRACT_RATES_B64 ?? '',
       expressRates: env.JT_EXPRESS_RATES_B64 ?? '',
+    },
+    jtExpress: {
+      enabled: env.JT_EXPRESS_ENABLED ?? 'false',
+      baseUrl: env.JT_EXPRESS_BASE_URL ?? 'https://jtapi.jtexpress.ph',
+      eccompanyid: env.JT_EXPRESS_ECCOMPANYID ?? '',
+      customerid: env.JT_EXPRESS_CUSTOMERID ?? '',
+      key: env.JT_EXPRESS_KEY ?? '',
     },
     qianyi: {
       enabled: env.QIANYI_ENABLED ?? 'false',
@@ -127,6 +135,7 @@ export function projectConfiguration(env: Env) {
       logistics: env.QIANYI_LOGISTICS ?? '',
       prepaidVerified: env.QIANYI_PREPAID_VERIFIED ?? 'false',
       trackingProvider: env.QIANYI_TRACKING_PROVIDER ?? 'NONE',
+      inboundEnabled: env.QIANYI_INBOUND_ENABLED ?? 'true',
     },
     sunrate: {
       enabled: env.SUNRATE_ENABLED ?? 'false',

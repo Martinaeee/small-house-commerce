@@ -12,7 +12,7 @@ export type LogisticsStatus =
   | 'RETURNING'
   | 'RETURNED';
 
-export type LogisticsSource = 'QIANYI' | 'JT_CARGO' | 'ADMIN';
+export type LogisticsSource = 'QIANYI' | 'JT_CARGO' | 'JT_EXPRESS' | 'ADMIN';
 
 export interface RecordLogisticsEventInput {
   normalizedStatus: LogisticsStatus;

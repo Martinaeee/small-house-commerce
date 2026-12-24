@@ -47,6 +47,53 @@ describe('qianyi environment validation', () => {
   it('still requires every connection field when enabled with 1', () => {
     expect(() => parseEnv({ ...required, QIANYI_ENABLED: '1' })).toThrow(/QIANYI_APP_ID/);
   });
+
+  it('accepts disabling Qianyi inbound authority', () => {
+    expect(parseEnv({ ...required, QIANYI_INBOUND_ENABLED: 'false' }).QIANYI_INBOUND_ENABLED)
+      .toBe('false');
+  });
+});
+
+describe('J&T Express legacy JTS environment validation', () => {
+  const jtExpress = {
+    JT_EXPRESS_ECCOMPANYID: 'ECC-SYNTHETIC',
+    JT_EXPRESS_CUSTOMERID: 'CUSTOMER-SYNTHETIC',
+    JT_EXPRESS_KEY: 'k'.repeat(32),
+  };
+
+  it('stays disabled when the flag is absent', () => {
+    expect(parseEnv(required).JT_EXPRESS_ENABLED).toBeUndefined();
+  });
+
+  it('requires every credential when enabled', () => {
+    expect(() =>
+      parseEnv({
+        ...required,
+        JT_EXPRESS_ENABLED: 'true',
+        JT_EXPRESS_ECCOMPANYID: jtExpress.JT_EXPRESS_ECCOMPANYID,
+      }),
+    ).toThrow(/JT_EXPRESS_CUSTOMERID/);
+  });
+
+  it('accepts the synthetic configuration', () => {
+    const env = parseEnv({
+      ...required,
+      ...jtExpress,
+      JT_EXPRESS_ENABLED: '1',
+    });
+    expect(env.JT_EXPRESS_KEY).toBe(jtExpress.JT_EXPRESS_KEY);
+  });
+
+  it('rejects a non-official legacy host', () => {
+    expect(() =>
+      parseEnv({
+        ...required,
+        ...jtExpress,
+        JT_EXPRESS_ENABLED: 'true',
+        JT_EXPRESS_BASE_URL: 'https://example.com',
+      }),
+    ).toThrow(/official J&T Express legacy host/);
+  });
 });
 
 describe('J&T Cargo environment validation', () => {
@@ -111,6 +158,40 @@ describe('J&T Cargo environment validation', () => {
         JT_CARGO_PRIVATE_KEY: 'too-short',
       }),
     ).toThrow(/JT_CARGO_PRIVATE_KEY/);
+  });
+});
+
+describe('J&T Cargo order creation environment validation', () => {
+  const base = {
+    JT_CARGO_API_ACCOUNT: 'api-account-synthetic',
+    JT_CARGO_PRIVATE_KEY: 'p'.repeat(32),
+    JT_CARGO_CREATE_ENABLED: 'true',
+    JT_CARGO_CUSTOMER_CODE: 'CUSTOMER-SYNTHETIC',
+    JT_CARGO_PASSWORD_CIPHER: 'A'.repeat(32),
+  };
+
+  it('requires account, private key and customer credentials when creation is enabled', () => {
+    expect(() =>
+      parseEnv({ ...required, JT_CARGO_CREATE_ENABLED: 'true' }),
+    ).toThrow(/JT_CARGO_API_ACCOUNT/);
+    expect(() =>
+      parseEnv({
+        ...required,
+        JT_CARGO_CREATE_ENABLED: 'true',
+        JT_CARGO_API_ACCOUNT: base.JT_CARGO_API_ACCOUNT,
+        JT_CARGO_PRIVATE_KEY: base.JT_CARGO_PRIVATE_KEY,
+      }),
+    ).toThrow(/JT_CARGO_CUSTOMER_CODE/);
+  });
+
+  it('accepts synthetic creation credentials against the demo host', () => {
+    const env = parseEnv({
+      ...required,
+      ...base,
+      JT_CARGO_BASE_URL: 'https://demoopenapi.jtcargo.com.ph',
+    });
+    expect(env.JT_CARGO_CREATE_ENABLED).toBe('true');
+    expect(env.JT_CARGO_BASE_URL).toBe('https://demoopenapi.jtcargo.com.ph');
   });
 });
 

@@ -31,6 +31,27 @@ describe('QianyiInboundService', () => {
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
+  it('does nothing when inbound authority is disabled', async () => {
+    const prisma = {
+      $transaction: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
+      order: { findUnique: vi.fn(async () => null) },
+    };
+    const service = new QianyiInboundService(
+      prisma as never,
+      { consumeForOrder: vi.fn() } as never,
+      { record: vi.fn() } as never,
+      new ConfigService({ qianyi: {
+        enabled: 'true', appId: 'test-app-id-0001', appSecret: 'test-secret-000000000000',
+        shop: 'LUWAG- PH', warehouseId: 71537, warehouse: 'PH-DAVAO-01', logistics: 'SHIPDOC-STD',
+        inboundEnabled: 'false',
+      } }),
+    );
+    await service.handle('PUSH_ODO_ORDER', { onlineOrderNumber: 'PH1', status: 'SHIPPED' });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
   it('rejects a callback that names no order', async () => {
     const { service } = build();
     await expect(service.handle('PUSH_TRACKING_PACKAGE', { status: 'IN_TRANSIT' }, tx as never))

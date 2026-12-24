@@ -185,6 +185,10 @@ describe('JtCargoCostAdminController warehouse profiles', () => {
       sendProvince: 'PROV-SYNTHETIC',
       sendCity: 'CITY-SYNTHETIC',
       sendArea: 'AREA-SYNTHETIC',
+      senderName: null,
+      senderPhone: null,
+      senderAddress: null,
+      senderPostalCode: null,
     });
     expect(call.create).not.toHaveProperty('credentialKey');
     expect(call.update).not.toHaveProperty('credentialKey');

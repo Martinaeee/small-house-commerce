@@ -25,6 +25,11 @@ export interface QianyiConfig {
   prepaidVerified: boolean;
   /** Explicit carrier-tracking provider for shipments created by Qianyi. */
   trackingProvider: 'JT_CARGO' | 'NONE';
+  /**
+   * Whether Qianyi callbacks may create/update shipments and order states.
+   * False keeps Qianyi as a read-only order-data sink in Plan A.
+   */
+  inboundEnabled: boolean;
 }
 
 export function readQianyiConfig(config: ConfigService): QianyiConfig {
@@ -37,6 +42,9 @@ export function readQianyiConfig(config: ConfigService): QianyiConfig {
   const localWarehouseId = config.get<string>('qianyi.localWarehouseId') ?? null;
   const flag = String(config.get<string>('qianyi.enabled') ?? 'false').trim().toLowerCase();
   const prepaidFlag = String(config.get<string>('qianyi.prepaidVerified') ?? 'false')
+    .trim()
+    .toLowerCase();
+  const inboundFlag = String(config.get<string>('qianyi.inboundEnabled') ?? 'true')
     .trim()
     .toLowerCase();
   const trackingProvider =
@@ -58,5 +66,6 @@ export function readQianyiConfig(config: ConfigService): QianyiConfig {
     logistics,
     prepaidVerified: prepaidFlag === 'true' || prepaidFlag === '1',
     trackingProvider,
+    inboundEnabled: inboundFlag === 'true' || inboundFlag === '1',
   };
 }

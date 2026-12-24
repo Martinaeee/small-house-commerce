@@ -26,6 +26,29 @@ describe('readJtCargoConfig', () => {
     expect(result.enabled).toBe(false);
   });
 
+  it('enables order creation only with every signing credential', () => {
+    expect(
+      readJtCargoConfig(
+        config({
+          'jtCargo.createEnabled': 'true',
+          'jtCargo.apiAccount': 'api-account-synthetic',
+          'jtCargo.privateKey': 'p'.repeat(32),
+        }),
+      ).createEnabled,
+    ).toBe(false);
+    expect(
+      readJtCargoConfig(
+        config({
+          'jtCargo.createEnabled': '1',
+          'jtCargo.apiAccount': 'api-account-synthetic',
+          'jtCargo.privateKey': 'p'.repeat(32),
+          'jtCargo.customerCode': 'CUSTOMER-SYNTHETIC',
+          'jtCargo.passwordCipher': 'A'.repeat(32),
+        }),
+      ).createEnabled,
+    ).toBe(true);
+  });
+
   it('keeps cost disabled when any required cost field is missing', () => {
     const result = readJtCargoConfig(
       config({

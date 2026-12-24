@@ -334,7 +334,7 @@ export type MergeOrdersInput = z.infer<typeof mergeOrdersSchema>;
 export const shipOrderSchema = z.object({
   carrier: z.string().trim().min(1).max(60),
   trackingNumber: z.string().trim().max(120).nullable().optional(),
-  trackingProvider: z.enum(['JT_CARGO']).nullable().optional(),
+  trackingProvider: z.enum(['JT_CARGO', 'JT_EXPRESS']).nullable().optional(),
   items: z
     .array(
       z.object({

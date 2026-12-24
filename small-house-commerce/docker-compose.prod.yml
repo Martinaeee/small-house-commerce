@@ -86,6 +86,7 @@ services:
       # never touch checkout shipping or customer totals.
       JT_CARGO_TRACE_ENABLED: ${JT_CARGO_TRACE_ENABLED:-false}
       JT_CARGO_COST_ENABLED: ${JT_CARGO_COST_ENABLED:-false}
+      JT_CARGO_CREATE_ENABLED: ${JT_CARGO_CREATE_ENABLED:-false}
       JT_CARGO_BASE_URL: ${JT_CARGO_BASE_URL:-https://openapi.jtcargo.com.ph}
       JT_CARGO_API_ACCOUNT: ${JT_CARGO_API_ACCOUNT:-}
       JT_CARGO_PRIVATE_KEY: ${JT_CARGO_PRIVATE_KEY:-}

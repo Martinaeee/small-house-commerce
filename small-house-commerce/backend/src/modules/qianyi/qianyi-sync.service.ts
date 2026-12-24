@@ -426,6 +426,7 @@ export class QianyiSyncService implements OnModuleInit, OnApplicationShutdown {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
     return {
       enabled: this.client.enabled,
+      inboundEnabled: this.config.inboundEnabled,
       pending: await this.prisma.qianyiSyncJob.count({ where: { status: { in: ['PENDING', 'SENDING'] } } }),
       failed: await this.prisma.qianyiSyncJob.count({ where: { status: 'FAILED' } }),
       review: await this.prisma.qianyiSyncJob.count({ where: { pendingReview: true } }),

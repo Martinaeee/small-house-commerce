@@ -25,6 +25,8 @@ import {
 } from '../inventory/bundle-inventory.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { JtCostInputService } from '../jt-cargo/jt-cost-input.service.js';
+import { JtExpressWaybillService } from '../jt-cargo/jt-express-waybill.service.js';
+import { JtCargoWaybillService } from '../jt-cargo/jt-cargo-waybill.service.js';
 import { JtServiceAreaService } from '../jt-cargo/jt-service-area.service.js';
 import { classifyJtServiceArea } from '../jt-cargo/jt-service-area.js';
 import { summarizeOrderCosts, type CostSummary } from '../jt-cargo/jt-cost-summary.js';
@@ -42,7 +44,7 @@ import type { SunrateConfig } from '../payments/sunrate.config.js';
 import type { CheckoutRequestMeta } from '../meta-capi/request-meta.js';
 import { CHECKOUT_DRAFT_MAX_AGE_MS, tryHashCheckoutDraftToken } from '../checkout-drafts/checkout-draft-token.js';
 import type { CheckoutDraftSnapshot } from '../checkout-drafts/checkout-draft-snapshot.js';
-import { BackInStockService } from '../newsletter/back-in-stock.service.js';
+import { BackInStockService, type BackInStockClaim } from '../newsletter/back-in-stock.service.js';
 import { PromotionService } from '../newsletter/promotion.service.js';
 import { computeDiscount } from '../newsletter/promotion-pricing.js';
 import { CustomerRiskService, type CustomerClassification } from './customer-risk.service.js';
@@ -426,6 +428,10 @@ export class OrdersService {
     @Optional() private readonly jtCost?: JtCostInputService,
     // Cached J&T Cargo destination coverage; optional for hand-built services.
     @Optional() private readonly jtServiceArea?: JtServiceAreaService,
+    // LUWAG-owned J&T Express waybill creation; optional for hand-built services.
+    @Optional() private readonly jtExpressWaybill?: JtExpressWaybillService,
+    // LUWAG-owned J&T Cargo waybill creation/cancellation; optional too.
+    @Optional() private readonly jtCargoWaybill?: JtCargoWaybillService,
   ) {}
 
   /**
@@ -1685,6 +1691,191 @@ export class OrdersService {
     return { updated, promoReleased, backInStockClaims };
   }
 
+  /**
+   * A shipped order can only be cancelled here when its whole order sits in
+   * one LUWAG-created J&T waybill. The carrier is cancelled first; only then
+   * do the local order, shipment and stock follow.
+   */
+  private async cancelShippedJtWaybillWithin(
+    tx: Prisma.TransactionClient,
+    order: {
+      id: string;
+      orderStatus: OrderStatus;
+      items: Array<{
+        id: string;
+        skuId: string;
+        quantity: number;
+        bundleSnapshot: unknown;
+      }>;
+      shipments: Array<{
+        id: string;
+        warehouseId: string;
+        status: string;
+        trackingProvider: string | null;
+        carrierOrderNumber: string | null;
+        trackingNumber: string | null;
+        items: Array<{ orderItemId: string; quantity: number }>;
+      }>;
+      returnAcceptances: Array<{ id: string }>;
+    },
+    operatorId: string,
+    input?: { reasonCode?: CancelReasonCode; note?: string },
+  ) {
+    const shipments = order.shipments ?? [];
+    const shipment = shipments[0];
+    const lines = order.items ?? [];
+    const lineById = new Map(lines.map((line) => [line.id, line]));
+    const provider =
+      shipment?.trackingProvider === 'JT_EXPRESS' ||
+      shipment?.trackingProvider === 'JT_CARGO'
+        ? shipment.trackingProvider
+        : null;
+    const providerLabel =
+      provider === 'JT_CARGO' ? 'J&T Cargo' : 'J&T Express';
+    const hasCarrierReference =
+      Boolean(shipment?.carrierOrderNumber) &&
+      (provider !== 'JT_CARGO' || Boolean(shipment?.trackingNumber));
+    const fullOrderSingleBox =
+      shipments.length === 1 &&
+      shipment.status === 'SHIPPING' &&
+      provider !== null &&
+      hasCarrierReference &&
+      (order.returnAcceptances ?? []).length === 0 &&
+      lines.length > 0 &&
+      shipment.items.length > 0 &&
+      lines.every((line) => {
+        const shipped = shipment.items
+          .filter((item) => item.orderItemId === line.id)
+          .reduce((sum, item) => sum + item.quantity, 0);
+        return shipped === line.quantity;
+      }) &&
+      shipment.items.every((item) => lineById.has(item.orderItemId));
+    if (!fullOrderSingleBox) {
+      throw new BadRequestException(
+        'Shipped orders cannot be cancelled unless they have a single full LUWAG-created J&T waybill and no returns',
+      );
+    }
+
+    const reason = (
+      input?.note?.trim() ||
+      input?.reasonCode?.replace(/_/g, ' ').toLowerCase() ||
+      'Order cancelled'
+    ).slice(0, 200);
+    if (provider === 'JT_CARGO') {
+      if (!this.jtCargoWaybill) {
+        throw new BadRequestException(
+          'J&T Cargo waybill cancellation is not configured',
+        );
+      }
+      await this.jtCargoWaybill.cancelForShipment(
+        order.id,
+        shipment.id,
+        reason,
+      );
+    } else {
+      if (!this.jtExpressWaybill) {
+        throw new BadRequestException(
+          'J&T Express waybill cancellation is not configured',
+        );
+      }
+      await this.jtExpressWaybill.cancelForShipment(
+        order.id,
+        shipment.id,
+        reason,
+      );
+    }
+
+    const bySku = new Map<string, number>();
+    for (const item of shipment.items) {
+      const line = lineById.get(item.orderItemId);
+      if (!line) {
+        throw new BadRequestException(
+          'Shipment line does not belong to this order',
+        );
+      }
+      for (const requirement of this.lineRequirements(
+        line.skuId,
+        line.bundleSnapshot ?? null,
+        item.quantity,
+      )) {
+        bySku.set(
+          requirement.skuId,
+          (bySku.get(requirement.skuId) ?? 0) + requirement.quantity,
+        );
+      }
+    }
+
+    const updated = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        orderStatus: 'CANCELLED',
+        ...(input?.reasonCode ? { cancelReason: input.reasonCode } : {}),
+      },
+    });
+    await tx.shipment.update({
+      where: { id: shipment.id },
+      data: {
+        status: 'CANCELLED',
+        trackingNextCheckAt: null,
+        trackingError: null,
+      },
+    });
+    for (const [skuId, quantity] of bySku) {
+      await tx.inventory.update({
+        where: {
+          skuId_warehouseId: { skuId, warehouseId: shipment.warehouseId },
+        },
+        data: { onHand: { increment: quantity } },
+      });
+      await tx.inventoryMovement.create({
+        data: {
+          skuId,
+          warehouseId: shipment.warehouseId,
+          movementType: 'RETURN_RESTOCK',
+          quantity,
+          referenceType: 'SHIPMENT_CANCELLATION',
+          referenceId: shipment.id,
+          operatorId,
+          reason: `${providerLabel} waybill ${shipment.trackingNumber ?? shipment.carrierOrderNumber} cancelled: ${reason}`.slice(
+            0,
+            500,
+          ),
+        },
+      });
+    }
+    await tx.orderStatusHistory.create({
+      data: {
+        orderId: order.id,
+        statusDomain: 'ORDER_STATUS',
+        oldStatus: order.orderStatus,
+        newStatus: 'CANCELLED',
+        source: 'ADMIN',
+        operatorId,
+        comment: `${providerLabel} waybill ${shipment.trackingNumber ?? shipment.carrierOrderNumber} cancelled${input?.note ? ` — ${input.note}` : ''}`.slice(
+          0,
+          500,
+        ),
+      },
+    });
+    await tx.orderNote.create({
+      data: {
+        orderId: order.id,
+        userId: operatorId,
+        noteType: 'SYSTEM',
+        content: `Cancelled ${providerLabel} waybill ${shipment.trackingNumber ?? shipment.carrierOrderNumber}: ${reason}`.slice(
+          0,
+          2000,
+        ),
+      },
+    });
+    if (this.qianyi) await this.qianyi.cancelWithin(tx, order.id, operatorId);
+    return {
+      updated,
+      promoReleased: false,
+      backInStockClaims: [] as BackInStockClaim[],
+    };
+  }
+
   /** §22.2 cancel: allowed until shipping; releases reservations (§31). */
   async cancel(
     orderId: string,
@@ -1694,7 +1885,14 @@ export class OrdersService {
     const { updated, promoReleased, backInStockClaims } =
       await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
-        const order = await tx.order.findUnique({ where: { id: orderId } });
+        const order = await tx.order.findUnique({
+          where: { id: orderId },
+          include: {
+            items: true,
+            shipments: { include: { items: true } },
+            returnAcceptances: { select: { id: true } },
+          },
+        });
         if (!order) throw new NotFoundException('Order not found');
 
         const terminal = new Set<OrderStatus>([
@@ -1708,12 +1906,13 @@ export class OrdersService {
             `Order cannot be cancelled from status ${order.orderStatus}`,
           );
         }
-        if (order.orderStatus === 'SHIPPING') {
-          throw new BadRequestException('Shipped orders cannot be cancelled');
-        }
         // An order that is paid (or being paid) online is not cancelled from
         // here: the money question comes first.
         await this.assertOnlinePaymentSettled(tx, orderId);
+
+        if (order.orderStatus === 'SHIPPING') {
+          return this.cancelShippedJtWaybillWithin(tx, order, operatorId, input);
+        }
 
         const updated = await tx.order.update({
           where: { id: orderId },
@@ -3224,6 +3423,58 @@ export class OrdersService {
    * quantity minus what earlier shipments already covered) is rejected.
    */
   async ship(orderId: string, input: ShipOrderInput, operatorId: string) {
+    let waybillMeta: {
+      txlogisticid: string;
+      sortingcode: string | null;
+      sortingNo: string | null;
+    } | null = null;
+    if (
+      input.trackingProvider === 'JT_EXPRESS' &&
+      !input.trackingNumber?.trim()
+    ) {
+      if (!this.jtExpressWaybill) {
+        throw new BadRequestException(
+          'J&T Express automatic waybill creation is not configured',
+        );
+      }
+      const waybill = await this.jtExpressWaybill.createForOrder(
+        orderId,
+        input.items,
+      );
+      waybillMeta = {
+        txlogisticid: waybill.txlogisticid,
+        sortingcode: waybill.sortingcode,
+        sortingNo: waybill.sortingNo,
+      };
+      input = {
+        ...input,
+        trackingNumber: waybill.mailno,
+        carrier: input.carrier.trim() || 'J&T Express',
+      };
+    } else if (
+      input.trackingProvider === 'JT_CARGO' &&
+      !input.trackingNumber?.trim()
+    ) {
+      if (!this.jtCargoWaybill) {
+        throw new BadRequestException(
+          'J&T Cargo automatic waybill creation is not configured',
+        );
+      }
+      const waybill = await this.jtCargoWaybill.createForOrder(
+        orderId,
+        input.items,
+      );
+      waybillMeta = {
+        txlogisticid: waybill.txlogisticid,
+        sortingcode: waybill.sortingcode,
+        sortingNo: waybill.sortingNo,
+      };
+      input = {
+        ...input,
+        trackingNumber: waybill.mailno,
+        carrier: input.carrier.trim() || 'J&T Cargo',
+      };
+    }
     return this.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
     const order = await tx.order.findUnique({
@@ -3319,6 +3570,9 @@ export class OrdersService {
           carrier: input.carrier,
           trackingNumber: input.trackingNumber ?? null,
           trackingProvider: input.trackingProvider ?? null,
+          carrierOrderNumber: waybillMeta?.txlogisticid ?? null,
+          sortingCode: waybillMeta?.sortingcode ?? null,
+          sortingNo: waybillMeta?.sortingNo ?? null,
           shippedAt: new Date(),
           createdBy: operatorId,
           items: {
@@ -3742,13 +3996,19 @@ export class OrdersService {
           signedAt: shipments[0].signedAt ? iso(shipments[0].signedAt) : null,
           // J&T UNKNOWN scans are informational, not business-status updates.
           tracking: (shipments[0].events ?? [])
-            .filter((event) => event.source !== 'JT_CARGO')
+            .filter(
+              (event) =>
+                event.source !== 'JT_CARGO' && event.source !== 'JT_EXPRESS',
+            )
             .map((event) => ({
               status: event.normalizedStatus,
               at: iso(event.eventTime),
             })),
           jtTracking: guestJtTracking(
-            (shipments[0].events ?? []).filter((event) => event.source === 'JT_CARGO'),
+            (shipments[0].events ?? []).filter(
+              (event) =>
+                event.source === 'JT_CARGO' || event.source === 'JT_EXPRESS',
+            ),
             {
               signedAt: shipments[0].signedAt,
               // The courier's phone is a personal detail: an unverified

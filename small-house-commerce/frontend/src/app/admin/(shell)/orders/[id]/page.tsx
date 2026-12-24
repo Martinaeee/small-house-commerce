@@ -285,7 +285,9 @@ function OrderDetailPage(): ReactNode {
   const [shipQty, setShipQty] = useState<Record<string, number>>({});
   const [shipCarrier, setShipCarrier] = useState("");
   const [shipTracking, setShipTracking] = useState("");
-  const [shipProvider, setShipProvider] = useState<"" | "JT_CARGO">("");
+  const [shipProvider, setShipProvider] = useState<
+    "" | "JT_CARGO" | "JT_EXPRESS"
+  >("");
   const [shipError, setShipError] = useState<string | null>(null);
   const [shipBusy, setShipBusy] = useState(false);
   const [signingShipmentId, setShiptSigningId] = useState<string | null>(null);
@@ -768,7 +770,24 @@ function OrderDetailPage(): ReactNode {
     canConfirmPerm &&
     !CONFIRM_BLOCKED.has(order.orderStatus) &&
     order.confirmationStatus !== "CONFIRMED";
-  const canCancel = canCancelPerm && !CANCEL_BLOCKED.has(order.orderStatus);
+  const jtWaybillShipment =
+    order.shipments.length === 1 ? order.shipments[0] : null;
+  const jtWaybillCancelable =
+    order.orderStatus === "SHIPPING" &&
+    jtWaybillShipment?.status === "SHIPPING" &&
+    (jtWaybillShipment.trackingProvider === "JT_EXPRESS" ||
+      jtWaybillShipment.trackingProvider === "JT_CARGO") &&
+    Boolean(jtWaybillShipment.carrierOrderNumber) &&
+    (jtWaybillShipment.trackingProvider !== "JT_CARGO" ||
+      Boolean(jtWaybillShipment.trackingNumber)) &&
+    (order.returnAcceptances?.length ?? 0) === 0;
+  const jtWaybillLabel =
+    jtWaybillShipment?.trackingProvider === "JT_CARGO"
+      ? "J&T Cargo"
+      : "J&T Express";
+  const canCancel =
+    canCancelPerm &&
+    (!CANCEL_BLOCKED.has(order.orderStatus) || jtWaybillCancelable);
   // Ship is available on confirmed/shipping orders that are confirmation-clear
   // and still have unshipped lines (ship flow).
   const canShip =
@@ -1265,7 +1284,9 @@ function OrderDetailPage(): ReactNode {
                 <tbody>
                   {order.shipments.map((sh) => {
                     const jtEvents = (sh.events ?? []).filter(
-                      (event) => event.source === "JT_CARGO",
+                      (event) =>
+                        event.source === "JT_CARGO" ||
+                        event.source === "JT_EXPRESS",
                     );
                     return (
                     <Fragment key={sh.id}>
@@ -1310,14 +1331,15 @@ function OrderDetailPage(): ReactNode {
                         ) : null}
                       </td>
                     </tr>
-                    {sh.trackingProvider === "JT_CARGO" ? (
+                    {sh.trackingProvider === "JT_CARGO" ||
+                    sh.trackingProvider === "JT_EXPRESS" ? (
                       <tr key={`${sh.id}-jt`} className="border-b border-border last:border-0">
                         <td colSpan={7} className="px-3 pb-2">
                           <JtTracePanel
                             events={jtEvents}
                             lastCheckedAt={sh.trackingCheckedAt ?? null}
                             error={jtTraceError[sh.id] ?? sh.trackingError ?? null}
-                            canRefresh={canShipPerm}
+                            canRefresh={canShipPerm && sh.status !== "CANCELLED"}
                             trackingNumber={sh.trackingNumber}
                             loading={jtTraceBusy === sh.id}
                             onRefresh={() => refreshJtTrace(sh.id)}
@@ -1774,7 +1796,9 @@ function OrderDetailPage(): ReactNode {
         <form onSubmit={onDialogSubmit}>
           <p className="text-sm text-ink-secondary">
             {dialog === "cancel"
-              ? `Cancel order ${order.orderNumber}? Reserved stock is released.`
+              ? jtWaybillCancelable
+                ? `Cancel order ${order.orderNumber} and its ${jtWaybillLabel} waybill? The order is cancelled and the shipped items are returned to stock.`
+                : `Cancel order ${order.orderNumber}? Reserved stock is released.`
               : reviewDecision === "CANCEL"
                 ? `The review decision "Cancel" cancels order ${order.orderNumber} and releases its reserved stock. The order is not confirmed.`
                 : reviewDecision === "REQUEST_INFO"
@@ -1930,12 +1954,26 @@ function OrderDetailPage(): ReactNode {
               <select
                 id="ship-provider"
                 value={shipProvider}
-                onChange={(e) => setShipProvider(e.target.value as "" | "JT_CARGO")}
+                onChange={(e) =>
+                  setShipProvider(
+                    e.target.value as "" | "JT_CARGO" | "JT_EXPRESS",
+                  )
+                }
                 className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-ink"
               >
                 <option value="">{t("orders_ship_provider_none")}</option>
                 <option value="JT_CARGO">{t("orders_ship_provider_jt")}</option>
+                <option value="JT_EXPRESS">{t("orders_ship_provider_jt_express")}</option>
               </select>
+              {shipProvider === "JT_EXPRESS" ? (
+                <p className="mt-1 text-xs text-ink-muted">
+                  {t("orders_ship_jt_express_hint")}
+                </p>
+              ) : shipProvider === "JT_CARGO" ? (
+                <p className="mt-1 text-xs text-ink-muted">
+                  {t("orders_ship_jt_cargo_hint")}
+                </p>
+              ) : null}
             </Field>
           </div>
 

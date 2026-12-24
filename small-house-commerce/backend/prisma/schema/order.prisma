@@ -78,6 +78,9 @@ enum ReservationStatus {
 enum ShipmentStatus {
   SHIPPING
   SIGNED
+  /// The carrier waybill was cancelled before delivery; shipped units were
+  /// restored to the origin warehouse.
+  CANCELLED
   /// The carrier brought every unit in this box back to us.
   RETURNED
   /// Part of the box came back and the rest was signed for.
@@ -372,6 +375,10 @@ model Shipment {
   trackingNextCheckAt DateTime?                @map("tracking_next_check_at") @db.Timestamptz(3)
   trackingFailures    Int                      @default(0) @map("tracking_failures")
   trackingError       String?                  @map("tracking_error")
+  /// Carrier-side order id used for cancel/query (e.g. legacy JTS txlogisticid).
+  carrierOrderNumber  String?                  @unique @map("carrier_order_number") @db.VarChar(64)
+  sortingCode         String?                  @map("sorting_code") @db.VarChar(40)
+  sortingNo           String?                  @map("sorting_no") @db.VarChar(40)
 
   order             Order                  @relation(fields: [orderId], references: [id], onDelete: Restrict)
   warehouse         Warehouse              @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
@@ -404,6 +411,7 @@ enum LogisticsEventStatus {
 /// explicitly so tracking is never inferred from the free-text `carrier`.
 enum CarrierTrackingProvider {
   JT_CARGO
+  JT_EXPRESS
 }
 
 /// Where a logistics event came from. QIANYI is the historical default so
@@ -412,6 +420,7 @@ enum CarrierTrackingProvider {
 enum LogisticsEventSource {
   QIANYI
   JT_CARGO
+  JT_EXPRESS
   ADMIN
 }
 
@@ -913,6 +922,10 @@ model JtWarehouseProfile {
   sendProvince  String?                  @map("send_province")
   sendCity      String?                  @map("send_city")
   sendArea      String?                  @map("send_area")
+  senderName    String?                  @map("sender_name")
+  senderPhone   String?                  @map("sender_phone")
+  senderAddress String?                  @map("sender_address")
+  senderPostalCode String?               @map("sender_postal_code") @db.VarChar(20)
   createdAt     DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
 

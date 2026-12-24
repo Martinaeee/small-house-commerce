@@ -163,7 +163,7 @@ describe('JtTraceScheduler.tick', () => {
       trackingProvider: 'JT_CARGO',
       trackingNumber: { not: null },
       shippedAt: { gte: new Date('2025-12-02T00:00:00Z') },
-      status: { not: 'SIGNED' },
+      status: { notIn: ['SIGNED', 'CANCELLED'] },
       OR: [
         { trackingNextCheckAt: null },
         { trackingNextCheckAt: { lte: now } },
@@ -465,7 +465,7 @@ describe('JtTraceScheduler.tick', () => {
       trackingProvider: 'JT_CARGO',
       trackingNumber: { not: null },
       shippedAt: { gte: new Date('2025-12-02T00:00:00Z') },
-      status: { not: 'SIGNED' },
+      status: { notIn: ['SIGNED', 'CANCELLED'] },
       OR: [
         { trackingNextCheckAt: null },
         { trackingNextCheckAt: { lte: now } },

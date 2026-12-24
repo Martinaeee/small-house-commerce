@@ -13,6 +13,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { Permissions } from '../auth/permissions.decorator.js';
 import { PermissionsGuard } from '../auth/permissions.guard.js';
 import { JtCostScheduler } from './jt-cost.scheduler.js';
+import { JtExpressTraceScheduler } from './jt-express-trace.scheduler.js';
 import { JtServiceAreaService } from './jt-service-area.service.js';
 import { JtTraceScheduler } from './jt-trace.scheduler.js';
 
@@ -25,6 +26,7 @@ export class JtCargoAdminController {
     private readonly prisma: PrismaService,
     private readonly costScheduler: JtCostScheduler,
     @Optional() private readonly serviceArea?: JtServiceAreaService,
+    @Optional() private readonly expressScheduler?: JtExpressTraceScheduler,
   ) {}
 
   @Get('health')
@@ -37,6 +39,9 @@ export class JtCargoAdminController {
       ...this.scheduler.health(),
       cost: this.costScheduler.health(),
       ...(this.serviceArea ? { serviceArea: this.serviceArea.health() } : {}),
+      ...(this.expressScheduler
+        ? { express: this.expressScheduler.health() }
+        : {}),
     };
   }
 
@@ -52,23 +57,33 @@ export class JtCargoAdminController {
   @Post('shipments/:shipmentId/refresh')
   @Permissions('SHIPMENT_CREATE')
   async refresh(@Param('shipmentId') shipmentId: string) {
-    await this.scheduler.refresh(shipmentId);
-    const shipment = await this.prisma.shipment.findUnique({
+    const target = await this.prisma.shipment.findUnique({
       where: { id: shipmentId },
-      select: { orderId: true, trackingNumber: true },
+      select: { orderId: true, trackingNumber: true, trackingProvider: true },
     });
-    if (!shipment) throw new Error('Shipment not found');
+    if (!target) throw new Error('Shipment not found');
+    if (target.trackingProvider === 'JT_EXPRESS') {
+      if (!this.expressScheduler) {
+        throw new Error('J&T Express tracking is not configured');
+      }
+      await this.expressScheduler.refresh(shipmentId);
+    } else {
+      await this.scheduler.refresh(shipmentId);
+    }
     await this.prisma.orderNote.create({
       data: {
-        orderId: shipment.orderId,
+        orderId: target.orderId,
         noteType: 'SYSTEM',
-        content: 'J&T Cargo trace refreshed manually',
+        content:
+          target.trackingProvider === 'JT_EXPRESS'
+            ? 'J&T Express trace refreshed manually'
+            : 'J&T Cargo trace refreshed manually',
       },
     });
     return {
       shipmentId,
       refreshedAt: new Date().toISOString(),
-      trackingNumber: shipment.trackingNumber,
+      trackingNumber: target.trackingNumber,
     };
   }
 }
