@@ -44,10 +44,41 @@ export type ProductOption = {
  */
 export type ProductLoader = (search: string) => Promise<ProductOption[]>;
 
+function variantCardImage(cardMedia: unknown): string | null {
+  if (!cardMedia || typeof cardMedia !== "object") return null;
+  const media = cardMedia as {
+    cover?: { type?: string; url?: string | null } | null;
+    thumbnail?: { type?: string; url?: string | null } | null;
+  };
+  for (const candidate of [media.cover, media.thumbnail]) {
+    if (
+      candidate?.type === "IMAGE" &&
+      typeof candidate.url === "string" &&
+      candidate.url.trim() !== ""
+    ) {
+      return candidate.url;
+    }
+  }
+  return null;
+}
+
 export function productThumbnailUrl(product: AdminProduct): string | null {
   const images = product.images ?? [];
   const image = images.find((entry) => entry.type === "IMAGE") ?? images[0];
-  return image?.url ?? null;
+  if (image?.url) return image.url;
+  const variants = product.variants ?? [];
+  const ordered = [
+    ...variants.filter((variant) => variant.id === product.defaultDisplayVariantId),
+    ...variants.filter((variant) => variant.id !== product.defaultDisplayVariantId),
+  ];
+  for (const variant of ordered) {
+    const url = variantCardImage(variant.cardMedia);
+    if (url) return url;
+  }
+  for (const media of product.media ?? []) {
+    if (media.type === "IMAGE" && media.url?.trim()) return media.url;
+  }
+  return null;
 }
 
 export function productPriceLabel(product: AdminProduct): string | null {
