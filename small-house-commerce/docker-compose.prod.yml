@@ -49,6 +49,8 @@ services:
       EMAIL_FROM: ${EMAIL_FROM:-}
       # Replies to automated mail go here; blank omits the Reply-To header.
       EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
+      # Monday 09:00 Asia/Manila COD reconciliation email recipient.
+      COD_WEEKLY_REPORT_TO: ${COD_WEEKLY_REPORT_TO:-}
       STOREFRONT_BASE_URL: ${STOREFRONT_BASE_URL:-}
       # Meta Conversions API (server-side). Blank token keeps it disabled;
       # the browser Pixel is independent and consent-gated.

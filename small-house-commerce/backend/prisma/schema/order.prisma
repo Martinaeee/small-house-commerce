@@ -1039,3 +1039,22 @@ model ShippingCostEstimate {
   @@index([status, nextAttemptAt])
   @@map("shipping_cost_estimates")
 }
+
+/// Weekly COD reconciliation email log. One row per Monday-Sunday Manila week
+/// so the scheduler can only send one report per week, even across restarts.
+model CodWeeklyReportLog {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  weekStart   DateTime  @unique @map("week_start") @db.Timestamptz(3)
+  weekEnd     DateTime  @map("week_end") @db.Timestamptz(3)
+  recipient   String
+  status      String    @default("SENDING")
+  orderCount  Int       @default(0) @map("order_count")
+  totalAmount Decimal   @default(0) @map("total_amount") @db.Decimal(12, 2)
+  codAmount   Decimal   @default(0) @map("cod_amount") @db.Decimal(12, 2)
+  error       String?
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("cod_weekly_report_logs")
+}

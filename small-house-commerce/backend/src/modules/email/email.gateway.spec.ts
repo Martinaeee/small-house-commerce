@@ -112,6 +112,20 @@ describe('LogEmailGateway', () => {
     expect(JSON.stringify(log.mock.calls[0])).toContain('back-in-stock');
     expect(JSON.stringify(log.mock.calls[0])).toContain('Oak Chair');
   });
+
+  it('logs a structured COD weekly report message', async () => {
+    const log = vi.fn();
+    const gateway = new LogEmailGateway({ log });
+
+    await gateway.sendCodWeeklyReport?.('admin@luwag.shop', {
+      subject: 'COD report',
+      html: '<p>₱1,300.49</p>',
+      text: '₱1,300.49',
+    });
+
+    expect(JSON.stringify(log.mock.calls[0])).toContain('cod-weekly-report');
+    expect(JSON.stringify(log.mock.calls[0])).toContain('admin@luwag.shop');
+  });
 });
 
 describe('ResendEmailGateway', () => {
@@ -150,8 +164,7 @@ describe('ResendEmailGateway', () => {
     expect(String(body.html)).toContain('Save &amp; enjoy');
   });
 
-  it('posts a back-in-stock message with its product link', async () => {
-    const request = vi.fn<typeof fetch>().mockResolvedValue(
+  it('posts a back-in-stock message with its product link', async () => {    const request = vi.fn<typeof fetch>().mockResolvedValue(
       new Response('{}', { status: 200 }),
     );
     const gateway = new ResendEmailGateway(
@@ -174,6 +187,37 @@ describe('ResendEmailGateway', () => {
     expect(String(body.subject)).toContain('Oak & Cane Chair');
     expect(String(body.html)).toContain('https://luwag.ph/products/oak-chair');
     expect(String(body.html)).toContain('Oak &amp; Cane Chair');
+  });
+
+  it('posts a COD weekly reconciliation report to Resend', async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('{}', { status: 200 }),
+    );
+    const gateway = new ResendEmailGateway(
+      're_test_key',
+      'LUWAG <no-reply@luwag.shop>',
+      'hello@luwag.shop',
+      request,
+    );
+
+    await gateway.sendCodWeeklyReport?.('admin@luwag.shop', {
+      subject: 'LUWAG COD report',
+      html: '<p>₱1,300.49</p>',
+      text: 'PHP 1,300.49',
+    });
+
+    const body = JSON.parse(String(request.mock.calls[0][1]?.body)) as Record<
+      string,
+      unknown
+    >;
+    expect(body).toMatchObject({
+      from: 'LUWAG <no-reply@luwag.shop>',
+      to: ['admin@luwag.shop'],
+      subject: 'LUWAG COD report',
+      html: '<p>₱1,300.49</p>',
+      text: 'PHP 1,300.49',
+      reply_to: ['hello@luwag.shop'],
+    });
   });
 
   it('bounds Resend requests with a five-second timeout signal', async () => {

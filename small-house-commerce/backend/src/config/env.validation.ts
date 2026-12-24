@@ -139,6 +139,12 @@ export const envSchema = z.object({
     blankAsUndefined,
     EMAIL_ADDRESS.optional(),
   ),
+  // Recipient of the Monday 09:00 Asia/Manila COD reconciliation report.
+  // Blank keeps the scheduler idle.
+  COD_WEEKLY_REPORT_TO: z.preprocess(
+    blankAsUndefined,
+    EMAIL_ADDRESS.optional(),
+  ),
   STOREFRONT_BASE_URL: z.preprocess(
     blankAsUndefined,
     z.string().url().optional(),

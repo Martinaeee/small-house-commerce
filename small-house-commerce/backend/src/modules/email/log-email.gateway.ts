@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type {
   BackInStockEmailOptions,
+  CodWeeklyReportEmailOptions,
   EmailGateway,
   WelcomeEmailOptions,
 } from './email.gateway.js';
@@ -29,5 +30,14 @@ export class LogEmailGateway implements EmailGateway {
     options: BackInStockEmailOptions,
   ): Promise<void> {
     this.logger.log(JSON.stringify({ kind: 'back-in-stock', to, ...options }));
+  }
+
+  async sendCodWeeklyReport(
+    to: string,
+    options: CodWeeklyReportEmailOptions,
+  ): Promise<void> {
+    this.logger.log(
+      JSON.stringify({ kind: 'cod-weekly-report', to, subject: options.subject }),
+    );
   }
 }

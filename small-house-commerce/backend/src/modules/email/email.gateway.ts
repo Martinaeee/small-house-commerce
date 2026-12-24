@@ -13,10 +13,20 @@ export interface BackInStockEmailOptions {
   unsubscribeUrl: string;
 }
 
+export interface CodWeeklyReportEmailOptions {
+  subject: string;
+  html: string;
+  text: string;
+}
+
 export interface EmailGateway {
   sendWelcome(to: string, options: WelcomeEmailOptions): Promise<void>;
   sendBackInStock(
     to: string,
     options: BackInStockEmailOptions,
+  ): Promise<void>;
+  sendCodWeeklyReport?(
+    to: string,
+    options: CodWeeklyReportEmailOptions,
   ): Promise<void>;
 }

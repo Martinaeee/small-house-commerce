@@ -6,6 +6,7 @@ import { PaymentsModule } from '../payments/payments.module.js';
 import { QianyiModule } from '../qianyi/qianyi.module.js';
 import { JtCargoModule } from '../jt-cargo/jt-cargo.module.js';
 import { NewsletterModule } from '../newsletter/newsletter.module.js';
+import { EmailModule } from '../email/email.module.js';
 import { OrdersService } from './orders.service.js';
 import { OrderReceiptService } from './order-receipt.service.js';
 import { CustomerRiskService } from './customer-risk.service.js';
@@ -16,6 +17,9 @@ import { OrderVerificationService } from './verification.service.js';
 import { OrderHandoverService } from './handover.service.js';
 import { LogisticsEventService } from './logistics-event.service.js';
 import { ReturnAcceptanceService } from './return-acceptance.service.js';
+import { CodWeeklyReportService } from './cod-weekly-report.service.js';
+import { CodWeeklyReportScheduler } from './cod-weekly-report.scheduler.js';
+import { AdminCodWeeklyReportController } from './admin/cod-weekly-report.controller.js';
 
 /**
  * Orders: guest COD checkout (storefront) and admin list/detail/confirm/cancel.
@@ -30,6 +34,7 @@ import { ReturnAcceptanceService } from './return-acceptance.service.js';
     CatalogModule,
     MetaCapiModule,
     NewsletterModule,
+    EmailModule,
     PaymentsModule,
     QianyiModule,
     JtCargoModule,
@@ -39,6 +44,7 @@ import { ReturnAcceptanceService } from './return-acceptance.service.js';
     AdminOrdersController,
     AdminCustomersController,
     AdminOrderVerificationController,
+    AdminCodWeeklyReportController,
   ],
   providers: [
     OrdersService,
@@ -48,6 +54,8 @@ import { ReturnAcceptanceService } from './return-acceptance.service.js';
     OrderHandoverService,
     LogisticsEventService,
     ReturnAcceptanceService,
+    CodWeeklyReportService,
+    CodWeeklyReportScheduler,
   ],
 })
 export class OrdersModule {}

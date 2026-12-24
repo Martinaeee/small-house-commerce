@@ -1,5 +1,6 @@
 import type {
   BackInStockEmailOptions,
+  CodWeeklyReportEmailOptions,
   EmailGateway,
   WelcomeEmailOptions,
 } from './email.gateway.js';
@@ -56,11 +57,25 @@ export class ResendEmailGateway implements EmailGateway {
     });
   }
 
+  async sendCodWeeklyReport(
+    to: string,
+    options: CodWeeklyReportEmailOptions,
+  ): Promise<void> {
+    await this.post({
+      from: this.from,
+      to: [to],
+      subject: options.subject,
+      html: options.html,
+      text: options.text,
+    });
+  }
+
   private async post(body: {
     from: string;
     to: string[];
     subject: string;
     html: string;
+    text?: string;
   }): Promise<void> {
     const payload = {
       ...body,

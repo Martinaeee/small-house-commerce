@@ -95,6 +95,9 @@ export function projectConfiguration(env: Env) {
       replyTo: env.EMAIL_REPLY_TO ?? null,
       storefrontBaseUrl: env.STOREFRONT_BASE_URL ?? null,
     },
+    codWeeklyReport: {
+      to: env.COD_WEEKLY_REPORT_TO ?? null,
+    },
     meta: {
       pixelId: env.META_PIXEL_ID ?? null,
       accessToken: env.META_CAPI_ACCESS_TOKEN ?? null,
