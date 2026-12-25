@@ -9,6 +9,17 @@ import { JtCargoClient, type JtCargoParty } from './jt-cargo.client.js';
 
 const money = (value: unknown) => Number(String(value ?? 0)).toFixed(2);
 
+function isCodOrder(order: {
+  paymentStatus: string;
+  payments?: Array<{ method: string }>;
+}): boolean {
+  const payments = order.payments ?? [];
+  if (payments.length > 0) {
+    return payments.some((payment) => payment.method === 'COD');
+  }
+  return order.paymentStatus === 'COD_PENDING';
+}
+
 function jtsAddress(
   province: string | null | undefined,
   city: string | null | undefined,
@@ -81,6 +92,7 @@ export class JtCargoWaybillService {
         shipments: { include: { items: true } },
         riskFlags: true,
         shippingAddress: true,
+        payments: { select: { method: true, status: true } },
       },
     });
     if (!order) throw new NotFoundException('Order not found');
@@ -242,7 +254,13 @@ export class JtCargoWaybillService {
       0,
       50,
     );
-    const cod = order.paymentStatus === 'COD_PENDING';
+    const cod = isCodOrder(order);
+    const codAmount = Number(order.grandTotal);
+    if (cod && !(Number.isFinite(codAmount) && codAmount > 0)) {
+      throw new BadRequestException(
+        'COD order amount must be greater than zero for J&T Cargo waybill',
+      );
+    }
     const payload = {
       txlogisticId,
       ...(options?.billCode?.trim()
@@ -252,7 +270,7 @@ export class JtCargoWaybillService {
       expressType: profile.expressType.trim(),
       serviceType: '01',
       deliveryType: profile.deliveryType.trim(),
-      payType: payTypeFor(order, profile),
+      payType: cod ? 'CC_CASH' : payTypeFor(order, profile),
       sender,
       receiver,
       goodsType: profile.goodsType.trim(),
@@ -262,7 +280,7 @@ export class JtCargoWaybillService {
       priceCurrency: 'PHP',
       operateType: 1,
       signReceipt: 0,
-      remark: `Order ${order.orderNumber}`.slice(0, 200),
+      remark: `LUWAG Order ${order.orderNumber}`.slice(0, 200),
       items: order.items.map((item) => ({
         itemName: item.productNameSnapshot.slice(0, 30),
         englishName: item.productNameSnapshot.slice(0, 60),

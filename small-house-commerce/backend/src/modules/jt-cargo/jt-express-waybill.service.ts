@@ -5,6 +5,17 @@ import { JtExpressClient } from './jt-express.client.js';
 
 const money = (value: unknown) => Number(String(value ?? 0)).toFixed(2);
 
+function isCodOrder(order: {
+  paymentStatus: string;
+  payments?: Array<{ method: string }>;
+}): boolean {
+  const payments = order.payments ?? [];
+  if (payments.length > 0) {
+    return payments.some((payment) => payment.method === 'COD');
+  }
+  return order.paymentStatus === 'COD_PENDING';
+}
+
 /** Legacy JTS expects a bare local mobile number (09XXXXXXXXX). */
 function jtsPhone(value: string): string {
   const digits = value.replace(/\D/g, '');
@@ -105,6 +116,7 @@ export class JtExpressWaybillService {
         shipments: { include: { items: true } },
         riskFlags: true,
         shippingAddress: true,
+        payments: { select: { method: true, status: true } },
       },
     });
     if (!order) throw new NotFoundException('Order not found');
@@ -256,7 +268,13 @@ export class JtExpressWaybillService {
       (sum, item) => sum + item.quantity,
       0,
     );
-    const cod = order.paymentStatus === 'COD_PENDING';
+    const cod = isCodOrder(order);
+    const codAmount = Number(order.grandTotal);
+    if (cod && !(Number.isFinite(codAmount) && codAmount > 0)) {
+      throw new BadRequestException(
+        'COD order amount must be greater than zero for J&T Express waybill',
+      );
+    }
     const payload = {
       txlogisticid,
       ordertype: '1',
@@ -269,7 +287,7 @@ export class JtExpressWaybillService {
       weight: weight.toFixed(3),
       itemsvalue: cod ? money(order.grandTotal) : '0.00',
       totalquantity: String(totalQuantity),
-      remark: `Order ${order.orderNumber}`.slice(0, 200),
+      remark: `LUWAG Order ${order.orderNumber}`.slice(0, 200),
       items: order.items.map((item) => ({
         itemname: item.productNameSnapshot.slice(0, 500),
         number: String(item.quantity),

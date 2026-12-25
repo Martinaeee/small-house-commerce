@@ -184,7 +184,7 @@ describe('JtCargoWaybillService.createForOrder', () => {
         priceCurrency: 'PHP',
         operateType: 1,
         signReceipt: 0,
-        remark: 'Order PH100001',
+        remark: 'LUWAG Order PH100001',
         sender: {
           name: 'LUWAG Warehouse',
           postCode: '3016',
@@ -272,6 +272,31 @@ describe('JtCargoWaybillService.createForOrder', () => {
       }),
     );
     expect(client.createOrder.mock.calls[0][0]).not.toHaveProperty('itemsValue');
+  });
+
+  it('keeps the COD amount when payments contain COD outside COD_PENDING', async () => {
+    const { prisma, client } = fixture({
+      paymentStatus: 'COLLECTED',
+      payments: [{ method: 'COD', status: 'COLLECTED' }],
+    });
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+    await service.createForOrder('order-1', fullItems);
+    expect(client.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payType: 'CC_CASH',
+        itemsValue: '2999.00',
+        remark: 'LUWAG Order PH100001',
+      }),
+    );
+  });
+
+  it('rejects a COD order with a zero amount instead of shipping zero-value COD', async () => {
+    const { prisma, client } = fixture({ grandTotal: '0.00' });
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+    await expect(service.createForOrder('order-1', fullItems)).rejects.toThrow(
+      /COD order amount must be greater than zero/,
+    );
+    expect(client.createOrder).not.toHaveBeenCalled();
   });
 
   it('requires the full order and no existing shipments', async () => {

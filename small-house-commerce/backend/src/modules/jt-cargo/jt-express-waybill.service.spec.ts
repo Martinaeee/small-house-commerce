@@ -121,7 +121,7 @@ describe('JtExpressWaybillService.createForOrder', () => {
         weight: '5.000',
         itemsvalue: '2999.00',
         totalquantity: '3',
-  remark: 'Order PH100001',
+  remark: 'LUWAG Order PH100001',
         sender: {
           name: 'LUWAG Warehouse',
           postcode: '3016',
@@ -164,6 +164,39 @@ describe('JtExpressWaybillService.createForOrder', () => {
       sortingcode: '622-720001',
       sortingNo: 'A130',
     });
+  });
+
+  it('keeps the COD amount when the order has a COD payment even outside COD_PENDING', async () => {
+    const { prisma, client } = fixture({
+      paymentStatus: 'COLLECTED',
+      payments: [{ method: 'COD', status: 'COLLECTED' }],
+    });
+    const service = new JtExpressWaybillService(prisma as never, client as never);
+
+    await service.createForOrder('order-1', [
+      { orderItemId: 'line-1', quantity: 2 },
+      { orderItemId: 'line-2', quantity: 1 },
+    ]);
+
+    expect(client.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        itemsvalue: '2999.00',
+        remark: 'LUWAG Order PH100001',
+      }),
+    );
+  });
+
+  it('rejects a COD order with a zero amount instead of shipping zero-value COD', async () => {
+    const { prisma, client } = fixture({ grandTotal: '0.00' });
+    const service = new JtExpressWaybillService(prisma as never, client as never);
+
+    await expect(
+      service.createForOrder('order-1', [
+        { orderItemId: 'line-1', quantity: 2 },
+        { orderItemId: 'line-2', quantity: 1 },
+      ]),
+    ).rejects.toThrow(/COD order amount must be greater than zero/);
+    expect(client.createOrder).not.toHaveBeenCalled();
   });
 
   it('resolves Cagayan de Oro against the carrier city dictionary', async () => {
