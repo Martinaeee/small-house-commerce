@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
-import { useAdminI18n } from "@/lib/admin-i18n";
+import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
 import {
   adminApi,
   type AdminJtCargoOrderList,
@@ -42,20 +42,32 @@ function shiftDate(date: string, days: number): string {
   return parsed.toISOString().slice(0, 10);
 }
 
+const CARGO_STATUS_KEYS: Record<string, TKey> = {
+  "100": "cargo_orders_status_100",
+  "101": "cargo_orders_status_101",
+  "102": "cargo_orders_status_102",
+  "103": "cargo_orders_status_103",
+  "104": "cargo_orders_status_104",
+  "105": "cargo_orders_status_105",
+};
+
 function statusBadgeClass(code: string | null): string {
-  if (code === "101") return "bg-amber-50 text-amber-800";
+  if (code === "100" || code === "101") return "bg-amber-50 text-amber-800";
+  if (code === "102") return "bg-blue-50 text-blue-700";
+  if (code === "103") return "bg-emerald-50 text-emerald-700";
   if (code === "104") return "bg-slate-100 text-slate-700";
+  if (code === "105") return "bg-red-50 text-red-700";
   return "bg-slate-100 text-slate-700";
 }
 
 function CargoStatusBadge({ row }: { row: AdminJtCargoOrderRow }): ReactNode {
   const { t } = useAdminI18n();
-  const label =
-    row.orderStatus === "101"
-      ? t("cargo_orders_status_101")
-      : row.orderStatus === "104"
-        ? t("cargo_orders_status_104")
-        : t("cargo_orders_status_other", { code: row.orderStatus ?? "—" });
+  const statusKey = row.orderStatus
+    ? CARGO_STATUS_KEYS[row.orderStatus]
+    : undefined;
+  const label = statusKey
+    ? t(statusKey)
+    : t("cargo_orders_status_other", { code: row.orderStatus ?? "—" });
   return (
     <span
       className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusBadgeClass(row.orderStatus)}`}

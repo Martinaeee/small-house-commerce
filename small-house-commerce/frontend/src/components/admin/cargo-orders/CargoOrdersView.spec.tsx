@@ -172,6 +172,30 @@ describe("CargoOrdersView", () => {
     });
   });
 
+  it("maps documented Cargo order statuses and falls back to the raw code", async () => {
+    const statuses = ["100", "101", "102", "103", "104", "105", "999"];
+    apiMock.queryJtCargoOrders.mockResolvedValueOnce({
+      ...rangeResult,
+      rows: statuses.map((code, index) => ({
+        ...rangeResult.rows[0],
+        txlogisticId: `PH10001${index}-1`,
+        billCode: `20000000000${index}`,
+        orderStatus: code,
+        localOrderId: null,
+        localOrderNumber: null,
+        localOrderStatus: null,
+      })),
+    });
+    render(<CargoOrdersView />);
+
+    for (const code of ["100", "101", "102", "103", "104", "105"]) {
+      expect(
+        await screen.findByText(`cargo_orders_status_${code}`),
+      ).toBeInTheDocument();
+    }
+    expect(screen.getByText("cargo_orders_status_other:999")).toBeInTheDocument();
+  });
+
   it("expands a waybill trace on demand", async () => {
     apiMock.getJtCargoTrace.mockResolvedValueOnce({
       billCode: "200005071099",
