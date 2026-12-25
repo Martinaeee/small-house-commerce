@@ -76,7 +76,7 @@ function harness(
           where: { weekStart: Date };
           data: Record<string, unknown>;
         }) => {
-          log = { ...(log ?? {}), ...data, weekStart: where.weekStart };
+          log = { ...log, ...data, weekStart: where.weekStart };
           return log;
         },
       ),
@@ -229,6 +229,62 @@ describe('CodWeeklyReportService', () => {
       reason: 'failed_recently',
     });
     expect(email.sendCodWeeklyReport).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns history rows newest first with formatted Manila week labels', async () => {
+    const logRow = {
+      id: 'log-history',
+      weekStart: new Date('2026-12-13T16:00:00.000Z'),
+      weekEnd: new Date('2026-12-20T16:00:00.000Z'),
+      recipient: 'hello@luwag.shop',
+      status: 'SENT',
+      orderCount: 2,
+      totalAmount: '1300.49',
+      codAmount: '1099.99',
+      error: null,
+      sentAt: new Date('2026-12-21T01:00:00.000Z'),
+      createdAt: new Date('2026-12-21T01:00:00.000Z'),
+    };
+    const email = {
+      sendWelcome: vi.fn(async () => undefined),
+      sendBackInStock: vi.fn(async () => undefined),
+      sendCodWeeklyReport: vi.fn(async () => undefined),
+    };
+    const prisma = {
+      order: { findMany: vi.fn(async () => []) },
+      codWeeklyReportLog: {
+        findMany: vi.fn(async () => [logRow]),
+      },
+    };
+    const service = new CodWeeklyReportService(
+      prisma as never,
+      email as never,
+      new ConfigService({}),
+    );
+
+    const history = await service.listHistory();
+
+    expect(prisma.codWeeklyReportLog.findMany).toHaveBeenCalledWith({
+      orderBy: { weekStart: 'desc' },
+      take: 52,
+    });
+    expect(history).toEqual([
+      {
+        id: 'log-history',
+        weekStart: logRow.weekStart,
+        weekEnd: logRow.weekEnd,
+        weekStartDate: '2026-12-14',
+        weekEndDate: '2026-12-20',
+        recipient: 'hello@luwag.shop',
+        status: 'SENT',
+        orderCount: 2,
+        totalAmount: 1300.49,
+        codAmount: 1099.99,
+        error: null,
+        sentAt: logRow.sentAt,
+        createdAt: logRow.createdAt,
+      },
+    ]);
   });
 
   it('sends even when zero orders were signed last week', async () => {

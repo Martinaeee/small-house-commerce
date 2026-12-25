@@ -399,6 +399,15 @@ describe("AdminShell website navigation group", () => {
     ]);
   });
 
+  it("shows the COD weekly report only with ORDER_CONFIRM", () => {
+    shellState.permissions = ["ORDER_CONFIRM"];
+    renderShell();
+
+    expect(
+      within(desktopNav()).getByRole("link", { name: "nav_cod_report" }),
+    ).toHaveAttribute("href", "/admin/cod-report");
+  });
+
   it("shows Team only with SYSTEM_SETTINGS_EDIT", () => {
     shellState.permissions = ["SYSTEM_SETTINGS_EDIT"];
     renderShell();

@@ -961,6 +961,65 @@ export interface AdminJtShipmentLabel {
   pdfBase64: string | null;
 }
 
+export interface CodWeeklyReportOrder {
+  id: string;
+  orderNumber: string;
+  signedAt: string;
+  signedDate: string;
+  amount: number;
+  orderStatus: string;
+  paymentStatus: string;
+  paymentMethod: "COD" | "ONLINE";
+}
+
+export interface CodWeeklyReportDaily {
+  date: string;
+  orderCount: number;
+  amount: number;
+}
+
+export interface CodWeeklyReportStatusRow {
+  status: string;
+  orderCount: number;
+  amount: number;
+}
+
+export interface CodWeeklyReport {
+  weekStart: string;
+  weekEnd: string;
+  weekStartDate: string;
+  weekEndDate: string;
+  orderCount: number;
+  totalAmount: number;
+  codOrderCount: number;
+  codAmount: number;
+  onlineOrderCount: number;
+  onlineAmount: number;
+  statusBreakdown: CodWeeklyReportStatusRow[];
+  daily: CodWeeklyReportDaily[];
+  orders: CodWeeklyReportOrder[];
+}
+
+export interface CodWeeklyReportLog {
+  id: string;
+  weekStart: string;
+  weekEnd: string;
+  weekStartDate: string;
+  weekEndDate: string;
+  recipient: string;
+  status: string;
+  orderCount: number;
+  totalAmount: number;
+  codAmount: number;
+  error: string | null;
+  sentAt: string | null;
+  createdAt: string;
+}
+
+export type CodWeeklyReportSendResult =
+  | { sent: true; report: CodWeeklyReport }
+  | { sent: false; reason: string };
+
 export interface AdminCodStatusResult {
   id: string;
   paymentStatus: CodPaymentStatus;
@@ -2641,6 +2700,19 @@ export const adminApi = {
     adminAuthedFetch<AdminCodStatusResult>(
       `/api/v1/admin/orders/${encodeURIComponent(orderId)}/cod-status`,
       { method: "PATCH", body: JSON.stringify(input) },
+    ),
+
+  getCodWeeklyReportPreview: (): Promise<CodWeeklyReport> =>
+    adminAuthedFetch<CodWeeklyReport>("/api/v1/admin/cod-weekly-report/preview"),
+
+  sendCodWeeklyReport: (): Promise<CodWeeklyReportSendResult> =>
+    adminAuthedFetch<CodWeeklyReportSendResult>("/api/v1/admin/cod-weekly-report/send", {
+      method: "POST",
+    }),
+
+  getCodWeeklyReportHistory: (): Promise<CodWeeklyReportLog[]> =>
+    adminAuthedFetch<CodWeeklyReportLog[]>(
+      "/api/v1/admin/cod-weekly-report/history",
     ),
 
   recheckShippingCost: (orderId: string): Promise<AdminShippingCostRecheckReceipt> =>

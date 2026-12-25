@@ -96,6 +96,12 @@ const NAV_ITEMS: NavEntry[] = [
   },
   {
     kind: "item",
+    href: "/admin/cod-report",
+    labelKey: "nav_cod_report",
+    permission: "ORDER_CONFIRM",
+  },
+  {
+    kind: "item",
     href: "/admin/inventory",
     labelKey: "nav_inventory",
     permission: "INVENTORY_VIEW",
@@ -244,6 +250,7 @@ function navLinkClass(active: boolean): string {
 const NAV_ICON_PATHS: Record<string, string> = {
   "/admin": "M4 13h6V4H4v9Zm0 7h6v-5H4v5Zm10 0h6v-9h-6v9Zm0-16v5h6V4h-6Z",
   "/admin/orders": "M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6",
+  "/admin/cod-report": "M4 19V5m0 14h16M8 15l3-4 3 2 4-6",
   "/admin/inventory": "M3 7h18v14H3V7Zm3-4h12v4H6V3Zm3 8h6",
   "/admin/products": "m12 3 9 5v9l-9 5-9-5V8l9-5Zm0 10v9m-9-14 9 5 9-5",
   "/admin/faq": "M4 4h16v13H9l-5 4V4Zm5 4a3 3 0 0 1 6 0c0 2-3 2-3 4m0 2h.01",

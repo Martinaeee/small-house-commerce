@@ -15,6 +15,12 @@ export class AdminCodWeeklyReportController {
     return this.reports.previewLastCompletedWeek();
   }
 
+  @Get('history')
+  @Permissions('ORDER_CONFIRM')
+  history() {
+    return this.reports.listHistory();
+  }
+
   @Post('send')
   @Permissions('ORDER_CONFIRM')
   send() {

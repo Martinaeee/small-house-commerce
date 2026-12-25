@@ -84,6 +84,22 @@ export interface CodWeeklyReport {
   orders: CodWeeklyReportOrder[];
 }
 
+export interface CodWeeklyReportLogEntry {
+  id: string;
+  weekStart: Date;
+  weekEnd: Date;
+  weekStartDate: string;
+  weekEndDate: string;
+  recipient: string;
+  status: string;
+  orderCount: number;
+  totalAmount: number;
+  codAmount: number;
+  error: string | null;
+  sentAt: Date | null;
+  createdAt: Date;
+}
+
 export type CodWeeklyReportSendResult =
   | { sent: true; report: CodWeeklyReport }
   | {
@@ -108,9 +124,17 @@ type SignedOrderRow = {
 
 type ReportLogRow = {
   id: string;
+  weekStart: Date;
+  weekEnd: Date;
+  recipient: string;
   status: string;
+  orderCount: number;
+  totalAmount: unknown;
+  codAmount: unknown;
+  error: string | null;
   sentAt: Date | null;
   updatedAt: Date;
+  createdAt: Date;
 };
 
 function pad(value: number): string {
@@ -207,6 +231,30 @@ export class CodWeeklyReportService {
   previewLastCompletedWeek(now: Date = new Date()): Promise<CodWeeklyReport> {
     const week = previousManilaWeek(now);
     return this.buildReport(week.weekStart, week.weekEnd);
+  }
+
+  async listHistory(limit = 52): Promise<CodWeeklyReportLogEntry[]> {
+    const rows = (await this.prisma.codWeeklyReportLog.findMany({
+      orderBy: { weekStart: 'desc' },
+      take: limit,
+    })) as unknown as ReportLogRow[];
+    return rows.map((row) => ({
+      id: row.id,
+      weekStart: row.weekStart,
+      weekEnd: row.weekEnd,
+      weekStartDate: manilaDateLabel(row.weekStart),
+      weekEndDate: manilaDateLabel(
+        new Date(row.weekEnd.getTime() - DAY_MS),
+      ),
+      recipient: row.recipient,
+      status: row.status,
+      orderCount: row.orderCount,
+      totalAmount: centsToAmount(toCents(row.totalAmount)),
+      codAmount: centsToAmount(toCents(row.codAmount)),
+      error: row.error,
+      sentAt: row.sentAt,
+      createdAt: row.createdAt,
+    }));
   }
 
   sendLastCompletedWeek(

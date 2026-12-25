@@ -170,6 +170,27 @@ describe("adminApi J&T trace", () => {
     expect(label.billCode).toBe("200005137575");
   });
 
+  it("loads the COD weekly report preview and history and can send the report", async () => {
+    authMock.fetch.mockResolvedValueOnce({ orderCount: 0 });
+    await adminApi.getCodWeeklyReportPreview();
+    expect(authMock.fetch).toHaveBeenLastCalledWith(
+      "/api/v1/admin/cod-weekly-report/preview",
+    );
+
+    authMock.fetch.mockResolvedValueOnce({ sent: true });
+    await adminApi.sendCodWeeklyReport();
+    expect(authMock.fetch).toHaveBeenLastCalledWith(
+      "/api/v1/admin/cod-weekly-report/send",
+      { method: "POST" },
+    );
+
+    authMock.fetch.mockResolvedValueOnce([]);
+    await adminApi.getCodWeeklyReportHistory();
+    expect(authMock.fetch).toHaveBeenLastCalledWith(
+      "/api/v1/admin/cod-weekly-report/history",
+    );
+  });
+
   it("records COD status with a PATCH body", async () => {
     authMock.fetch.mockResolvedValueOnce({ id: "order-1", paymentStatus: "COLLECTED" });
 
