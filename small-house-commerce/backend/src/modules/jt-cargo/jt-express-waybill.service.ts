@@ -5,6 +5,18 @@ import { JtExpressClient } from './jt-express.client.js';
 
 const money = (value: unknown) => Number(String(value ?? 0)).toFixed(2);
 
+/** Legacy JTS expects a bare local mobile number (09XXXXXXXXX). */
+function jtsPhone(value: string): string {
+  const digits = value.replace(/\D/g, '');
+  if (digits.length === 13 && digits.startsWith('63')) {
+    return `0${digits.slice(3)}`;
+  }
+  if (digits.length === 12 && digits.startsWith('63')) {
+    return `0${digits.slice(2)}`;
+  }
+  return digits;
+}
+
 function manilaDateTime(date: Date): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Manila',
@@ -61,11 +73,12 @@ function receiverAddress(order: {
     );
   }
   const jts = jtsAddress(address.province, address.city, address.barangay);
+  const phone = jtsPhone(address.phone).slice(0, 50);
   return {
     name: address.fullName.trim().slice(0, 100),
     postcode: address.postalCode?.trim() || undefined,
-    phone: address.phone.trim().slice(0, 50),
-    mobile: address.phone.trim().slice(0, 50),
+    phone,
+    mobile: phone,
     prov: jts.province,
     city: jts.city,
     area: jts.area,
@@ -211,11 +224,12 @@ export class JtExpressWaybillService {
       profile.sendCity,
       profile.sendArea,
     );
+    const senderPhone = jtsPhone(profile.senderPhone).slice(0, 50);
     const sender = {
       name: profile.senderName.trim().slice(0, 100),
       postcode: profile.senderPostalCode?.trim() || undefined,
-      phone: profile.senderPhone.trim().slice(0, 50),
-      mobile: profile.senderPhone.trim().slice(0, 50),
+      phone: senderPhone,
+      mobile: senderPhone,
       prov: senderJts.province,
       city: senderJts.city,
       area: senderJts.area,

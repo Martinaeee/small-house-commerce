@@ -166,6 +166,30 @@ describe('JtExpressWaybillService.createForOrder', () => {
     });
   });
 
+  it('normalizes sender and receiver phone numbers to local 09 format', async () => {
+    const { prisma, client } = fixture(
+      {
+        shippingAddress: {
+          ...baseOrder().shippingAddress,
+          phone: '639171234567',
+        },
+      },
+      { senderPhone: '0935 123 4567' },
+    );
+    const service = new JtExpressWaybillService(prisma as never, client as never);
+
+    await service.createForOrder('order-1', [
+      { orderItemId: 'line-1', quantity: 2 },
+      { orderItemId: 'line-2', quantity: 1 },
+    ]);
+
+    const payload = client.createOrder.mock.calls[0][0];
+    expect(payload.sender.phone).toBe('09351234567');
+    expect(payload.sender.mobile).toBe('09351234567');
+    expect(payload.receiver.phone).toBe('09171234567');
+    expect(payload.receiver.mobile).toBe('09171234567');
+  });
+
   it('requires the full order and no existing shipments', async () => {
     const { prisma, client } = fixture();
     const service = new JtExpressWaybillService(prisma as never, client as never);
