@@ -35,11 +35,21 @@ describe('JtCargoOrdersController', () => {
     expect(
       Reflect.getMetadata(HEADERS_METADATA, JtCargoOrdersController.prototype.list),
     ).toContainEqual({ name: 'Cache-Control', value: 'private, no-store' });
+    expect(
+      Reflect.getMetadata(PATH_METADATA, JtCargoOrdersController.prototype.trace),
+    ).toBe('trace');
+    expect(
+      Reflect.getMetadata(METHOD_METADATA, JtCargoOrdersController.prototype.trace),
+    ).toBe(RequestMethod.GET);
+    expect(
+      Reflect.getMetadata(HEADERS_METADATA, JtCargoOrdersController.prototype.trace),
+    ).toContainEqual({ name: 'Cache-Control', value: 'private, no-store' });
   });
 
   it('delegates validated list queries to the service', async () => {
     const service = {
       list: vi.fn(async () => ({ rows: [] })),
+      trace: vi.fn(async () => ({ billCode: '200005071099', events: [] })),
     };
     const controller = new JtCargoOrdersController(service as never);
 
@@ -51,6 +61,11 @@ describe('JtCargoOrdersController', () => {
       page: 2,
       pageSize: 10,
     });
+
+    await expect(
+      controller.trace({ billCode: ' 200005071099 ' }),
+    ).resolves.toEqual({ billCode: '200005071099', events: [] });
+    expect(service.trace).toHaveBeenCalledWith('200005071099');
   });
 
   it('is registered in JtCargoModule', () => {

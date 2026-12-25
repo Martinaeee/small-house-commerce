@@ -189,6 +189,18 @@ describe("adminApi J&T trace", () => {
     );
   });
 
+  it("loads a Cargo waybill trace", async () => {
+    authMock.fetch.mockResolvedValueOnce({
+      billCode: "200005071099",
+      events: [],
+    });
+    await adminApi.getJtCargoTrace("200005071099");
+
+    expect(authMock.fetch).toHaveBeenLastCalledWith(
+      "/api/v1/admin/jt-cargo/orders/trace?billCode=200005071099",
+    );
+  });
+
   it("loads the COD weekly report preview and history and can send the report", async () => {
     authMock.fetch.mockResolvedValueOnce({ orderCount: 0 });
     await adminApi.getCodWeeklyReportPreview();

@@ -1,12 +1,20 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { useAdminI18n } from "@/lib/admin-i18n";
 import {
   adminApi,
   type AdminJtCargoOrderList,
   type AdminJtCargoOrderRow,
+  type AdminJtCargoTrace,
 } from "@/lib/admin-api";
 
 interface Criteria {
@@ -70,6 +78,11 @@ export function CargoOrdersView(): ReactNode {
   const [data, setData] = useState<AdminJtCargoOrderList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [expandedBillCode, setExpandedBillCode] = useState<string | null>(null);
+  const [trace, setTrace] = useState<AdminJtCargoTrace | null>(null);
+  const [traceLoading, setTraceLoading] = useState(false);
+  const [traceError, setTraceError] = useState<string | null>(null);
+  const traceRequest = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -97,6 +110,34 @@ export function CargoOrdersView(): ReactNode {
         ? { query: trimmed, page: 1 }
         : { startDate, endDate, page: 1 },
     );
+  }
+
+  function toggleTrace(billCode: string): void {
+    if (expandedBillCode === billCode) {
+      traceRequest.current += 1;
+      setExpandedBillCode(null);
+      setTrace(null);
+      setTraceError(null);
+      setTraceLoading(false);
+      return;
+    }
+    const requestId = ++traceRequest.current;
+    setExpandedBillCode(billCode);
+    setTrace(null);
+    setTraceError(null);
+    setTraceLoading(true);
+    void adminApi
+      .getJtCargoTrace(billCode)
+      .then((next) => {
+        if (requestId === traceRequest.current) setTrace(next);
+      })
+      .catch((cause: unknown) => {
+        if (requestId !== traceRequest.current) return;
+        setTraceError(cause instanceof Error ? cause.message : "");
+      })
+      .finally(() => {
+        if (requestId === traceRequest.current) setTraceLoading(false);
+      });
   }
 
   const rows = data?.rows ?? [];
@@ -208,49 +249,137 @@ export function CargoOrdersView(): ReactNode {
                 <th className="px-3 py-3 font-medium">{t("cargo_orders_col_updated")}</th>
                 <th className="px-3 py-3 font-medium">{t("cargo_orders_col_local_order")}</th>
                 <th className="px-3 py-3 font-medium">{t("cargo_orders_col_remark")}</th>
+                <th className="px-3 py-3 font-medium">{t("cargo_orders_col_trace")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {rows.map((row, index) => (
-                <tr key={`${row.txlogisticId ?? ""}-${row.billCode ?? ""}-${index}`}>
-                  <td className="whitespace-nowrap px-3 py-3 font-medium text-ink">
-                    {row.billCode ?? "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-ink">
-                    {row.txlogisticId ?? "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3">
-                    <CargoStatusBadge row={row} />
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-ink">
-                    {row.sortingCode ?? "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-ink">
-                    {row.expressType ?? "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-ink-secondary">
-                    {row.createOrderTime ?? "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-ink-secondary">
-                    {row.updateOrderTime ?? "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3">
-                    {row.localOrderId ? (
-                      <Link
-                        href={`/admin/orders/${row.localOrderId}`}
-                        className="font-medium text-brand underline-offset-2 hover:underline"
-                      >
-                        {row.localOrderNumber ?? row.localOrderId}
-                      </Link>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td className="max-w-[220px] truncate px-3 py-3 text-ink-secondary">
-                    {row.reason ?? row.remark ?? "—"}
-                  </td>
-                </tr>
-              ))}
+              {rows.map((row, index) => {
+                const key = `${row.txlogisticId ?? ""}-${row.billCode ?? ""}-${index}`;
+                const billCode = row.billCode;
+                return (
+                  <Fragment key={key}>
+                    <tr>
+                      <td className="whitespace-nowrap px-3 py-3 font-medium text-ink">
+                        {billCode ?? "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-ink">
+                        {row.txlogisticId ?? "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3">
+                        <CargoStatusBadge row={row} />
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-ink">
+                        {row.sortingCode ?? "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-ink">
+                        {row.expressType ?? "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-ink-secondary">
+                        {row.createOrderTime ?? "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-ink-secondary">
+                        {row.updateOrderTime ?? "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3">
+                        {row.localOrderId ? (
+                          <Link
+                            href={`/admin/orders/${row.localOrderId}`}
+                            className="font-medium text-brand underline-offset-2 hover:underline"
+                          >
+                            {row.localOrderNumber ?? row.localOrderId}
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="max-w-[220px] truncate px-3 py-3 text-ink-secondary">
+                        {row.reason ?? row.remark ?? "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3">
+                        {billCode ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleTrace(billCode)}
+                            className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-background"
+                          >
+                            {expandedBillCode === billCode
+                              ? t("cargo_orders_trace_hide")
+                              : t("cargo_orders_trace_toggle")}
+                          </button>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                    {expandedBillCode === billCode && billCode ? (
+                      <tr className="bg-background/40">
+                        <td colSpan={10} className="px-3 py-3">
+                          {traceLoading ? (
+                            <p className="text-sm text-ink-secondary">
+                              {t("cargo_orders_trace_loading")}
+                            </p>
+                          ) : null}
+                          {traceError !== null ? (
+                            <p
+                              role="alert"
+                              className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
+                            >
+                              {t("cargo_orders_trace_failed")}
+                              {traceError ? ` (${traceError})` : ""}
+                            </p>
+                          ) : null}
+                          {!traceLoading &&
+                          traceError === null &&
+                          trace !== null &&
+                          trace.events.length === 0 ? (
+                            <p className="text-sm text-ink-secondary">
+                              {t("cargo_orders_trace_empty")}
+                            </p>
+                          ) : null}
+                          {!traceLoading &&
+                          traceError === null &&
+                          trace !== null &&
+                          trace.events.length > 0 ? (
+                            <ul className="space-y-2">
+                              {trace.events.map((event, eventIndex) => (
+                                <li
+                                  key={`${event.scanTime ?? ""}-${eventIndex}`}
+                                  className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm"
+                                >
+                                  <span className="text-ink-secondary">
+                                    {event.scanTime ?? "—"}
+                                  </span>
+                                  <span className="font-medium text-ink">
+                                    {event.description ??
+                                      event.scanType ??
+                                      event.scanCode ??
+                                      "—"}
+                                  </span>
+                                  {event.location ? (
+                                    <span className="text-ink-secondary">
+                                      {event.location}
+                                    </span>
+                                  ) : null}
+                                  {event.nextStop ? (
+                                    <span className="text-xs text-ink-secondary">
+                                      → {event.nextStop}
+                                    </span>
+                                  ) : null}
+                                  {event.problemType ? (
+                                    <span className="text-xs text-red-700">
+                                      {event.problemType}
+                                    </span>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>

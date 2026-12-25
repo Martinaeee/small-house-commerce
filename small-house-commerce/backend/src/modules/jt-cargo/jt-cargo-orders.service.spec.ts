@@ -5,9 +5,11 @@ import { JtCargoOrdersService } from './jt-cargo-orders.service.js';
 function setup(
   rows: Array<Record<string, unknown>> = [sampleRow()],
   shipments: Array<Record<string, unknown>> = [],
+  traceItems: Array<Record<string, unknown>> = [],
 ) {
   const client = {
     queryOrder: vi.fn(async () => rows),
+    trace: vi.fn(async () => traceItems),
   };
   const prisma = {
     shipment: {
@@ -195,5 +197,80 @@ describe('JtCargoOrdersService', () => {
       service.list({ startDate: '2026-11-01', endDate: '2026-12-25' }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(client.queryOrder).not.toHaveBeenCalled();
+  });
+
+  it('returns waybill trace events newest first without staff or photo details', async () => {
+    const { service, client } = setup([], [], [
+      {
+        billCode: '200005071099',
+        details: [
+          {
+            scanTime: '2026-12-25 10:00:00',
+            scanCode: '100',
+            scanType: 'Picked up',
+            desc: 'Collected from sender',
+            scanNetworkName: 'Hub A',
+            nextStopName: 'Hub B',
+            problemType: null,
+            staffName: 'Staff Name',
+            staffContact: '09000000000',
+            picUrl: ['http://example.com/photo.jpg'],
+          },
+          {
+            scanTime: '2026-12-25 14:00:00',
+            scanCode: '113',
+            scanType: 'Delivered',
+            desc: 'Signed by receiver',
+            scanNetworkName: 'Hub C',
+            nextStopName: null,
+            problemType: null,
+          },
+        ],
+      },
+    ]);
+
+    const result = await service.trace(' 200005071099 ');
+
+    expect(client.trace).toHaveBeenCalledWith(['200005071099']);
+    expect(result).toEqual({
+      billCode: '200005071099',
+      events: [
+        {
+          scanTime: '2026-12-25 14:00:00',
+          scanCode: '113',
+          scanType: 'Delivered',
+          description: 'Signed by receiver',
+          location: 'Hub C',
+          nextStop: null,
+          problemType: null,
+        },
+        {
+          scanTime: '2026-12-25 10:00:00',
+          scanCode: '100',
+          scanType: 'Picked up',
+          description: 'Collected from sender',
+          location: 'Hub A',
+          nextStop: 'Hub B',
+          problemType: null,
+        },
+      ],
+    });
+    expect(JSON.stringify(result)).not.toContain('Staff Name');
+    expect(JSON.stringify(result)).not.toContain('09000000000');
+    expect(JSON.stringify(result)).not.toContain('example.com/photo');
+  });
+
+  it('returns an empty trace when the carrier has no events or the code is blank', async () => {
+    const empty = setup([], [], []);
+    await expect(empty.service.trace('200005071099')).resolves.toEqual({
+      billCode: '200005071099',
+      events: [],
+    });
+
+    const blank = setup([], [], []);
+    await expect(blank.service.trace('   ')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(blank.client.trace).not.toHaveBeenCalled();
   });
 });

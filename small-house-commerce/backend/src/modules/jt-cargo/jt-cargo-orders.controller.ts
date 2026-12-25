@@ -14,6 +14,10 @@ const listQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).optional(),
 });
 
+const traceQuerySchema = z.object({
+  billCode: z.string().trim().min(1).max(60),
+});
+
 @Controller('admin/jt-cargo/orders')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Permissions('ORDER_VIEW_ALL')
@@ -30,5 +34,14 @@ export class JtCargoOrdersController {
     return this.orders.list(
       trimmed ? { ...query, query: trimmed } : { ...query, query: undefined },
     );
+  }
+
+  @Get('trace')
+  @Header('Cache-Control', 'private, no-store')
+  trace(
+    @Query(new ZodValidationPipe(traceQuerySchema))
+    query: z.infer<typeof traceQuerySchema>,
+  ) {
+    return this.orders.trace(query.billCode.trim());
   }
 }

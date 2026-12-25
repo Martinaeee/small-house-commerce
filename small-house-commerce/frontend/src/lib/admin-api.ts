@@ -996,6 +996,21 @@ export interface AdminJtCargoOrderQuery {
   pageSize?: number;
 }
 
+export interface AdminJtCargoTraceEvent {
+  scanTime: string | null;
+  scanCode: string | null;
+  scanType: string | null;
+  description: string | null;
+  location: string | null;
+  nextStop: string | null;
+  problemType: string | null;
+}
+
+export interface AdminJtCargoTrace {
+  billCode: string;
+  events: AdminJtCargoTraceEvent[];
+}
+
 export interface AdminJtShipmentLabel {
   billCode: string | null;
   label: string | null;
@@ -2734,6 +2749,11 @@ export const adminApi = {
         page: input.page,
         pageSize: input.pageSize,
       })}`,
+    ),
+
+  getJtCargoTrace: (billCode: string): Promise<AdminJtCargoTrace> =>
+    adminAuthedFetch<AdminJtCargoTrace>(
+      `/api/v1/admin/jt-cargo/orders/trace${buildQuery({ billCode })}`,
     ),
 
   getJtShipmentLabel: (shipmentId: string): Promise<AdminJtShipmentLabel> =>

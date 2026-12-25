@@ -48,6 +48,21 @@ export interface JtCargoOrdersResult {
   rows: JtCargoOrderListItem[];
 }
 
+export interface JtCargoTraceEvent {
+  scanTime: string | null;
+  scanCode: string | null;
+  scanType: string | null;
+  description: string | null;
+  location: string | null;
+  nextStop: string | null;
+  problemType: string | null;
+}
+
+export interface JtCargoTraceResult {
+  billCode: string;
+  events: JtCargoTraceEvent[];
+}
+
 type LocalOrder = {
   id: string;
   orderNumber: string;
@@ -196,6 +211,39 @@ export class JtCargoOrdersService {
       hasMore: rows.length >= pageSize,
       rows: await this.enrich(rows.map(normalizeRow)),
     };
+  }
+
+  async trace(billCodeInput: string): Promise<JtCargoTraceResult> {
+    const billCode = billCodeInput.trim();
+    if (!billCode) {
+      throw new BadRequestException('billCode is required');
+    }
+    const items = await this.client.trace([billCode]);
+    const item = items.find((row) => row?.billCode === billCode) ?? items[0];
+    const details = Array.isArray(item?.details) ? item.details : [];
+    const events = details
+      .map((detail, index) => ({
+        index,
+        event: {
+          scanTime: textOrNull(detail.scanTime),
+          scanCode: textOrNull(detail.scanCode),
+          scanType: textOrNull(detail.scanType),
+          description: textOrNull(detail.desc),
+          location: textOrNull(detail.scanNetworkName),
+          nextStop: textOrNull(detail.nextStopName),
+          problemType: textOrNull(detail.problemType),
+        },
+      }))
+      .sort((a, b) => {
+        const left = a.event.scanTime ?? '';
+        const right = b.event.scanTime ?? '';
+        if (left === right) return a.index - b.index;
+        if (!left) return 1;
+        if (!right) return -1;
+        return right.localeCompare(left);
+      })
+      .map((entry) => entry.event);
+    return { billCode: item?.billCode ?? billCode, events };
   }
 
   private async enrich(

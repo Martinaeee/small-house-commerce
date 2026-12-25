@@ -6,6 +6,7 @@ import { CargoOrdersView } from "./CargoOrdersView";
 
 const apiMock = vi.hoisted(() => ({
   queryJtCargoOrders: vi.fn(),
+  getJtCargoTrace: vi.fn(),
 }));
 
 vi.mock("@/lib/admin-api", () => ({ adminApi: apiMock }));
@@ -74,6 +75,10 @@ const rangeResult: AdminJtCargoOrderList = {
 
 beforeEach(() => {
   apiMock.queryJtCargoOrders.mockReset().mockResolvedValue(rangeResult);
+  apiMock.getJtCargoTrace.mockReset().mockResolvedValue({
+    billCode: "200005071099",
+    events: [],
+  });
 });
 
 describe("CargoOrdersView", () => {
@@ -165,6 +170,59 @@ describe("CargoOrdersView", () => {
         expect.objectContaining({ page: 2 }),
       );
     });
+  });
+
+  it("expands a waybill trace on demand", async () => {
+    apiMock.getJtCargoTrace.mockResolvedValueOnce({
+      billCode: "200005071099",
+      events: [
+        {
+          scanTime: "2026-12-25 14:00:00",
+          scanCode: "113",
+          scanType: "Delivered",
+          description: "Signed by receiver",
+          location: "Hub C",
+          nextStop: null,
+          problemType: null,
+        },
+      ],
+    });
+    render(<CargoOrdersView />);
+    await screen.findByText("200005071099");
+
+    const row = screen.getByText("PH100025-1").closest("tr")!;
+    await userEvent.click(
+      within(row).getByRole("button", { name: "cargo_orders_trace_toggle" }),
+    );
+
+    await waitFor(() =>
+      expect(apiMock.getJtCargoTrace).toHaveBeenCalledWith("200005071099"),
+    );
+    expect(await screen.findByText("Signed by receiver")).toBeInTheDocument();
+    expect(screen.getByText("Hub C")).toBeInTheDocument();
+    expect(screen.getByText("2026-12-25 14:00:00")).toBeInTheDocument();
+  });
+
+  it("shows an empty trace and a trace error for a waybill", async () => {
+    apiMock.getJtCargoTrace
+      .mockResolvedValueOnce({ billCode: "200005071099", events: [] })
+      .mockRejectedValueOnce(new Error("trace unavailable"));
+    render(<CargoOrdersView />);
+    await screen.findByText("200005071099");
+
+    const row = screen.getByText("PH100025-1").closest("tr")!;
+    await userEvent.click(
+      within(row).getByRole("button", { name: "cargo_orders_trace_toggle" }),
+    );
+    expect(await screen.findByText("cargo_orders_trace_empty")).toBeInTheDocument();
+
+    const cancelledRow = screen.getByText("PH100030-1").closest("tr")!;
+    await userEvent.click(
+      within(cancelledRow).getByRole("button", { name: "cargo_orders_trace_toggle" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "cargo_orders_trace_failed",
+    );
   });
 
   it("shows an empty state and retries on refresh", async () => {
