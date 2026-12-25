@@ -166,6 +166,30 @@ describe('JtExpressWaybillService.createForOrder', () => {
     });
   });
 
+  it('resolves Cagayan de Oro against the carrier city dictionary', async () => {
+    const { prisma, client } = fixture({
+      shippingAddress: {
+        ...baseOrder().shippingAddress,
+        province: 'Misamis Oriental',
+        city: 'Cagayan de Oro',
+        barangay: 'Balulang',
+      },
+    });
+    const service = new JtExpressWaybillService(prisma as never, client as never);
+
+    await service.createForOrder('order-1', [
+      { orderItemId: 'line-1', quantity: 2 },
+      { orderItemId: 'line-2', quantity: 1 },
+    ]);
+
+    const payload = client.createOrder.mock.calls[0][0];
+    expect(payload.receiver).toMatchObject({
+      prov: 'MISAMIS-ORIENTAL',
+      city: 'CAGAYAN-DE-ORO-CITY',
+      area: 'BALULANG',
+    });
+  });
+
   it('normalizes sender and receiver phone numbers to local 09 format', async () => {
     const { prisma, client } = fixture(
       {
