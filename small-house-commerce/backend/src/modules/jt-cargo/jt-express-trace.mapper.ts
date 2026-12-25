@@ -19,14 +19,37 @@ function fingerprint(billCode: string, scan: JtExpressScan, at: Date): string {
 const DELIVERED_SCAN_CODES = new Set(['113']);
 const DELIVERED_SCAN_TYPES = /^(?:delivered|signed|已签收|签收)$/i;
 
-function normalizedStatus(scanCode: string | null, scanType: string | null) {
+type NormalizedScanStatus =
+  | 'SHIPPED'
+  | 'IN_TRANSIT'
+  | 'OUT_FOR_DELIVERY'
+  | 'SIGNED'
+  | 'FAILED_DELIVERY'
+  | 'RETURNING'
+  | 'RETURNED'
+  | 'UNKNOWN';
+
+function normalizedStatus(
+  scanCode: string | null,
+  scanType: string | null,
+): NormalizedScanStatus {
   if (
     (scanCode !== null && DELIVERED_SCAN_CODES.has(scanCode)) ||
     (scanType !== null && DELIVERED_SCAN_TYPES.test(scanType))
   ) {
-    return 'SIGNED' as const;
+    return 'SIGNED';
   }
-  return 'UNKNOWN' as const;
+  if (!scanType) return 'UNKNOWN';
+  const type = scanType.toLowerCase();
+  if (/^(?:picked up|取件成功|已揽收)$/.test(type)) return 'SHIPPED';
+  if (/^(?:out for delivery|派送中)$/.test(type)) return 'OUT_FOR_DELIVERY';
+  if (/^(?:in transit|运输中)$/.test(type)) return 'IN_TRANSIT';
+  if (/^(?:delivery fail(?:ed)?|failed delivery|派件失败)$/.test(type)) {
+    return 'FAILED_DELIVERY';
+  }
+  if (/^(?:return initiated|发起退件)$/.test(type)) return 'RETURNING';
+  if (/^(?:returned|退件成功|已退回)$/.test(type)) return 'RETURNED';
+  return 'UNKNOWN';
 }
 
 export function mapJtExpressScan(

@@ -226,8 +226,8 @@ export class JtCargoOrdersService {
         index,
         event: {
           scanTime: textOrNull(detail.scanTime),
-          scanCode: textOrNull(detail.scanCode),
-          scanType: textOrNull(detail.scanType),
+          scanCode: textOrNull(detail.scanCode ?? detail.scanTypeCode),
+          scanType: textOrNull(detail.scanType ?? detail.scanTypeName),
           description: textOrNull(detail.desc),
           location: textOrNull(detail.scanNetworkName),
           nextStop: textOrNull(detail.nextStopName),

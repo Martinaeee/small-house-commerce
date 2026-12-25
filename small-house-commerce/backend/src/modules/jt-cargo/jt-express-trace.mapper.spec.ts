@@ -26,21 +26,36 @@ describe('mapJtExpressScan', () => {
     expect(event?.externalEventId).toHaveLength(64);
   });
 
-  it('keeps non-delivery scans informational', () => {
+  it.each([
+    ['Picked Up', 'SHIPPED'],
+    ['取件成功', 'SHIPPED'],
+    ['Out for delivery', 'OUT_FOR_DELIVERY'],
+    ['派送中', 'OUT_FOR_DELIVERY'],
+    ['In Transit', 'IN_TRANSIT'],
+    ['运输中', 'IN_TRANSIT'],
+    ['Delivery Fail', 'FAILED_DELIVERY'],
+    ['派件失败', 'FAILED_DELIVERY'],
+    ['Return Initiated', 'RETURNING'],
+    ['发起退件', 'RETURNING'],
+    ['Returned', 'RETURNED'],
+    ['退件成功', 'RETURNED'],
+    ['Customs Hold', 'UNKNOWN'],
+    ['Picked Up Fail', 'UNKNOWN'],
+  ])('maps JTS scan type %s to %s', (scantype, expected) => {
     const event = mapJtExpressScan(
       'JT-TEST-1',
       {
         scantime: '2026-10-13 13:59:41',
-        scantype: 'Out for delivery',
-        desc: 'with courier',
+        scantype,
+        desc: scantype,
         code: '110',
       },
       new Date('2026-10-13T06:00:00Z'),
     );
     expect(event).toMatchObject({
       source: 'JT_EXPRESS',
-      normalizedStatus: 'UNKNOWN',
-      scanCode: '110',
+      normalizedStatus: expected,
+      scanType: scantype,
     });
   });
 

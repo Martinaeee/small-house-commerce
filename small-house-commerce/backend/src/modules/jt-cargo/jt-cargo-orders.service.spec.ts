@@ -260,6 +260,37 @@ describe('JtCargoOrdersService', () => {
     expect(JSON.stringify(result)).not.toContain('example.com/photo');
   });
 
+  it('reads alternate scan fields from Cargo trace details', async () => {
+    const { service } = setup([], [], [
+      {
+        billCode: '200005071099',
+        details: [
+          {
+            scanTime: '2026-12-25 11:00:00',
+            scanTypeCode: 3,
+            scanTypeName: 'Outgoing scanning',
+            desc: 'Departed from hub',
+          },
+        ],
+      },
+    ]);
+
+    await expect(service.trace('200005071099')).resolves.toEqual({
+      billCode: '200005071099',
+      events: [
+        {
+          scanTime: '2026-12-25 11:00:00',
+          scanCode: '3',
+          scanType: 'Outgoing scanning',
+          description: 'Departed from hub',
+          location: null,
+          nextStop: null,
+          problemType: null,
+        },
+      ],
+    });
+  });
+
   it('returns an empty trace when the carrier has no events or the code is blank', async () => {
     const empty = setup([], [], []);
     await expect(empty.service.trace('200005071099')).resolves.toEqual({

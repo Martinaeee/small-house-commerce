@@ -27,14 +27,28 @@ export function parseJtScanTime(value: string | undefined): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+function effectiveScanCode(detail: JtTraceDetail): string | undefined {
+  const value = detail.scanCode ?? detail.scanTypeCode;
+  if (value === null || value === undefined) return undefined;
+  const text = String(value).trim();
+  return text || undefined;
+}
+
+function effectiveScanType(detail: JtTraceDetail): string | undefined {
+  const value = detail.scanType ?? detail.scanTypeName;
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  return text || undefined;
+}
+
 function fingerprint(billCode: string, detail: JtTraceDetail, at: Date): string {
   return createHash('sha256')
     .update([
       'JT_CARGO',
       billCode,
       at.toISOString(),
-      detail.scanCode ?? '',
-      detail.scanType ?? '',
+      effectiveScanCode(detail) ?? '',
+      effectiveScanType(detail) ?? '',
       detail.scanNetworkName ?? '',
       detail.scanNetworkProvince ?? '',
       detail.scanNetworkCity ?? '',
@@ -77,15 +91,17 @@ export function mapJtScan(
 ): RecordLogisticsEventInput | null {
   const at = parseJtScanTime(detail.scanTime);
   if (!at) return null;
+  const scanCode = effectiveScanCode(detail) ?? null;
+  const scanType = effectiveScanType(detail) ?? null;
   return {
     source: 'JT_CARGO',
-    normalizedStatus: normalizedStatus(detail.scanCode, detail.scanType),
-    externalStatus: detail.scanType || detail.scanCode || 'JT_CARGO_SCAN',
+    normalizedStatus: normalizedStatus(scanCode ?? undefined, scanType ?? undefined),
+    externalStatus: scanType || scanCode || 'JT_CARGO_SCAN',
     externalEventId: fingerprint(billCode, detail, at),
     eventTime: at,
     description: detail.desc ?? null,
-    scanCode: detail.scanCode ?? null,
-    scanType: detail.scanType ?? null,
+    scanCode,
+    scanType,
     province: detail.scanNetworkProvince ?? null,
     city: detail.scanNetworkCity ?? null,
     area: detail.scanNetworkArea ?? null,
@@ -98,8 +114,8 @@ export function mapJtScan(
     rawPayload: {
       billCode,
       scanTime: detail.scanTime ?? null,
-      scanCode: detail.scanCode ?? null,
-      scanType: detail.scanType ?? null,
+      scanCode,
+      scanType,
       desc: detail.desc ?? null,
       problemType: detail.problemType ?? null,
       weight: detail.weight ?? null,

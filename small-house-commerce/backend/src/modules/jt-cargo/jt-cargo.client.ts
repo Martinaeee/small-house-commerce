@@ -20,6 +20,8 @@ export interface JtTraceDetail {
   scanTime?: string;
   scanCode?: string;
   scanType?: string;
+  scanTypeCode?: string | number;
+  scanTypeName?: string;
   desc?: string;
   problemType?: string;
   picUrl?: string[] | string | null;

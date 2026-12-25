@@ -94,6 +94,33 @@ describe('mapJtScan', () => {
     });
   });
 
+  it('reads alternate scanTypeCode and scanTypeName fields', () => {
+    const event = mapJtScan('JT-TEST-1', {
+      scanTime: '2026-05-09 09:57:32',
+      scanTypeCode: '113',
+      scanTypeName: 'Delivered',
+      desc: 'Parcel delivered',
+    }, new Date());
+    expect(event).toMatchObject({
+      source: 'JT_CARGO',
+      normalizedStatus: 'SIGNED',
+      scanCode: '113',
+      scanType: 'Delivered',
+      description: 'Parcel delivered',
+    });
+    const nonDelivered = mapJtScan('JT-TEST-1', {
+      scanTime: '2026-05-09 10:57:32',
+      scanTypeCode: 3,
+      scanTypeName: 'Outgoing scanning',
+      desc: 'Departed from hub',
+    }, new Date());
+    expect(nonDelivered).toMatchObject({
+      normalizedStatus: 'UNKNOWN',
+      scanCode: '3',
+      scanType: 'Outgoing scanning',
+    });
+  });
+
   it('returns null when scan time is malformed', () => {
     expect(mapJtScan('JT-TEST-1', { scanTime: 'bad' }, new Date())).toBeNull();
   });
