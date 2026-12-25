@@ -382,6 +382,7 @@ describe("AdminShell website navigation group", () => {
       // The dashboard is the first seat: it opens the operator workbench.
       "nav_dashboard",
       "nav_orders",
+      "nav_cargo_orders",
       "nav_inventory",
       "nav_products",
       "nav_faq",
@@ -397,6 +398,15 @@ describe("AdminShell website navigation group", () => {
       "marketing_title",
       "nav_newsletter",
     ]);
+  });
+
+  it("shows Cargo order lookup only with ORDER_VIEW_ALL", () => {
+    shellState.permissions = ["ORDER_VIEW_ALL"];
+    renderShell();
+
+    expect(
+      within(desktopNav()).getByRole("link", { name: "nav_cargo_orders" }),
+    ).toHaveAttribute("href", "/admin/cargo-orders");
   });
 
   it("shows the COD weekly report only with ORDER_CONFIRM", () => {

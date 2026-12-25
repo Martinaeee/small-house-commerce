@@ -170,6 +170,25 @@ describe("adminApi J&T trace", () => {
     expect(label.billCode).toBe("200005137575");
   });
 
+  it("queries J&T Cargo orders by keyword or date range", async () => {
+    authMock.fetch.mockResolvedValueOnce({ mode: "search", rows: [] });
+    await adminApi.queryJtCargoOrders({ query: "PH100025-1", page: 1 });
+    expect(authMock.fetch).toHaveBeenLastCalledWith(
+      "/api/v1/admin/jt-cargo/orders?query=PH100025-1&page=1",
+    );
+
+    authMock.fetch.mockResolvedValueOnce({ mode: "range", rows: [] });
+    await adminApi.queryJtCargoOrders({
+      startDate: "2026-12-24",
+      endDate: "2026-12-25",
+      page: 2,
+      pageSize: 20,
+    });
+    expect(authMock.fetch).toHaveBeenLastCalledWith(
+      "/api/v1/admin/jt-cargo/orders?startDate=2026-12-24&endDate=2026-12-25&page=2&pageSize=20",
+    );
+  });
+
   it("loads the COD weekly report preview and history and can send the report", async () => {
     authMock.fetch.mockResolvedValueOnce({ orderCount: 0 });
     await adminApi.getCodWeeklyReportPreview();

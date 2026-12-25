@@ -6,6 +6,8 @@ import { JtAddressMapper } from './jt-address-mapper.js';
 import { JtCargoAdminController } from './jt-cargo-admin.controller.js';
 import { JtCargoCallbackService } from './jt-cargo-callback.service.js';
 import { JtCargoCostAdminController } from './jt-cargo-cost-admin.controller.js';
+import { JtCargoOrdersController } from './jt-cargo-orders.controller.js';
+import { JtCargoOrdersService } from './jt-cargo-orders.service.js';
 import { JtCargoToolsController } from './jt-cargo-tools.controller.js';
 import { JtCargoWebhookController } from './jt-cargo-webhook.controller.js';
 import { JtCargoClient } from './jt-cargo.client.js';
@@ -35,6 +37,7 @@ import { JtTraceService } from './jt-trace.service.js';
   controllers: [
     JtCargoAdminController,
     JtCargoCostAdminController,
+    JtCargoOrdersController,
     JtCargoToolsController,
     JtCargoWebhookController,
   ],
@@ -62,6 +65,7 @@ import { JtTraceService } from './jt-trace.service.js';
     JtExpressWaybillService,
     JtCargoWaybillService,
     JtCargoCallbackService,
+    JtCargoOrdersService,
     JtCostInputService,
     JtAddressMapper,
     JtCostService,

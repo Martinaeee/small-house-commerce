@@ -955,6 +955,47 @@ export type CodPaymentStatus = Extract<
   "COD_PENDING" | "COLLECTED" | "SETTLEMENT_PENDING" | "SETTLED"
 >;
 
+export interface AdminJtCargoOrderRow {
+  txlogisticId: string | null;
+  billCode: string | null;
+  orderStatus: string | null;
+  sortingCode: string | null;
+  expressType: string | null;
+  serviceType: string | null;
+  deliveryType: string | null;
+  payType: string | null;
+  createOrderTime: string | null;
+  updateOrderTime: string | null;
+  weight: string | null;
+  totalQuantity: number | null;
+  itemsValue: string | null;
+  currency: string | null;
+  remark: string | null;
+  reason: string | null;
+  localOrderId: string | null;
+  localOrderNumber: string | null;
+  localOrderStatus: string | null;
+}
+
+export interface AdminJtCargoOrderList {
+  mode: "search" | "range";
+  query: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  rows: AdminJtCargoOrderRow[];
+}
+
+export interface AdminJtCargoOrderQuery {
+  query?: string;
+  startDate?: string;
+  endDate?: string;
+  page?: number;
+  pageSize?: number;
+}
+
 export interface AdminJtShipmentLabel {
   billCode: string | null;
   label: string | null;
@@ -2680,6 +2721,19 @@ export const adminApi = {
     adminAuthedFetch(
       `/api/v1/admin/jt-cargo/shipments/${encodeURIComponent(shipmentId)}/refresh`,
       { method: "POST" },
+    ),
+
+  queryJtCargoOrders: (
+    input: AdminJtCargoOrderQuery,
+  ): Promise<AdminJtCargoOrderList> =>
+    adminAuthedFetch<AdminJtCargoOrderList>(
+      `/api/v1/admin/jt-cargo/orders${buildQuery({
+        query: input.query,
+        startDate: input.startDate,
+        endDate: input.endDate,
+        page: input.page,
+        pageSize: input.pageSize,
+      })}`,
     ),
 
   getJtShipmentLabel: (shipmentId: string): Promise<AdminJtShipmentLabel> =>
