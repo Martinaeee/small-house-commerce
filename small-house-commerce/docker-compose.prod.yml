@@ -79,6 +79,8 @@ services:
       PAYMENTS_PUBLIC_BASE_URL: ${PAYMENTS_PUBLIC_BASE_URL:-}
       # Online orders stay held back until Qianyi's prepaid enum is confirmed.
       QIANYI_PREPAID_VERIFIED: ${QIANYI_PREPAID_VERIFIED:-false}
+      # Plan A: LUWAG owns shipments/signing; Qianyi only receives order data.
+      QIANYI_INBOUND_ENABLED: ${QIANYI_INBOUND_ENABLED:-true}
       # Which carrier's tracking numbers Qianyi outbound creates. Only set to
       # JT_CARGO once the Qianyi channel is confirmed to issue J&T waybills;
       # the setting controls whether new shipments are polled for traces.
@@ -101,6 +103,13 @@ services:
       # signed contract instead of J&T's system rate card.
       JT_CARGO_CONTRACT_RATES_B64: ${JT_CARGO_CONTRACT_RATES_B64:-}
       JT_EXPRESS_RATES_B64: ${JT_EXPRESS_RATES_B64:-}
+      # Legacy J&T Express (JTS) client. Disabled unless the flag and all
+      # three credentials are present; values live only in .env.deploy.
+      JT_EXPRESS_ENABLED: ${JT_EXPRESS_ENABLED:-false}
+      JT_EXPRESS_BASE_URL: ${JT_EXPRESS_BASE_URL:-https://jtapi.jtexpress.ph}
+      JT_EXPRESS_ECCOMPANYID: ${JT_EXPRESS_ECCOMPANYID:-}
+      JT_EXPRESS_CUSTOMERID: ${JT_EXPRESS_CUSTOMERID:-}
+      JT_EXPRESS_KEY: ${JT_EXPRESS_KEY:-}
       # Local image uploads (no R2 configured): files persist in this volume
       # and are served by the backend at /uploads/* (Caddy routes it here).
       UPLOAD_DIR: /app/uploads
