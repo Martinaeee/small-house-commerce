@@ -7,13 +7,46 @@ const money = (value: unknown) => Number(String(value ?? 0)).toFixed(2);
 
 function isCodOrder(order: {
   paymentStatus: string;
-  payments?: Array<{ method: string }>;
+  payments?: Array<{ method: string; amount?: unknown }>;
 }): boolean {
   const payments = order.payments ?? [];
   if (payments.length > 0) {
     return payments.some((payment) => payment.method === 'COD');
   }
   return order.paymentStatus === 'COD_PENDING';
+}
+
+function assertCodAmount(
+  order: {
+    paymentStatus: string;
+    grandTotal: unknown;
+    payments?: Array<{ method: string; amount?: unknown }>;
+  },
+  carrierLabel: string,
+): void {
+  if (!isCodOrder(order)) return;
+  const amount = Number(order.grandTotal);
+  if (!(Number.isFinite(amount) && amount > 0)) {
+    throw new BadRequestException(
+      `COD order amount must be greater than zero for ${carrierLabel} waybill`,
+    );
+  }
+  const codPayments = (order.payments ?? []).filter(
+    (payment) => payment.method === 'COD',
+  );
+  if (codPayments.length === 0) return;
+  const paymentTotal = codPayments.reduce(
+    (sum, payment) => sum + Number(payment.amount ?? 0),
+    0,
+  );
+  if (
+    !Number.isFinite(paymentTotal) ||
+    Math.abs(paymentTotal - amount) > 0.01
+  ) {
+    throw new BadRequestException(
+      `COD payment amount does not match order total for ${carrierLabel} waybill`,
+    );
+  }
 }
 
 /** Legacy JTS expects a bare local mobile number (09XXXXXXXXX). */
@@ -116,7 +149,7 @@ export class JtExpressWaybillService {
         shipments: { include: { items: true } },
         riskFlags: true,
         shippingAddress: true,
-        payments: { select: { method: true, status: true } },
+        payments: { select: { method: true, status: true, amount: true } },
       },
     });
     if (!order) throw new NotFoundException('Order not found');
@@ -269,12 +302,7 @@ export class JtExpressWaybillService {
       0,
     );
     const cod = isCodOrder(order);
-    const codAmount = Number(order.grandTotal);
-    if (cod && !(Number.isFinite(codAmount) && codAmount > 0)) {
-      throw new BadRequestException(
-        'COD order amount must be greater than zero for J&T Express waybill',
-      );
-    }
+    assertCodAmount(order, 'J&T Express');
     const payload = {
       txlogisticid,
       ordertype: '1',

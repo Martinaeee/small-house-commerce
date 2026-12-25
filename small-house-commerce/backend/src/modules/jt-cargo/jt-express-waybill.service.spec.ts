@@ -169,7 +169,7 @@ describe('JtExpressWaybillService.createForOrder', () => {
   it('keeps the COD amount when the order has a COD payment even outside COD_PENDING', async () => {
     const { prisma, client } = fixture({
       paymentStatus: 'COLLECTED',
-      payments: [{ method: 'COD', status: 'COLLECTED' }],
+      payments: [{ method: 'COD', status: 'COLLECTED', amount: '2999.00' }],
     });
     const service = new JtExpressWaybillService(prisma as never, client as never);
 
@@ -184,6 +184,21 @@ describe('JtExpressWaybillService.createForOrder', () => {
         remark: 'LUWAG Order PH100001',
       }),
     );
+  });
+
+  it('rejects a COD order when its payment amount does not match the order total', async () => {
+    const { prisma, client } = fixture({
+      payments: [{ method: 'COD', status: 'COD_PENDING', amount: '100.00' }],
+    });
+    const service = new JtExpressWaybillService(prisma as never, client as never);
+
+    await expect(
+      service.createForOrder('order-1', [
+        { orderItemId: 'line-1', quantity: 2 },
+        { orderItemId: 'line-2', quantity: 1 },
+      ]),
+    ).rejects.toThrow(/COD payment amount does not match order total/);
+    expect(client.createOrder).not.toHaveBeenCalled();
   });
 
   it('rejects a COD order with a zero amount instead of shipping zero-value COD', async () => {
