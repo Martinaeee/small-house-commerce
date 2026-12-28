@@ -40,6 +40,24 @@ function waybillRemark(
   return `LUWAG Order ${orderNumber}${onlinePaid ? ' | PAID ONLINE' : ''}`.slice(0, 200);
 }
 
+/**
+ * J&T Express prints items[].itemname as "Goods" on the label and
+ * "Item Name" in the portal. Prefer the Qianyi SKU code, falling back to
+ * the ordered SKU code when the Qianyi mapping is empty.
+ */
+function waybillItemName(item: {
+  productNameSnapshot: string;
+  skuCodeSnapshot?: string | null;
+  sku?: { skuCode?: string | null; qianyiSkuCode?: string | null } | null;
+}): string {
+  return (
+    item.sku?.qianyiSkuCode?.trim() ||
+    item.skuCodeSnapshot?.trim() ||
+    item.sku?.skuCode?.trim() ||
+    item.productNameSnapshot.trim()
+  ).slice(0, 500);
+}
+
 function assertCodAmount(
   order: {
     paymentStatus: string;
@@ -342,7 +360,7 @@ export class JtExpressWaybillService {
       totalquantity: String(totalQuantity),
       remark: waybillRemark(order.orderNumber, cod, onlinePaid),
       items: order.items.map((item) => ({
-        itemname: item.productNameSnapshot.slice(0, 500),
+        itemname: waybillItemName(item),
         number: String(item.quantity),
         itemvalue: money(item.lineTotal),
         ...(item.variantSnapshot?.trim()

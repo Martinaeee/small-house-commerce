@@ -31,7 +31,13 @@ function baseOrder(overrides: Record<string, unknown> = {}) {
         quantity: 2,
         unitPrice: '1000.00',
         lineTotal: '2000.00',
-        sku: { packageWeight: 1.5, productWeight: 1 },
+        skuCodeSnapshot: 'SC-DESK',
+        sku: {
+          skuCode: 'SC-DESK',
+          qianyiSkuCode: 'YD001DESK',
+          packageWeight: 1.5,
+          productWeight: 1,
+        },
       },
       {
         id: 'line-2',
@@ -40,7 +46,13 @@ function baseOrder(overrides: Record<string, unknown> = {}) {
         quantity: 1,
         unitPrice: '999.00',
         lineTotal: '999.00',
-        sku: { packageWeight: 2, productWeight: 1 },
+        skuCodeSnapshot: 'SC-CHAIR',
+        sku: {
+          skuCode: 'SC-CHAIR',
+          qianyiSkuCode: null,
+          packageWeight: 2,
+          productWeight: 1,
+        },
       },
     ],
     shipments: [],
@@ -144,13 +156,13 @@ describe('JtExpressWaybillService.createForOrder', () => {
         },
         items: [
           {
-            itemname: 'Desk',
+            itemname: 'YD001DESK',
             number: '2',
             itemvalue: '2000.00',
             desc: 'Walnut',
           },
           {
-            itemname: 'Chair',
+            itemname: 'SC-CHAIR',
             number: '1',
             itemvalue: '999.00',
             desc: 'Black',
@@ -164,6 +176,36 @@ describe('JtExpressWaybillService.createForOrder', () => {
       sortingcode: '622-720001',
       sortingNo: 'A130',
     });
+  });
+
+  it('falls back to the local SKU code when the Qianyi code is blank', async () => {
+    const base = baseOrder();
+    const { prisma, client } = fixture({
+      items: [
+        {
+          ...base.items[0],
+          skuCodeSnapshot: '  ',
+          sku: { ...base.items[0].sku, qianyiSkuCode: '   ', skuCode: 'SC-FALLBACK' },
+        },
+        {
+          ...base.items[1],
+          skuCodeSnapshot: '  ',
+          sku: { ...base.items[1].sku, skuCode: '  ' },
+        },
+      ],
+    });
+    const service = new JtExpressWaybillService(prisma as never, client as never);
+
+    await service.createForOrder('order-1', [
+      { orderItemId: 'line-1', quantity: 2 },
+      { orderItemId: 'line-2', quantity: 1 },
+    ]);
+
+    const payload = client.createOrder.mock.calls[0][0];
+    expect(payload.items.map((item: { itemname: string }) => item.itemname)).toEqual([
+      'SC-FALLBACK',
+      'Chair',
+    ]);
   });
 
   it('marks an online-paid order as prepaid with no COD amount', async () => {
