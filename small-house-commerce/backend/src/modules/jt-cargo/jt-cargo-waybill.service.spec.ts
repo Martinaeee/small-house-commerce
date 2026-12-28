@@ -261,17 +261,48 @@ describe('JtCargoWaybillService.createForOrder', () => {
   it('uses the profile monthly payment type for a prepaid order and no COD value', async () => {
     const { prisma, client } = fixture(
       { paymentStatus: 'PAID' },
-      { paymentType: 3 },
+      { paymentType: 2 },
     );
     const service = new JtCargoWaybillService(prisma as never, client as never);
     await service.createForOrder('order-1', fullItems);
     expect(client.createOrder).toHaveBeenCalledWith(
       expect.objectContaining({
         payType: 'PP_PM',
+        remark: 'LUWAG Order PH100001 | PAID ONLINE',
         priceCurrency: 'PHP',
       }),
     );
     expect(client.createOrder.mock.calls[0][0]).not.toHaveProperty('itemsValue');
+  });
+
+  it.each([
+    [1, 'PP_CASH'],
+    [2, 'PP_PM'],
+    [3, 'CC_CASH'],
+  ])('maps profile paymentType %s to %s for prepaid orders', async (paymentType, expected) => {
+    const { prisma, client } = fixture(
+      { paymentStatus: 'PAID' },
+      { paymentType },
+    );
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+    await service.createForOrder('order-1', fullItems);
+    expect(client.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ payType: expected }),
+    );
+  });
+
+  it('labels a paid online order even when the payment row carries the paid status', async () => {
+    const { prisma, client } = fixture({
+      paymentStatus: 'PAID',
+      payments: [{ method: 'AIRWALLEX', status: 'PAID', amount: '2999.00' }],
+    });
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+    await service.createForOrder('order-1', fullItems);
+    expect(client.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        remark: 'LUWAG Order PH100001 | PAID ONLINE',
+      }),
+    );
   });
 
   it('keeps the COD amount when payments contain COD outside COD_PENDING', async () => {

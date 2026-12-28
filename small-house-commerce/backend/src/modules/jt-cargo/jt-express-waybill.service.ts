@@ -16,6 +16,25 @@ function isCodOrder(order: {
   return order.paymentStatus === 'COD_PENDING';
 }
 
+function isOnlinePaidOrder(order: {
+  paymentStatus: string;
+  payments?: Array<{ method: string; status: string }>;
+}): boolean {
+  const payments = order.payments ?? [];
+  if (payments.length > 0) {
+    return payments.some(
+      (payment) =>
+        payment.method !== 'COD' &&
+        (payment.status === 'PAID' || payment.status === 'SETTLED'),
+    );
+  }
+  return order.paymentStatus === 'PAID';
+}
+
+function waybillRemark(orderNumber: string, onlinePaid: boolean): string {
+  return `LUWAG Order ${orderNumber}${onlinePaid ? ' | PAID ONLINE' : ''}`.slice(0, 200);
+}
+
 function assertCodAmount(
   order: {
     paymentStatus: string;
@@ -303,6 +322,7 @@ export class JtExpressWaybillService {
     );
     const cod = isCodOrder(order);
     assertCodAmount(order, 'J&T Express');
+    const onlinePaid = isOnlinePaidOrder(order);
     const payload = {
       txlogisticid,
       ordertype: '1',
@@ -315,7 +335,7 @@ export class JtExpressWaybillService {
       weight: weight.toFixed(3),
       itemsvalue: cod ? money(order.grandTotal) : '0.00',
       totalquantity: String(totalQuantity),
-      remark: `LUWAG Order ${order.orderNumber}`.slice(0, 200),
+      remark: waybillRemark(order.orderNumber, onlinePaid),
       items: order.items.map((item) => ({
         itemname: item.productNameSnapshot.slice(0, 500),
         number: String(item.quantity),

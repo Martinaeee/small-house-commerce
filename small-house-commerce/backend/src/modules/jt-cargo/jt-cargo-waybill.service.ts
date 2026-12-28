@@ -81,15 +81,30 @@ function party(
   };
 }
 
-function payTypeFor(
-  order: { paymentStatus: string },
-  profile: { paymentType: number | null },
-): string {
-  if (order.paymentStatus === 'COD_PENDING') return 'CC_CASH';
+function payTypeFor(profile: { paymentType: number | null }): string {
+  // J&T Cargo agingCost settlement codes: 1 cash prepaid, 2 monthly, 3 collect.
   if (profile.paymentType === 1) return 'PP_CASH';
-  if (profile.paymentType === 2) return 'CC_CASH';
-  if (profile.paymentType === 3) return 'PP_PM';
-  return 'PP_CASH';
+  if (profile.paymentType === 3) return 'CC_CASH';
+  return 'PP_PM';
+}
+
+function isOnlinePaidOrder(order: {
+  paymentStatus: string;
+  payments?: Array<{ method: string; status: string }>;
+}): boolean {
+  const payments = order.payments ?? [];
+  if (payments.length > 0) {
+    return payments.some(
+      (payment) =>
+        payment.method !== 'COD' &&
+        (payment.status === 'PAID' || payment.status === 'SETTLED'),
+    );
+  }
+  return order.paymentStatus === 'PAID';
+}
+
+function waybillRemark(orderNumber: string, onlinePaid: boolean): string {
+  return `LUWAG Order ${orderNumber}${onlinePaid ? ' | PAID ONLINE' : ''}`.slice(0, 200);
 }
 
 @Injectable()
@@ -289,6 +304,7 @@ export class JtCargoWaybillService {
     );
     const cod = isCodOrder(order);
     assertCodAmount(order, 'J&T Cargo');
+    const onlinePaid = isOnlinePaidOrder(order);
     const payload = {
       txlogisticId,
       ...(options?.billCode?.trim()
@@ -298,7 +314,7 @@ export class JtCargoWaybillService {
       expressType: profile.expressType.trim(),
       serviceType: '01',
       deliveryType: profile.deliveryType.trim(),
-      payType: cod ? 'CC_CASH' : payTypeFor(order, profile),
+      payType: cod ? 'CC_CASH' : payTypeFor(profile),
       sender,
       receiver,
       goodsType: profile.goodsType.trim(),
@@ -308,7 +324,7 @@ export class JtCargoWaybillService {
       priceCurrency: 'PHP',
       operateType: 1,
       signReceipt: 0,
-      remark: `LUWAG Order ${order.orderNumber}`.slice(0, 200),
+      remark: waybillRemark(order.orderNumber, onlinePaid),
       items: order.items.map((item) => ({
         itemName: item.productNameSnapshot.slice(0, 30),
         englishName: item.productNameSnapshot.slice(0, 60),

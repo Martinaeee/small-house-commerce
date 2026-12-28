@@ -166,6 +166,27 @@ describe('JtExpressWaybillService.createForOrder', () => {
     });
   });
 
+  it('marks an online-paid order as prepaid with no COD amount', async () => {
+    const { prisma, client } = fixture({
+      paymentStatus: 'PAID',
+      payments: [{ method: 'AIRWALLEX', status: 'PAID', amount: '2999.00' }],
+    });
+    const service = new JtExpressWaybillService(prisma as never, client as never);
+
+    await service.createForOrder('order-1', [
+      { orderItemId: 'line-1', quantity: 2 },
+      { orderItemId: 'line-2', quantity: 1 },
+    ]);
+
+    expect(client.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paytype: '1',
+        itemsvalue: '0.00',
+        remark: 'LUWAG Order PH100001 | PAID ONLINE',
+      }),
+    );
+  });
+
   it('keeps the COD amount when the order has a COD payment even outside COD_PENDING', async () => {
     const { prisma, client } = fixture({
       paymentStatus: 'COLLECTED',
