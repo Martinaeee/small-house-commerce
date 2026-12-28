@@ -113,6 +113,7 @@ function fixture(
       createOrderTime: '2026-12-23 10:00:00',
       sortingCode: 'TST-TST001A',
     })),
+    subscribeTrace: vi.fn(async () => []),
     queryOrder: vi.fn(async () => []),
     cancelOrder: vi.fn(async (input: { txlogisticId: string; billCode: string }) => ({
       billCode: input.billCode,
@@ -184,7 +185,7 @@ describe('JtCargoWaybillService.createForOrder', () => {
         priceCurrency: 'PHP',
         operateType: 1,
         signReceipt: 0,
-        remark: 'LUWAG Order PH100001',
+        remark: 'LUWAG COD Order PH100001',
         sender: {
           name: 'LUWAG Warehouse',
           postCode: '3016',
@@ -316,9 +317,32 @@ describe('JtCargoWaybillService.createForOrder', () => {
       expect.objectContaining({
         payType: 'CC_CASH',
         itemsValue: '2999.00',
-        remark: 'LUWAG Order PH100001',
+        remark: 'LUWAG COD Order PH100001',
       }),
     );
+  });
+
+  it('subscribes a new Cargo waybill to the documented trace nodes', async () => {
+    const { prisma, client } = fixture();
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+
+    await service.createForOrder('order-1', fullItems);
+
+    expect(client.subscribeTrace).toHaveBeenCalledWith({
+      list: [
+        { traceNode: '1&3&4&5&6&12', waybillCode: '200000187863' },
+      ],
+    });
+  });
+
+  it('does not fail waybill creation when trace subscription fails', async () => {
+    const { prisma, client } = fixture();
+    client.subscribeTrace.mockRejectedValueOnce(new Error('subscribe down'));
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+
+    await expect(service.createForOrder('order-1', fullItems)).resolves.toMatchObject({
+      mailno: '200000187863',
+    });
   });
 
   it('rejects a COD order when its payment amount does not match the order total', async () => {
@@ -429,6 +453,11 @@ describe('JtCargoWaybillService.createForOrder', () => {
     expect(client.queryOrder).toHaveBeenCalledWith({
       command: 1,
       serialNumber: ['PH100001-1'],
+    });
+    expect(client.subscribeTrace).toHaveBeenCalledWith({
+      list: [
+        { traceNode: '1&3&4&5&6&12', waybillCode: '200000999999' },
+      ],
     });
   });
 

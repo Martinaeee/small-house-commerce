@@ -121,7 +121,7 @@ describe('JtExpressWaybillService.createForOrder', () => {
         weight: '5.000',
         itemsvalue: '2999.00',
         totalquantity: '3',
-  remark: 'LUWAG Order PH100001',
+  remark: 'LUWAG COD Order PH100001',
         sender: {
           name: 'LUWAG Warehouse',
           postcode: '3016',
@@ -202,7 +202,7 @@ describe('JtExpressWaybillService.createForOrder', () => {
     expect(client.createOrder).toHaveBeenCalledWith(
       expect.objectContaining({
         itemsvalue: '2999.00',
-        remark: 'LUWAG Order PH100001',
+        remark: 'LUWAG COD Order PH100001',
       }),
     );
   });

@@ -31,7 +31,12 @@ function isOnlinePaidOrder(order: {
   return order.paymentStatus === 'PAID';
 }
 
-function waybillRemark(orderNumber: string, onlinePaid: boolean): string {
+function waybillRemark(
+  orderNumber: string,
+  cod: boolean,
+  onlinePaid: boolean,
+): string {
+  if (cod) return `LUWAG COD Order ${orderNumber}`.slice(0, 200);
   return `LUWAG Order ${orderNumber}${onlinePaid ? ' | PAID ONLINE' : ''}`.slice(0, 200);
 }
 
@@ -335,7 +340,7 @@ export class JtExpressWaybillService {
       weight: weight.toFixed(3),
       itemsvalue: cod ? money(order.grandTotal) : '0.00',
       totalquantity: String(totalQuantity),
-      remark: waybillRemark(order.orderNumber, onlinePaid),
+      remark: waybillRemark(order.orderNumber, cod, onlinePaid),
       items: order.items.map((item) => ({
         itemname: item.productNameSnapshot.slice(0, 500),
         number: String(item.quantity),

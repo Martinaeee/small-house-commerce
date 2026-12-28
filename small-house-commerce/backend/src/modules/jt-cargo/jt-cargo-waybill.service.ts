@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -8,6 +9,7 @@ import { carrierAddress } from './jt-address-mapper.js';
 import { JtCargoClient, type JtCargoParty } from './jt-cargo.client.js';
 
 const money = (value: unknown) => Number(String(value ?? 0)).toFixed(2);
+const TRACE_SUBSCRIPTION_NODES = '1&3&4&5&6&12';
 
 function isCodOrder(order: {
   paymentStatus: string;
@@ -103,12 +105,19 @@ function isOnlinePaidOrder(order: {
   return order.paymentStatus === 'PAID';
 }
 
-function waybillRemark(orderNumber: string, onlinePaid: boolean): string {
+function waybillRemark(
+  orderNumber: string,
+  cod: boolean,
+  onlinePaid: boolean,
+): string {
+  if (cod) return `LUWAG COD Order ${orderNumber}`.slice(0, 200);
   return `LUWAG Order ${orderNumber}${onlinePaid ? ' | PAID ONLINE' : ''}`.slice(0, 200);
 }
 
 @Injectable()
 export class JtCargoWaybillService {
+  private readonly logger = new Logger(JtCargoWaybillService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly client: JtCargoClient,
@@ -324,7 +333,7 @@ export class JtCargoWaybillService {
       priceCurrency: 'PHP',
       operateType: 1,
       signReceipt: 0,
-      remark: waybillRemark(order.orderNumber, onlinePaid),
+      remark: waybillRemark(order.orderNumber, cod, onlinePaid),
       items: order.items.map((item) => ({
         itemName: item.productNameSnapshot.slice(0, 30),
         englishName: item.productNameSnapshot.slice(0, 60),
@@ -344,12 +353,14 @@ export class JtCargoWaybillService {
           'J&T Cargo returned no waybill number',
         );
       }
-      return {
+      const waybill = {
         txlogisticid: created.txlogisticId ?? txlogisticId,
         mailno: created.billCode,
         sortingcode: created.sortingCode,
         sortingNo: null,
       };
+      await this.subscribeTraceBestEffort(waybill.mailno);
+      return waybill;
     } catch (error) {
       if ((error as { kind?: string }).kind === 'BUSINESS') {
         try {
@@ -365,13 +376,15 @@ export class JtCargoWaybillService {
           if (match) {
             const billCode = match.billCode ?? match.billcode;
             const sortingCode = match.sortingCode ?? match.sortingcode;
-            return {
+            const waybill = {
               txlogisticid: txlogisticId,
               mailno: String(billCode),
               sortingcode:
                 sortingCode == null ? null : String(sortingCode),
               sortingNo: null,
             };
+            await this.subscribeTraceBestEffort(waybill.mailno);
+            return waybill;
           }
         } catch {
           // Fall through to the original gateway error.
@@ -422,6 +435,20 @@ export class JtCargoWaybillService {
       if (error instanceof BadRequestException) throw error;
       throw new BadRequestException(
         `J&T Cargo label printing failed: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  private async subscribeTraceBestEffort(billCode: string): Promise<void> {
+    try {
+      await this.client.subscribeTrace({
+        list: [
+          { traceNode: TRACE_SUBSCRIPTION_NODES, waybillCode: billCode },
+        ],
+      });
+    } catch (error) {
+      this.logger.warn(
+        `J&T Cargo trace subscription failed for ${billCode}: ${(error as Error).message}`,
       );
     }
   }
