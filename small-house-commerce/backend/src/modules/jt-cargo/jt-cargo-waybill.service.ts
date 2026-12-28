@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { carrierAddress } from './jt-address-mapper.js';
 import { JtCargoClient, type JtCargoParty } from './jt-cargo.client.js';
+import { requireQianyiSkuCodes } from './jt-waybill-item.js';
 
 const money = (value: unknown) => Number(String(value ?? 0)).toFixed(2);
 const TRACE_SUBSCRIPTION_NODES = '1&3&4&5&6&12';
@@ -305,6 +306,7 @@ export class JtCargoWaybillService {
         `Missing package weight for J&T Cargo waybill: ${missingWeight.join(', ')}`,
       );
     }
+    const itemNames = requireQianyiSkuCodes(order.items, 'J&T Cargo');
 
     const base = order.orderNumber.replace(/[^A-Za-z0-9-]/g, '').slice(0, 40);
     const txlogisticId = `${base || order.id.replace(/-/g, '').slice(0, 8)}-1`.slice(
@@ -334,9 +336,9 @@ export class JtCargoWaybillService {
       operateType: 1,
       signReceipt: 0,
       remark: waybillRemark(order.orderNumber, cod, onlinePaid),
-      items: order.items.map((item) => ({
-        itemName: item.productNameSnapshot.slice(0, 30),
-        englishName: item.productNameSnapshot.slice(0, 60),
+      items: order.items.map((item, index) => ({
+        itemName: itemNames[index].slice(0, 30),
+        englishName: itemNames[index].slice(0, 60),
         number: item.quantity,
         itemValue: money(item.lineTotal),
         priceCurrency: 'PHP',

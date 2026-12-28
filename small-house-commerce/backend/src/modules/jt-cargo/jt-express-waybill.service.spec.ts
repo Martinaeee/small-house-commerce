@@ -34,7 +34,7 @@ function baseOrder(overrides: Record<string, unknown> = {}) {
         skuCodeSnapshot: 'SC-DESK',
         sku: {
           skuCode: 'SC-DESK',
-          qianyiSkuCode: 'YD001DESK',
+          qianyiSkuCode: ' YD001DESK ',
           packageWeight: 1.5,
           productWeight: 1,
         },
@@ -49,7 +49,7 @@ function baseOrder(overrides: Record<string, unknown> = {}) {
         skuCodeSnapshot: 'SC-CHAIR',
         sku: {
           skuCode: 'SC-CHAIR',
-          qianyiSkuCode: null,
+          qianyiSkuCode: 'YD0412KK50',
           packageWeight: 2,
           productWeight: 1,
         },
@@ -162,7 +162,7 @@ describe('JtExpressWaybillService.createForOrder', () => {
             desc: 'Walnut',
           },
           {
-            itemname: 'SC-CHAIR',
+            itemname: 'YD0412KK50',
             number: '1',
             itemvalue: '999.00',
             desc: 'Black',
@@ -178,34 +178,28 @@ describe('JtExpressWaybillService.createForOrder', () => {
     });
   });
 
-  it('falls back to the local SKU code when the Qianyi code is blank', async () => {
+  it('rejects waybill creation when any item lacks a Qianyi SKU code', async () => {
     const base = baseOrder();
     const { prisma, client } = fixture({
       items: [
-        {
-          ...base.items[0],
-          skuCodeSnapshot: '  ',
-          sku: { ...base.items[0].sku, qianyiSkuCode: '   ', skuCode: 'SC-FALLBACK' },
-        },
+        base.items[0],
         {
           ...base.items[1],
-          skuCodeSnapshot: '  ',
-          sku: { ...base.items[1].sku, skuCode: '  ' },
+          sku: { ...base.items[1].sku, qianyiSkuCode: '   ' },
         },
       ],
     });
     const service = new JtExpressWaybillService(prisma as never, client as never);
 
-    await service.createForOrder('order-1', [
-      { orderItemId: 'line-1', quantity: 2 },
-      { orderItemId: 'line-2', quantity: 1 },
-    ]);
-
-    const payload = client.createOrder.mock.calls[0][0];
-    expect(payload.items.map((item: { itemname: string }) => item.itemname)).toEqual([
-      'SC-FALLBACK',
-      'Chair',
-    ]);
+    await expect(
+      service.createForOrder('order-1', [
+        { orderItemId: 'line-1', quantity: 2 },
+        { orderItemId: 'line-2', quantity: 1 },
+      ]),
+    ).rejects.toThrow(
+      /Missing Qianyi SKU code for J&T Express waybill: SC-CHAIR/,
+    );
+    expect(client.createOrder).not.toHaveBeenCalled();
   });
 
   it('marks an online-paid order as prepaid with no COD amount', async () => {

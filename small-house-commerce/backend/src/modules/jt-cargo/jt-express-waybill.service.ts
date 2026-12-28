@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { carrierAddress } from './jt-address-mapper.js';
 import { JtExpressClient } from './jt-express.client.js';
+import { requireQianyiSkuCodes } from './jt-waybill-item.js';
 
 const money = (value: unknown) => Number(String(value ?? 0)).toFixed(2);
 
@@ -38,24 +39,6 @@ function waybillRemark(
 ): string {
   if (cod) return `LUWAG COD Order ${orderNumber}`.slice(0, 200);
   return `LUWAG Order ${orderNumber}${onlinePaid ? ' | PAID ONLINE' : ''}`.slice(0, 200);
-}
-
-/**
- * J&T Express prints items[].itemname as "Goods" on the label and
- * "Item Name" in the portal. Prefer the Qianyi SKU code, falling back to
- * the ordered SKU code when the Qianyi mapping is empty.
- */
-function waybillItemName(item: {
-  productNameSnapshot: string;
-  skuCodeSnapshot?: string | null;
-  sku?: { skuCode?: string | null; qianyiSkuCode?: string | null } | null;
-}): string {
-  return (
-    item.sku?.qianyiSkuCode?.trim() ||
-    item.skuCodeSnapshot?.trim() ||
-    item.sku?.skuCode?.trim() ||
-    item.productNameSnapshot.trim()
-  ).slice(0, 500);
 }
 
 function assertCodAmount(
@@ -333,6 +316,7 @@ export class JtExpressWaybillService {
         `Missing package weight for J&T Express waybill: ${missingWeight.join(', ')}`,
       );
     }
+    const itemNames = requireQianyiSkuCodes(order.items, 'J&T Express');
 
     const base = order.orderNumber.replace(/[^A-Za-z0-9-]/g, '').slice(0, 28);
     const txlogisticid = `${base || order.id.replace(/-/g, '').slice(0, 8)}-1`.slice(
@@ -359,8 +343,8 @@ export class JtExpressWaybillService {
       itemsvalue: cod ? money(order.grandTotal) : '0.00',
       totalquantity: String(totalQuantity),
       remark: waybillRemark(order.orderNumber, cod, onlinePaid),
-      items: order.items.map((item) => ({
-        itemname: waybillItemName(item),
+      items: order.items.map((item, index) => ({
+        itemname: itemNames[index].slice(0, 500),
         number: String(item.quantity),
         itemvalue: money(item.lineTotal),
         ...(item.variantSnapshot?.trim()

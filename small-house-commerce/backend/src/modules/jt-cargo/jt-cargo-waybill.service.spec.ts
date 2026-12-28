@@ -31,7 +31,13 @@ function baseOrder(overrides: Record<string, unknown> = {}) {
         quantity: 2,
         unitPrice: '1000.00',
         lineTotal: '2000.00',
-        sku: { packageWeight: 1.5, productWeight: 1 },
+        skuCodeSnapshot: 'SC-DESK',
+        sku: {
+          skuCode: 'SC-DESK',
+          qianyiSkuCode: ' YD001DESK ',
+          packageWeight: 1.5,
+          productWeight: 1,
+        },
       },
       {
         id: 'line-2',
@@ -40,7 +46,13 @@ function baseOrder(overrides: Record<string, unknown> = {}) {
         quantity: 1,
         unitPrice: '999.00',
         lineTotal: '999.00',
-        sku: { packageWeight: 2, productWeight: 1 },
+        skuCodeSnapshot: 'SC-CHAIR',
+        sku: {
+          skuCode: 'SC-CHAIR',
+          qianyiSkuCode: 'YD0412KK50',
+          packageWeight: 2,
+          productWeight: 1,
+        },
       },
     ],
     shipments: [],
@@ -210,16 +222,16 @@ describe('JtCargoWaybillService.createForOrder', () => {
         },
         items: [
           {
-            itemName: 'Desk',
-            englishName: 'Desk',
+            itemName: 'YD001DESK',
+            englishName: 'YD001DESK',
             number: 2,
             itemValue: '2000.00',
             priceCurrency: 'PHP',
             desc: 'Walnut',
           },
           {
-            itemName: 'Chair',
-            englishName: 'Chair',
+            itemName: 'YD0412KK50',
+            englishName: 'YD0412KK50',
             number: 1,
             itemValue: '999.00',
             priceCurrency: 'PHP',
@@ -234,6 +246,24 @@ describe('JtCargoWaybillService.createForOrder', () => {
       sortingcode: 'TST-TST001A',
       sortingNo: null,
     });
+  });
+
+  it('rejects waybill creation when any item lacks a Qianyi SKU code', async () => {
+    const base = baseOrder();
+    const { prisma, client } = fixture({
+      items: [
+        base.items[0],
+        {
+          ...base.items[1],
+          sku: { ...base.items[1].sku, qianyiSkuCode: null },
+        },
+      ],
+    });
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+    await expect(service.createForOrder('order-1', fullItems)).rejects.toThrow(
+      /Missing Qianyi SKU code for J&T Cargo waybill: SC-CHAIR/,
+    );
+    expect(client.createOrder).not.toHaveBeenCalled();
   });
 
   it('resolves receiver short city names to the carrier dictionary spelling', async () => {
