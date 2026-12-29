@@ -80,7 +80,7 @@ export default async function OrderSuccessPage({
       {/* Checking the order is what a shopper wants next, so it leads. */}
       <div className="flex w-full flex-col items-center gap-3">
         <OrderSuccessActions orderNumber={orderNumber} />
-        <ButtonLink href="/collections" variant="secondary" className="w-full">
+        <ButtonLink href="/collections/best-sellers" variant="secondary" className="w-full">
           Continue Shopping
         </ButtonLink>
         <Link href="/" className="text-sm text-cta hover:underline">

@@ -26,6 +26,17 @@ describe("order success page", () => {
     expect(screen.getByTestId("order-number")).toHaveTextContent("PH100030");
   });
 
+  it("sends Continue Shopping to the Best Sellers collection", async () => {
+    mockedReceipt.mockResolvedValue({ ok: true, placedAt: "2026-11-09T06:00:00.000Z" });
+    const page = await OrderSuccessPage({ params: Promise.resolve({ orderNumber: "PH100030" }) });
+    render(page);
+
+    expect(screen.getByRole("link", { name: "Continue Shopping" })).toHaveAttribute(
+      "href",
+      "/collections/best-sellers",
+    );
+  });
+
   it("never confirms an order number without a valid receipt", async () => {
     mockedReceipt.mockResolvedValue(null);
     const page = await OrderSuccessPage({ params: Promise.resolve({ orderNumber: "PH100999" }) });
