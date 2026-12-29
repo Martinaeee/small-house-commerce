@@ -182,6 +182,37 @@ describe("CheckoutConfirmView online payment", () => {
     expect(screen.queryByTestId("confirm-heading")).toBeNull();
   });
 
+  it("auto-places the mobile drawer selection when the URL only carries auto=1", async () => {
+    draftMock.readCheckoutDraft.mockReturnValue({
+      ...draft("GCASH"),
+      selection: {
+        kind: "PDP_INLINE",
+        productSlug: "chair",
+        items: [{ skuId: "sku-red-small", quantity: 1 }],
+      },
+    });
+    apiMock.createOrder.mockResolvedValue({
+      orderNumber: "PH3008",
+      orderStatus: "NEW",
+      confirmationStatus: "UNCONFIRMED",
+      grandTotal: 100,
+      payment: {
+        attemptId: "attempt-8",
+        channel: "gcash",
+        env: "production",
+        payUrl: "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html",
+      },
+    });
+    render(<CheckoutConfirmView autoPlace />);
+
+    await waitFor(() =>
+      expect(assignMock).toHaveBeenCalledWith(
+        "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html",
+      ),
+    );
+    expect(apiMock.createOrder.mock.calls[0]![0].paymentMethod).toBe("GCASH");
+  });
+
   it("submits the chosen payment method in the payload", async () => {
     apiMock.createOrder.mockResolvedValue({
       orderNumber: "PH3001",
