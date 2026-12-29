@@ -348,6 +348,18 @@ function installMediaFetch() {
     if (url.includes("/psgc/barangays")) {
       return jsonResponse({ city: "Caloocan", barangays: [] });
     }
+    if (url.includes("/storefront/payments/methods")) {
+      return jsonResponse({
+        codEnabled: true,
+        revision: 1,
+        methods: [
+          { id: "COD", enabled: true },
+          { id: "GCASH", enabled: true },
+          { id: "CARD", enabled: false },
+          { id: "BPI", enabled: false },
+        ],
+      });
+    }
     throw new Error(`Unexpected request: ${url}`);
   });
 }
@@ -1822,6 +1834,25 @@ describe("PDP option confirmation and deep links", () => {
       "variant_confirm",
       expect.objectContaining({ sku_id: "sku-red-small", source: "PDP" }),
     );
+  });
+
+  it("goes straight to the payment step when the mobile drawer orders with GCash", async () => {
+    installDesktopViewport(false);
+    installMediaFetch();
+    const user = userEvent.setup();
+    renderPdp({ variantId: "red-small" });
+
+    await user.click(screen.getByRole("button", { name: "Choose product options" }));
+    const dialog = screen.getByRole("dialog");
+    const gcash = await within(dialog).findByTestId("payment-method-gcash");
+    await user.click(gcash);
+    await fillDrawerDeliveryDetails(user, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "ORDER NOW" }));
+
+    await waitFor(() =>
+      expect(navigation.push).toHaveBeenCalledWith("/checkout/confirm?auto=1"),
+    );
+    expect(readCheckoutDraft()?.paymentMethod).toBe("GCASH");
   });
 
   it("places the checkout-style address card and New Address dialog above the summary without a Select options title", async () => {

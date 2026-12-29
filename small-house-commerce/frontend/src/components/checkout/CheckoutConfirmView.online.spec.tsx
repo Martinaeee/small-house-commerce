@@ -140,6 +140,48 @@ beforeEach(() => {
 });
 
 describe("CheckoutConfirmView online payment", () => {
+  it("presents an online payment step instead of the cash confirmation copy", async () => {
+    render(<CheckoutConfirmView skuId="sku-red-small" qty="1" slug="chair" />);
+
+    expect(await screen.findByTestId("confirm-heading")).toHaveTextContent(
+      "Pay with GCash",
+    );
+    expect(screen.getByTestId("confirm-payment-method")).toHaveTextContent("GCash");
+    expect(screen.getByTestId("confirm-place-order")).toHaveTextContent("PAY WITH GCASH");
+    expect(screen.getByTestId("confirm-contact-before-shipping")).toHaveTextContent(
+      "PAY & CONTACT ME BEFORE SHIPPING",
+    );
+    expect(screen.getByTestId("confirm-online-payment-note")).toHaveTextContent(
+      /redirected to GCash/i,
+    );
+  });
+
+  it("auto-places a GCash order and redirects to the gateway without asking again", async () => {
+    apiMock.createOrder.mockResolvedValue({
+      orderNumber: "PH3007",
+      orderStatus: "NEW",
+      confirmationStatus: "UNCONFIRMED",
+      grandTotal: 100,
+      payment: {
+        attemptId: "attempt-7",
+        channel: "gcash",
+        env: "production",
+        payUrl: "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html",
+      },
+    });
+    render(
+      <CheckoutConfirmView skuId="sku-red-small" qty="1" slug="chair" autoPlace />,
+    );
+
+    await waitFor(() =>
+      expect(assignMock).toHaveBeenCalledWith(
+        "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html",
+      ),
+    );
+    expect(apiMock.createOrder.mock.calls[0]![0].paymentMethod).toBe("GCASH");
+    expect(screen.queryByTestId("confirm-heading")).toBeNull();
+  });
+
   it("submits the chosen payment method in the payload", async () => {
     apiMock.createOrder.mockResolvedValue({
       orderNumber: "PH3001",

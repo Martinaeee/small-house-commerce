@@ -783,9 +783,14 @@ export function PdpClient({
     } catch {
       emitCommerceEvent(checkoutEvent);
     }
-    router.push("/checkout/confirm");
+    // The drawer has already collected the delivery details and payment
+    // choice. An online method goes straight to the payment step (the same
+    // auto-submit the checkout form uses); cash keeps its confirmation page.
+    router.push(
+      drawerPayment === "COD" ? "/checkout/confirm" : "/checkout/confirm?auto=1",
+    );
     return true;
-  }, [product.id, product.variants, router]);
+  }, [drawerPayment, product.id, product.variants, router]);
 
   const confirmMobileIntent = useCallback(async (
     intent: PurchaseIntent,

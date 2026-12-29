@@ -297,6 +297,16 @@ export function CheckoutConfirmView({
       ? !paymentMethods.codEnabled
       : paymentMethods.methods.find((method) => method.id === paymentMethod)?.enabled !==
         true);
+  const isOnlinePayment = paymentMethod !== "COD";
+  const paymentLabel = PAYMENT_METHOD_LABELS[paymentMethod];
+  const payButtonLabel =
+    paymentMethod === "GCASH"
+      ? "PAY WITH GCASH"
+      : paymentMethod === "BPI"
+        ? "PAY WITH BPI"
+        : paymentMethod === "CARD"
+          ? "PAY BY CARD"
+          : "PAY NOW";
 
   useEffect(() => {
     let alive = true;
@@ -764,7 +774,9 @@ export function CheckoutConfirmView({
             ? "We couldn't confirm your order yet"
             : error
               ? "We couldn't place your order"
-              : "Placing your order…"}
+              : isOnlinePayment
+                ? "Starting your payment…"
+                : "Placing your order…"}
         </h1>
         {error ? (
           <p role="alert" data-testid="confirm-auto-error" className="text-sm text-sale">
@@ -779,7 +791,9 @@ export function CheckoutConfirmView({
           <p data-testid="confirm-auto-progress" className="text-sm text-ink-secondary">
             {phase === "CONFIRMING"
               ? "We're confirming your order. Please keep this page open — this can take a few seconds."
-              : "Sending your Cash on Delivery order — this can take a few seconds."}
+              : isOnlinePayment
+                ? `Starting your ${paymentLabel} payment — this can take a few seconds.`
+                : "Sending your Cash on Delivery order — this can take a few seconds."}
           </p>
         )}
         <div className="w-full">
@@ -829,10 +843,17 @@ export function CheckoutConfirmView({
           data-testid="confirm-heading"
           className="text-[1.65rem] font-semibold tracking-[-0.02em] text-ink sm:text-[2rem]"
         >
-          Confirm Your Order
+          {isOnlinePayment ? `Pay with ${paymentLabel}` : "Confirm Your Order"}
         </h1>
         <p className="mx-auto mt-1.5 max-w-[440px] text-[15px] leading-6 text-cta">
-          Congratulations! Please click Confirm and we&apos;ll ship your order right away.
+          {isOnlinePayment ? (
+            <>
+              Please click Pay to continue to {paymentLabel}. Your order is
+              prepared as soon as payment succeeds.
+            </>
+          ) : (
+            <>Congratulations! Please click Confirm and we&apos;ll ship your order right away.</>
+          )}
         </p>
       </div>
 
@@ -959,13 +980,22 @@ export function CheckoutConfirmView({
             </dl>
             <div
               data-testid="confirm-payment"
-              className="mt-3 flex items-center justify-between border-t border-border pt-3 text-sm"
+              className="mt-3 flex items-center justify-between border-t border-border pt-3 pr-14 text-sm sm:pr-0"
             >
               <span className="text-ink-secondary">Payment</span>
               <span data-testid="confirm-payment-method" className="font-medium text-ink">
                 {PAYMENT_METHOD_LABELS[paymentMethod]}
               </span>
             </div>
+            {isOnlinePayment ? (
+              <p
+                data-testid="confirm-online-payment-note"
+                className="mt-2 pr-14 text-xs leading-5 text-ink-secondary sm:pr-0"
+              >
+                You&apos;ll be redirected to {paymentLabel} to complete payment.
+                Your order will only be prepared after payment succeeds.
+              </p>
+            ) : null}
           </div>
 
           {draft.preferredDeliveryDate || draft.customerNote ? (
@@ -1045,12 +1075,16 @@ export function CheckoutConfirmView({
               data-testid="confirm-contact-before-shipping"
             >
               {phase === "SUBMITTING"
-                ? "CONFIRMING…"
+                ? isOnlinePayment
+                  ? "STARTING PAYMENT…"
+                  : "CONFIRMING…"
                 : phase === "CONFIRMING"
                   ? "CONFIRMING YOUR ORDER…"
                   : phase === "UNKNOWN"
                     ? "TRY AGAIN"
-                    : "CONFIRM & CONTACT ME BEFORE SHIPPING"}
+                    : isOnlinePayment
+                      ? "PAY & CONTACT ME BEFORE SHIPPING"
+                      : "CONFIRM & CONTACT ME BEFORE SHIPPING"}
             </Button>
             <button
               type="button"
@@ -1060,10 +1094,14 @@ export function CheckoutConfirmView({
               className="flex h-[52px] min-w-0 items-center justify-center rounded-lg border border-border bg-card px-2 text-center text-[11px] font-semibold uppercase leading-tight tracking-[0.01em] text-ink transition hover:border-cta disabled:cursor-not-allowed disabled:opacity-60 sm:text-xs"
             >
               {phase === "SUBMITTING" || phase === "CONFIRMING"
-                ? "CONFIRMING…"
+                ? isOnlinePayment
+                  ? "STARTING PAYMENT…"
+                  : "CONFIRMING…"
                 : phase === "UNKNOWN"
                   ? "TRY AGAIN"
-                  : "CONFIRM"}
+                  : isOnlinePayment
+                    ? payButtonLabel
+                    : "CONFIRM"}
             </button>
           </div>
           <p className="mt-1.5 text-center text-[11px] leading-none text-ink-secondary">
