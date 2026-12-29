@@ -1302,6 +1302,7 @@ export const en: Record<ZhKey, string> = {
   orders_jt_last_checked: "Last checked",
   orders_jt_refresh: "Refresh trace",
   orders_jt_refresh_failed: "Trace refresh failed",
+  orders_jt_refresh_too_soon: "Refresh limited to once per minute. Try again shortly.",
   orders_jt_empty: "No J&T scans yet",
   orders_jt_location: "Location",
   orders_jt_scan_code: "Scan code",

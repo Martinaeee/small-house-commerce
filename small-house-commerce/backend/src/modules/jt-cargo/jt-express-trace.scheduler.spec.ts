@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { JtExpressTraceScheduler } from './jt-express-trace.scheduler.js';
 
@@ -145,5 +146,55 @@ describe('JtExpressTraceScheduler', () => {
     } as never);
     await expect(scheduler.refresh('ship-1')).rejects.toThrow('Shipment is not J&T Express');
     expect(client.trace).not.toHaveBeenCalled();
+  });
+
+  it('allows a manual refresh right after an automatic poll', async () => {
+    const { prisma, client, trace } = fixture();
+    prisma.shipment.findUnique.mockResolvedValueOnce({
+      id: 'ship-1',
+      trackingProvider: 'JT_EXPRESS',
+      trackingNumber: 'JT-1',
+      trackingCheckedAt: new Date('2026-01-01T00:00:00Z'),
+    } as never);
+    const scheduler = new JtExpressTraceScheduler(
+      prisma as never,
+      client as never,
+      trace as never,
+    );
+    await expect(
+      scheduler.refresh('ship-1', new Date('2026-01-01T00:00:05Z')),
+    ).resolves.toEqual({ inserted: 0 });
+    expect(client.trace).toHaveBeenCalledWith(['JT-1']);
+  });
+
+  it('limits manual refreshes to once per minute', async () => {
+    const { prisma, client, trace } = fixture();
+    const scheduler = new JtExpressTraceScheduler(
+      prisma as never,
+      client as never,
+      trace as never,
+    );
+    const first = new Date('2026-01-01T00:00:00Z');
+    await expect(scheduler.refresh('ship-1', first)).resolves.toEqual({ inserted: 0 });
+    const failure = await scheduler
+      .refresh('ship-1', new Date(first.getTime() + 30_000))
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(HttpException);
+    expect((failure as HttpException).getStatus()).toBe(429);
+    expect(client.trace).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows another manual refresh after a minute', async () => {
+    const { prisma, client, trace } = fixture();
+    const scheduler = new JtExpressTraceScheduler(
+      prisma as never,
+      client as never,
+      trace as never,
+    );
+    const first = new Date('2026-01-01T00:00:00Z');
+    await scheduler.refresh('ship-1', first);
+    await scheduler.refresh('ship-1', new Date(first.getTime() + 90_000));
+    expect(client.trace).toHaveBeenCalledTimes(2);
+    expect(trace.ingest).toHaveBeenCalledTimes(2);
   });
 });

@@ -11,6 +11,7 @@ import {
   type AdminVerificationState,
 } from "@/lib/admin-api";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
+import { errorStatus } from "@/lib/admin-auth";
 import { placementLabel } from "@/lib/placement-label";
 import { paymentMethodLabel } from "./columns";
 import { OrderProcessTimes } from "./OrderProcessTimes";
@@ -225,9 +226,15 @@ export function OrderDrawer({
       onChanged?.();
       setFulfillmentVersion((version) => version + 1);
     } catch (err) {
+      const message =
+        errorStatus(err) === 429
+          ? t("orders_jt_refresh_too_soon")
+          : err instanceof Error
+            ? err.message
+            : t("orders_jt_refresh_failed");
       setJtTraceError((current) => ({
         ...current,
-        [shipmentId]: err instanceof Error ? err.message : t("orders_jt_refresh_failed"),
+        [shipmentId]: message,
       }));
     } finally {
       setJtTraceBusy((current) => (current === shipmentId ? null : current));

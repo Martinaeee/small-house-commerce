@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OrderDrawer } from "./OrderDrawer";
 import type { AdminOrderDetail, AdminOrderListRow } from "@/lib/admin-api";
+import { AdminApiError } from "@/lib/admin-auth";
 
 /**
  * The drawer's payment block: how the order is paid, the gateway trail for
@@ -359,6 +360,21 @@ describe("OrderDrawer J&T trace", () => {
 
     await waitFor(() => expect(apiMock.refreshJtTrace).toHaveBeenCalledWith("ship-1"));
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("shows a localized message when trace refresh is rate limited", async () => {
+    apiMock.refreshJtTrace.mockRejectedValueOnce(
+      new AdminApiError("Refresh limited to once per minute", 429),
+    );
+    renderDrawer(row({ orderStatus: "CONFIRMED" }), vi.fn(), true);
+
+    await userEvent.setup().click(
+      await screen.findByRole("button", { name: /orders_jt_refresh/ }),
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "orders_jt_refresh_too_soon",
+    );
   });
 
   it("prints the Cargo label from the shipment block", async () => {

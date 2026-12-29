@@ -1285,6 +1285,7 @@ export const zh = {
   orders_jt_last_checked: "最近查询",
   orders_jt_refresh: "刷新轨迹",
   orders_jt_refresh_failed: "轨迹刷新失败",
+  orders_jt_refresh_too_soon: "刷新太频繁，请 1 分钟后再试",
   orders_jt_empty: "暂无 J&T 扫描记录",
   orders_jt_location: "位置",
   orders_jt_scan_code: "扫描码",

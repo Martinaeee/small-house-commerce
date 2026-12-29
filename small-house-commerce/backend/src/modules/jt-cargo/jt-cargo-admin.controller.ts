@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Header,
+  NotFoundException,
   Optional,
   Param,
   Post,
@@ -72,10 +73,12 @@ export class JtCargoAdminController {
       where: { id: shipmentId },
       select: { orderId: true, trackingNumber: true, trackingProvider: true },
     });
-    if (!target) throw new Error('Shipment not found');
+    if (!target) throw new NotFoundException('Shipment not found');
     if (target.trackingProvider === 'JT_EXPRESS') {
       if (!this.expressScheduler) {
-        throw new Error('J&T Express tracking is not configured');
+        throw new ServiceUnavailableException(
+          'J&T Express tracking is not configured',
+        );
       }
       await this.expressScheduler.refresh(shipmentId);
     } else {
