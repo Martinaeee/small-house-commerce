@@ -224,8 +224,10 @@ export const isOfficialSunratePayUrl = (url: string): boolean => {
         parsed.hostname === 'psp.ac.alipay.com' ||
         parsed.hostname === 'g.alipayplus.com' ||
         // Production evidence 2026-12-29: createorder for GCash answers with
-        // the Alipay+ cashier on open-sea.alipayplus.com.
-        parsed.hostname === 'open-sea.alipayplus.com')
+        // the Alipay+ cashier on open-sea.alipayplus.com on desktop and with
+        // GCash's own intermediate page on payments.gcash.com on mobile H5.
+        parsed.hostname === 'open-sea.alipayplus.com' ||
+        parsed.hostname === 'payments.gcash.com')
     );
   } catch {
     return false;

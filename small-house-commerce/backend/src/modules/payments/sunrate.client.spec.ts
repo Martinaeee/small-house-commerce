@@ -163,6 +163,16 @@ describe('isOfficialSunratePayUrl', () => {
     ).toBe(true);
   });
 
+  it('accepts the production mobile GCash cashier host', () => {
+    // Production evidence 2026-12-29: mobile H5 createorder answers with
+    // GCash's own intermediate page on payments.gcash.com.
+    expect(
+      isOfficialSunratePayUrl(
+        'https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html?codeValue=x',
+      ),
+    ).toBe(true);
+  });
+
   it('keeps rejecting a foreign host', () => {
     expect(isOfficialSunratePayUrl('https://evil.example.com/pay')).toBe(false);
     expect(isOfficialSunratePayUrl('http://psp.ac.alipay.com/x')).toBe(false);
