@@ -181,6 +181,34 @@ describe('PaymentsService.initiateGatewaySession', () => {
     });
   });
 
+  it('sends a desktop browser as MAC/WEB so production accepts the wallet session', async () => {
+    const bodies: Array<Record<string, string>> = [];
+    const fetchImpl = (async (_url: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body) as Record<string, string>);
+      return new Response(
+        JSON.stringify({
+          respCode: '00',
+          parameter: { payUrl: 'https://psp.ac.alipay.com/page/wallet/x' },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+    const { service } = harness({ fetchImpl, attempt: { channel: 'gcash' } });
+
+    await service.initiateGatewaySession('PH100030', {
+      userIp: '1.2.3.4',
+      userAgent:
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+    });
+
+    expect(bodies[0]).toMatchObject({
+      tradeFrom: 'WEB',
+      userIP: '1.2.3.4',
+      userID: 'order-1',
+      osType: 'MAC',
+    });
+  });
+
   it('returns the stored session instead of calling the gateway twice', async () => {
     const fetchImpl = vi.fn();
     const { service } = harness({

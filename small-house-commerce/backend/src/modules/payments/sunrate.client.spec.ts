@@ -72,6 +72,7 @@ describe('SunrateClient', () => {
       backURL: cardInput.backURL,
       userIP: '1.2.3.4',
       userID: 'order-1',
+      tradeFrom: 'H5',
       osType: 'IOS',
     });
     expect(out.payUrl).toContain('simulation-wallet');

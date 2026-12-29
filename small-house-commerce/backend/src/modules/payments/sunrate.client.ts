@@ -44,11 +44,13 @@ export interface WalletOrderInput {
   paymentMethod: 'gcash' | 'bpi';
   frontURL: string;
   backURL: string;
+  /** H5 = mobile browser, WEB = PC browser (SUNRATE v5 tradeFrom). */
+  tradeFrom: 'H5' | 'WEB';
   /** The shopper's address, as the gateway's risk check wants it. */
   userIP: string;
   /** The order id, so the gateway can group a shopper's attempts. */
   userID: string;
-  /** IOS | ANDROID | WINDOWS — never invented by the gateway. */
+  /** IOS | ANDROID | WINDOWS | MAC | OTHER — never invented by the gateway. */
   osType: string;
 }
 
@@ -115,8 +117,9 @@ export class SunrateClient {
       consumerArea: 'PH',
       // The gateway rejects a wallet order without these (sandbox,
       // 2026-11-21: "tradeFrom is required", then detailInfo, osType,
-      // userIP and userID in turn).
-      tradeFrom: 'H5',
+      // userIP and userID in turn). Production also validates that
+      // tradeFrom matches osType: H5 with a mobile OS, WEB with a desktop.
+      tradeFrom: input.tradeFrom,
       orderNum: input.orderNum,
       orderAmount: input.amount,
       orderCurrency: input.currency,

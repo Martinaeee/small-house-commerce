@@ -48,12 +48,23 @@ const errorReason = (error: unknown): string => {
 };
 
 /** The device class the gateway's risk check expects; never invented. */
-const osTypeOf = (userAgent: string | null | undefined): 'IOS' | 'ANDROID' | 'WINDOWS' => {
+const osTypeOf = (
+  userAgent: string | null | undefined,
+): 'IOS' | 'ANDROID' | 'WINDOWS' | 'MAC' | 'OTHER' => {
   const ua = String(userAgent ?? '').toLowerCase();
   if (/iphone|ipad|ipod|ios/.test(ua)) return 'IOS';
   if (/android/.test(ua)) return 'ANDROID';
-  return 'WINDOWS';
+  if (/macintosh|mac os x|macos/.test(ua)) return 'MAC';
+  if (/windows/.test(ua)) return 'WINDOWS';
+  return 'OTHER';
 };
+
+/**
+ * SUNRATE validates tradeFrom against osType: H5 is a mobile browser and WEB
+ * is a PC browser (production rejects H5 with a desktop osType).
+ */
+const tradeFromOf = (osType: ReturnType<typeof osTypeOf>): 'H5' | 'WEB' =>
+  osType === 'IOS' || osType === 'ANDROID' ? 'H5' : 'WEB';
 
 /**
  * Drives the SUNRATE payment session for an order (design 2026-11-20).
@@ -108,6 +119,7 @@ export class PaymentsService {
     const amount = attempt.amount.toFixed(2);
 
     let session: { paySession?: string; payUrl?: string };
+    const osType = osTypeOf(options.userAgent);
     try {
       session =
         attempt.channel === 'card'
@@ -120,7 +132,7 @@ export class PaymentsService {
               ).toString('base64'),
               userIP: options.userIp || '127.0.0.1',
               userID: attempt.orderId,
-              osType: osTypeOf(options.userAgent),
+              osType,
               frontURL,
               backURL,
             })
@@ -131,9 +143,10 @@ export class PaymentsService {
               paymentMethod: attempt.channel as 'gcash' | 'bpi',
               frontURL,
               backURL,
+              tradeFrom: tradeFromOf(osType),
               userIP: options.userIp || '127.0.0.1',
               userID: attempt.orderId,
-              osType: osTypeOf(options.userAgent),
+              osType,
             });
     } catch (error) {
       throw await this.failInitiation(attempt, orderNumber, error);
