@@ -742,7 +742,7 @@ export function CheckoutConfirmView({
           >
             {directSelection ? "Back to order form" : "Back to checkout"}
           </Link>
-          <Link href="/collections" className="text-sm text-cta hover:underline">
+          <Link href="/collections/best-sellers" className="text-sm text-cta hover:underline">
             Continue shopping
           </Link>
         </div>

@@ -467,6 +467,9 @@ describe("CheckoutConfirmView", () => {
 
     expect(await screen.findByText("We couldn't confirm this order.")).toBeInTheDocument();
     expect(screen.queryByTestId("confirm-place-order")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Continue shopping" }),
+    ).toHaveAttribute("href", "/collections/best-sellers");
     // A dead end stays put — it must not bounce to the form page.
     expect(routerMock.replace).not.toHaveBeenCalled();
   });

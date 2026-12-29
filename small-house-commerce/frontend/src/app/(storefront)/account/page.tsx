@@ -75,7 +75,7 @@ function OrdersPanel() {
     return (
       <div className="rounded-lg border border-border bg-card p-6 text-center">
         <p className="text-ink-secondary">No orders yet.</p>
-        <Link href="/collections" className="mt-2 inline-block text-sm text-cta hover:underline">
+        <Link href="/collections/best-sellers" className="mt-2 inline-block text-sm text-cta hover:underline">
           Start shopping
         </Link>
       </div>
