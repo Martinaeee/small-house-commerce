@@ -168,6 +168,37 @@ describe('Qianyi and online payments', () => {
     );
   });
 
+  it('pushes a paid GCash order as GCash with its actual payment time', async () => {
+    const order = orderWith('PAID');
+    (order as { payments: unknown[] }).payments = [
+      {
+        id: 'pay-1',
+        method: 'SUNRATE',
+        status: 'PAID',
+        paidAt: new Date('2026-12-29T03:00:00.000Z'),
+        sunrateAttempt: { channel: 'gcash' },
+      },
+    ];
+    const tx = txFor(order);
+    const { service } = serviceWith(tx, true);
+    client.call.mockImplementation(async (action: string) => {
+      if (action === 'QUERY_SALES_ORDER_LIST') return [];
+      return { orderNumber: 'QY-1' };
+    });
+
+    await service.processPending(new Date('2026-11-20T08:00:00Z'));
+
+    expect(client.call).toHaveBeenCalledWith(
+      'CREATE_AND_AUDIT_SALES_ORDER',
+      'salesOrder',
+      expect.objectContaining({
+        paymentMethod: 'GCash',
+        payTime: '2026-12-29 11:00:00+08:00',
+        codPayAmount: '100.0000',
+      }),
+    );
+  });
+
   it('never holds back a close order', async () => {
     const tx = txFor(orderWith('ONLINE_PENDING'));
     const { service } = serviceWith(tx, false);

@@ -68,6 +68,63 @@ describe('buildCreateOrderPayload', () => {
     expect(payload.codPayAmount).toBe('3597.0000');
   });
 
+  it('sends a paid GCash order as GCash with its actual payment time', () => {
+    const order = {
+      ...BASE_ORDER,
+      payments: [
+        {
+          method: 'SUNRATE',
+          status: 'PAID',
+          paidAt: new Date('2026-12-29T03:00:00.000Z'),
+          sunrateAttempt: { channel: 'gcash' },
+        },
+      ],
+    };
+    const payload = buildCreateOrderPayload(order as never, CONFIG) as Record<string, any>;
+    expect(payload.paymentMethod).toBe('GCash');
+    expect(payload.payTime).toBe('2026-12-29 11:00:00+08:00');
+    expect(payload.codPayAmount).toBe('3597.0000');
+  });
+
+  it.each([
+    ['bpi', 'BPI'],
+    ['card', '银行卡'],
+  ])('labels a paid %s order as %s', (channel, label) => {
+    const order = {
+      ...BASE_ORDER,
+      payments: [
+        {
+          method: 'SUNRATE',
+          status: 'PAID',
+          paidAt: new Date('2026-12-29T03:00:00.000Z'),
+          sunrateAttempt: { channel },
+        },
+      ],
+    };
+    const payload = buildCreateOrderPayload(order as never, CONFIG) as Record<string, any>;
+    expect(payload.paymentMethod).toBe(label);
+  });
+
+  it('falls back to the latest order attempt for the prepaid channel', () => {
+    const order = {
+      ...BASE_ORDER,
+      payments: [{ method: 'SUNRATE', status: 'PAID', paidAt: new Date('2026-12-29T03:00:00.000Z') }],
+      sunrateAttempts: [{ channel: 'gcash' }],
+    };
+    const payload = buildCreateOrderPayload(order as never, CONFIG) as Record<string, any>;
+    expect(payload.paymentMethod).toBe('GCash');
+  });
+
+  it('does not treat an unpaid online order as prepaid', () => {
+    const order = {
+      ...BASE_ORDER,
+      payments: [{ method: 'SUNRATE', status: 'ONLINE_PENDING', paidAt: null }],
+    };
+    const payload = buildCreateOrderPayload(order as never, CONFIG) as Record<string, any>;
+    expect(payload.paymentMethod).toBe('COD');
+    expect(payload.payTime).toBe('2026-10-28 10:30:00+08:00');
+  });
+
   it('reads the real address columns', () => {
     const payload = buildCreateOrderPayload(BASE_ORDER as never, CONFIG) as Record<string, any>;
     expect(payload.buyer).toEqual(

@@ -11,7 +11,20 @@ const BATCH_SIZE = 10;
 const MAX_CLOSE_ATTEMPTS = 5;
 const CLOSE_BACKOFF_MINUTES = [1, 5, 15, 60];
 const SENDING_LEASE_MS = 10 * 60 * 1000;
-const ORDER_INCLUDE = { items: { include: { sku: true } }, shippingAddress: true, customer: true, payments: { select: { method: true, status: true } } } satisfies Prisma.OrderInclude;
+const ORDER_INCLUDE = {
+  items: { include: { sku: true } },
+  shippingAddress: true,
+  customer: true,
+  payments: {
+    select: {
+      method: true,
+      status: true,
+      paidAt: true,
+      sunrateAttempt: { select: { channel: true } },
+    },
+  },
+  sunrateAttempts: { orderBy: { createdAt: 'desc' }, take: 1, select: { channel: true } },
+} satisfies Prisma.OrderInclude;
 const PUSHABLE = new Set(['CONFIRMED', 'SHIPPING']);
 
 /** An order paid through the SUNRATE gateway instead of on delivery. */

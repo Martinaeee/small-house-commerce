@@ -44,6 +44,13 @@ interface MapperAddress {
   landmark: string | null;
 }
 
+export interface QianyiOrderPayment {
+  method: string;
+  status: string;
+  paidAt?: Date | string | null;
+  sunrateAttempt?: { channel: string | null } | null;
+}
+
 export interface QianyiOrderSource {
   orderNumber: string;
   currency: string;
@@ -60,7 +67,19 @@ export interface QianyiOrderSource {
   customer: { email: string | null; name: string | null };
   shippingAddress: MapperAddress | null;
   items: MapperLine[];
+  payments?: QianyiOrderPayment[];
+  sunrateAttempts?: Array<{ channel: string | null }>;
 }
+
+/**
+ * Qianyi confirmed (2026-12-29) that prepaid orders send the actual channel
+ * as `paymentMethod` and that non-COD orders do not generate a COD collection.
+ */
+const PREPAID_METHOD_LABELS: Record<string, string> = {
+  gcash: 'GCash',
+  bpi: 'BPI',
+  card: '银行卡',
+};
 
 const UNITS = 10_000n;
 
@@ -161,16 +180,36 @@ export function buildCreateOrderPayload(
     };
   });
 
+  const paidOnline =
+    (order.payments ?? []).find(
+      (payment) =>
+        payment.method !== 'COD' &&
+        (payment.status === 'PAID' || payment.status === 'SETTLED'),
+    ) ?? null;
+  const onlineChannel = String(
+    paidOnline?.sunrateAttempt?.channel ??
+      order.sunrateAttempts?.[0]?.channel ??
+      '',
+  ).toLowerCase();
+  const paidAt = paidOnline?.paidAt ? new Date(paidOnline.paidAt) : null;
+  const payTimeSource =
+    paidAt && !Number.isNaN(paidAt.getTime()) ? paidAt : order.createdAt;
+
   return {
     shop: config.shop,
     onlineOrderNumber: order.orderNumber,
-    paymentMethod: 'COD',
+    paymentMethod: paidOnline
+      ? (PREPAID_METHOD_LABELS[onlineChannel] ?? 'PAY_ONLINE')
+      : 'COD',
+    // Qianyi emits no COD collection for a non-COD method; the order total
+    // still rides here so our dedupe query can match on payAmount.
     codPayAmount: fromUnits(toUnits(order.grandTotal)),
     freight: fromUnits(toUnits(order.shippingTotal)),
     currency: order.currency,
     buyerMessage: order.customerNote?.slice(0, 1024) ?? undefined,
-    // COD has no payment moment, so the order time is the agreed stand-in.
-    payTime: formatPhTime(order.createdAt),
+    // Prepaid orders use the gateway's payment time; COD has no payment
+    // moment, so the order time is the agreed stand-in.
+    payTime: formatPhTime(payTimeSource),
     warehouse: config.warehouse,
     warehouseId: config.warehouseId,
     logistics: config.logistics,
