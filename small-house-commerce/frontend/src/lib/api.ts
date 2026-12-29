@@ -1128,6 +1128,10 @@ export const api = {
         grandTotal: number;
         placedAt: string;
         items: { skuId: string; quantity: number }[];
+        /** True when the recovered order is paid online and still needs paying. */
+        requiresPayment?: boolean;
+        /** Present when the gateway session was already opened. */
+        payment?: OrderPaymentHandle;
       }
   > =>
     request("/api/v1/storefront/orders/attempt-status", {

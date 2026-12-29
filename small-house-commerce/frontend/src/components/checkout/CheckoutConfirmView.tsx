@@ -395,7 +395,9 @@ export function CheckoutConfirmView({
     items: readonly { skuId: string; quantity: number }[],
     metaConsent: boolean,
     payment?: OrderPaymentHandle,
+    requiresPayment = false,
   ): void {
+    const online = payment !== undefined || requiresPayment;
     stopPolling();
     inFlightRef.current = false;
     setPhase("IDLE");
@@ -408,7 +410,7 @@ export function CheckoutConfirmView({
       // value is the server's authoritative total. Consent rides along so the
       // browser event stays with the choice in force at submit. An online
       // order sends no Purchase here: it fires once the payment is verified.
-      if (!payment) {
+      if (!online) {
         storePurchasePayload(
           purchaseEvent({ orderId: orderNumber, items, value: grandTotal }),
           metaConsent,
@@ -437,14 +439,14 @@ export function CheckoutConfirmView({
         clearCheckoutSubmission(checkoutHref);
       });
     }
-    if (payment) {
+    if (online) {
       // The order exists but is not paid yet. The shopper still has to pay:
       // the wallet leaves the site, the card comes back to the payment page.
-      if (payment.payUrl) {
+      if (payment?.payUrl) {
         window.location.assign(payment.payUrl);
         return;
       }
-      if (payment.paySession) {
+      if (payment?.paySession) {
         storePaymentSession({
           paySession: payment.paySession,
           env: payment.env,
@@ -492,6 +494,8 @@ export function CheckoutConfirmView({
           ordered.grandTotal,
           ordered.items,
           submission.metaConsent,
+          ordered.payment,
+          ordered.requiresPayment === true,
         );
         return;
       }

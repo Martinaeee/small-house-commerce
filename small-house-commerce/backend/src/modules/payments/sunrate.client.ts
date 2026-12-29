@@ -148,7 +148,10 @@ export class SunrateClient {
       merID: this.config.merchantId,
       transTime: input.transTime,
     });
-    const result = await this.post('/api/v5/order_query', body);
+    // order_query reports a legitimate non-paid state with its own codes
+    // (04 processing, 01 not paid, U7 unknown). It is a query, not a payment
+    // command, so the caller gets the gateway's answer instead of an error.
+    const { payload: result } = await this.send('/api/v5/order_query', body);
     return {
       respCode: String(result.respCode ?? ''),
       respMsg: String(result.respMsg ?? ''),
@@ -170,10 +173,10 @@ export class SunrateClient {
     return { ...base, signature: signFields(base, this.config.signKey) };
   }
 
-  private async post(
+  private async send(
     path: string,
     body: Record<string, string>,
-  ): Promise<Record<string, unknown>> {
+  ): Promise<{ status: number; payload: Record<string, unknown> }> {
     const response = await this.fetchImpl(`${this.config.baseUrl}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -181,12 +184,20 @@ export class SunrateClient {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    return { status: response.status, payload };
+  }
+
+  private async post(
+    path: string,
+    body: Record<string, string>,
+  ): Promise<Record<string, unknown>> {
+    const { status, payload } = await this.send(path, body);
     const respCode = String(payload.respCode ?? '');
     if (respCode !== '00') {
       throw new SunrateGatewayError(
-        respCode || `HTTP ${response.status}`,
+        respCode || `HTTP ${status}`,
         String(payload.respMsg ?? ''),
-        response.status,
+        status,
       );
     }
     return payload;
@@ -211,7 +222,10 @@ export const isOfficialSunratePayUrl = (url: string): boolean => {
         // and a BPI order with the Alipay+ authorization page on
         // g.alipayplus.com.
         parsed.hostname === 'psp.ac.alipay.com' ||
-        parsed.hostname === 'g.alipayplus.com')
+        parsed.hostname === 'g.alipayplus.com' ||
+        // Production evidence 2026-12-29: createorder for GCash answers with
+        // the Alipay+ cashier on open-sea.alipayplus.com.
+        parsed.hostname === 'open-sea.alipayplus.com')
     );
   } catch {
     return false;

@@ -1842,6 +1842,46 @@ describe('OrdersService.attemptStatus', () => {
     );
   });
 
+  it('returns the payment handle for an online order so recovery can send the shopper to pay', async () => {
+    const harness = createHarness();
+    harness.prisma.order.findUnique.mockResolvedValue({
+      orderNumber: 'PH3001',
+      orderStatus: 'NEW',
+      grandTotal: 199,
+      createdAt: new Date('2026-11-09T06:00:00.000Z'),
+      items: [{ skuId: 'sku-1', quantity: 2 }],
+      payments: [{ method: 'SUNRATE' }],
+      sunrateAttempts: [
+        {
+          id: 'attempt-1',
+          channel: 'gcash',
+          env: 'production',
+          status: 'PENDING',
+          lastResult: {
+            session: { payUrl: 'https://open-sea.alipayplus.com/x', initiatedAt: '2026-12-29T05:00:00.000Z' },
+          },
+        },
+      ],
+    });
+
+    const status = await harness.service.attemptStatus(KEY);
+
+    expect(status).toEqual({
+      orderNumber: 'PH3001',
+      orderStatus: 'NEW',
+      grandTotal: 199,
+      placedAt: '2026-11-09T06:00:00.000Z',
+      items: [{ skuId: 'sku-1', quantity: 2 }],
+      requiresPayment: true,
+      payment: {
+        attemptId: 'attempt-1',
+        channel: 'gcash',
+        env: 'production',
+        payUrl: 'https://open-sea.alipayplus.com/x',
+      },
+    });
+  });
+
   it('returns null while no order exists for the key', async () => {
     const harness = createHarness();
     harness.prisma.order.findUnique.mockResolvedValue(null);

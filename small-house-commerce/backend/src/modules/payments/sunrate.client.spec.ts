@@ -103,6 +103,19 @@ describe('SunrateClient', () => {
     expect(captured.body.paymentMethod).toBe('gcash');
   });
 
+  it('returns a pending order_query answer instead of throwing', async () => {
+    // Production evidence 2026-12-29: order_query answers 04 "processing"
+    // while the shopper has not paid yet.
+    const client = clientWith(() => ({ respCode: '04', respMsg: 'processing' }));
+    const out = await client.queryOrder({
+      orderNum: 'AT-0001',
+      paymentMethod: 'gcash',
+      transTime: '20261120100000',
+    });
+    expect(out.respCode).toBe('04');
+    expect(out.respMsg).toBe('processing');
+  });
+
   it('throws a typed rejection when the gateway answers respCode 01', async () => {
     const client = clientWith(() => ({ respCode: '01', respMsg: 'insufficient balance' }));
     await expect(client.createCardCashier(cardInput)).rejects.toMatchObject({
@@ -136,6 +149,16 @@ describe('isOfficialSunratePayUrl', () => {
     expect(
       isOfficialSunratePayUrl(
         'https://g.alipayplus.com/page/aplus-linker/acwallet/authorization.html?scopes=X',
+      ),
+    ).toBe(true);
+  });
+
+  it('accepts the production GCash cashier host', () => {
+    // Production evidence 2026-12-29: createorder for GCash answers with the
+    // Alipay+ cashier on open-sea.alipayplus.com.
+    expect(
+      isOfficialSunratePayUrl(
+        'https://open-sea.alipayplus.com/api/open/v1/ac/cashier/self/codevalue/checkout.htm?key=x',
       ),
     ).toBe(true);
   });

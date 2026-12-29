@@ -262,6 +262,12 @@ export class StorefrontOrdersController {
         maxAge: ORDER_RECEIPT_TTL_MS,
       });
     }
+    // Recovered online order: the shopper still has to pay, so hand out the
+    // payment capability cookie even when the original response was lost.
+    const payment = (status as { payment?: { attemptId?: string } }).payment;
+    if (payment?.attemptId) {
+      this.setPaymentCapability(response, request, status.orderNumber, payment.attemptId);
+    }
     return { state: 'ORDERED' as const, ...status };
   }
 

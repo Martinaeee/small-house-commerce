@@ -3970,15 +3970,56 @@ export class OrdersService {
         grandTotal: true,
         createdAt: true,
         items: { select: { skuId: true, quantity: true } },
+        payments: { select: { method: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+        sunrateAttempts: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { id: true, channel: true, env: true, lastResult: true },
+        },
       },
     });
     if (!order || order.orderStatus === 'CANCELLED') return null;
+    // An online order recovered after a lost response still has to be paid:
+    // the client must not treat it like a cash order. When the gateway
+    // session was already opened, hand the same handle back so the shopper
+    // can pay; otherwise the capability cookie sends them to the payment page.
+    const online = (order.payments ?? []).some((payment) => payment.method !== 'COD');
+    const attempt = order.sunrateAttempts?.[0];
+    let payment:
+      | { attemptId: string; channel: string; env: string; payUrl?: string; paySession?: string }
+      | undefined;
+    if (online && attempt) {
+      const stored = (attempt.lastResult ?? null) as unknown;
+      const session =
+        stored && typeof stored === 'object' && !Array.isArray(stored)
+          ? (stored as { session?: unknown }).session
+          : null;
+      const record =
+        session && typeof session === 'object' && !Array.isArray(session)
+          ? (session as Record<string, unknown>)
+          : null;
+      const payUrl =
+        typeof record?.payUrl === 'string' && record.payUrl.length > 0 ? record.payUrl : undefined;
+      const paySession =
+        typeof record?.paySession === 'string' && record.paySession.length > 0
+          ? record.paySession
+          : undefined;
+      payment = {
+        attemptId: attempt.id,
+        channel: attempt.channel,
+        env: attempt.env,
+        ...(paySession ? { paySession } : {}),
+        ...(payUrl ? { payUrl } : {}),
+      };
+    }
     return {
       orderNumber: order.orderNumber,
       orderStatus: order.orderStatus,
       grandTotal: Number(order.grandTotal),
       placedAt: order.createdAt.toISOString(),
       items: order.items,
+      ...(online ? { requiresPayment: true } : {}),
+      ...(payment ? { payment } : {}),
     };
   }
 

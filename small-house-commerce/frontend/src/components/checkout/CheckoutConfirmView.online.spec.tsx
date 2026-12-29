@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Product } from "@/lib/api";
+import { ApiError, type Product } from "@/lib/api";
 import { CheckoutConfirmView } from "./CheckoutConfirmView";
 import { clearPaymentSession, readPaymentSession } from "@/lib/paymentSession";
 
@@ -265,5 +265,59 @@ describe("CheckoutConfirmView online payment", () => {
       expect(routerMock.push).toHaveBeenCalledWith("/order-success/PH3004"),
     );
     expect(apiMock.createOrder.mock.calls[0]![0].paymentMethod).toBe("COD");
+  });
+
+  it("sends a recovered online order to the gateway without firing Purchase", async () => {
+    apiMock.createOrder.mockRejectedValueOnce(
+      new ApiError("Could not start the payment", 502, null),
+    );
+    apiMock.checkoutAttemptStatus.mockResolvedValue({
+      state: "ORDERED",
+      orderNumber: "PH3005",
+      orderStatus: "NEW",
+      grandTotal: 100,
+      placedAt: "2026-12-29T05:00:00.000Z",
+      items: [{ skuId: "sku-red-small", quantity: 1 }],
+      requiresPayment: true,
+      payment: {
+        attemptId: "attempt-5",
+        channel: "gcash",
+        env: "production",
+        payUrl: "https://open-sea.alipayplus.com/checkout",
+      },
+    });
+    render(<CheckoutConfirmView skuId="sku-red-small" qty="1" slug="chair" />);
+
+    await userEvent.setup().click(await screen.findByTestId("confirm-place-order"));
+
+    await waitFor(() =>
+      expect(assignMock).toHaveBeenCalledWith("https://open-sea.alipayplus.com/checkout"),
+    );
+    expect(routerMock.push).not.toHaveBeenCalledWith("/order-success/PH3005");
+    expect(sessionStorage.getItem("luwag_purchase_payload")).toBeNull();
+  });
+
+  it("waits on the payment page when a recovered online order has no session yet", async () => {
+    apiMock.createOrder.mockRejectedValueOnce(
+      new ApiError("Could not start the payment", 502, null),
+    );
+    apiMock.checkoutAttemptStatus.mockResolvedValue({
+      state: "ORDERED",
+      orderNumber: "PH3006",
+      orderStatus: "NEW",
+      grandTotal: 100,
+      placedAt: "2026-12-29T05:00:00.000Z",
+      items: [{ skuId: "sku-red-small", quantity: 1 }],
+      requiresPayment: true,
+    });
+    render(<CheckoutConfirmView skuId="sku-red-small" qty="1" slug="chair" />);
+
+    await userEvent.setup().click(await screen.findByTestId("confirm-place-order"));
+
+    await waitFor(() =>
+      expect(routerMock.push).toHaveBeenCalledWith("/payment-return/PH3006"),
+    );
+    expect(routerMock.push).not.toHaveBeenCalledWith("/order-success/PH3006");
+    expect(sessionStorage.getItem("luwag_purchase_payload")).toBeNull();
   });
 });

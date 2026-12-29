@@ -42,7 +42,7 @@ function receipts(deny: string[] = []) {
   );
 }
 
-async function app(options: { deny?: string[]; placedAt?: Date | null; online?: boolean } = {}) {
+async function app(options: { deny?: string[]; placedAt?: Date | null; online?: boolean; onlineAttempt?: boolean } = {}) {
   const placedAt = options.placedAt === undefined ? new Date('2026-11-09T06:00:00Z') : options.placedAt;
   const ordersService = {
     checkout: vi.fn(async () => ({
@@ -68,6 +68,17 @@ async function app(options: { deny?: string[]; placedAt?: Date | null; online?: 
             grandTotal: 199,
             placedAt,
             items: [{ skuId: '00000000-0000-4000-8000-0000000000c1', quantity: 1 }],
+            ...(options.onlineAttempt
+              ? {
+                  requiresPayment: true,
+                  payment: {
+                    attemptId: 'attempt-1',
+                    channel: 'gcash',
+                    env: 'test',
+                    payUrl: 'https://open-sea.alipayplus.com/x',
+                  },
+                }
+              : {}),
           }
         : null,
     ),
@@ -325,6 +336,29 @@ describe('POST attempt-status', () => {
       expect(receipt).toBeDefined();
       expect(receipt).toContain('HttpOnly');
       expect(receipt).toContain(`Path=${ORDER_RECEIPT_PATH}`);
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('re-issues the payment capability cookie when the recovered order still has to be paid', async () => {
+    const { instance } = await app({ onlineAttempt: true });
+    try {
+      const response = await request(instance.getHttpServer())
+        .post('/storefront/orders/attempt-status')
+        .set('X-Forwarded-Proto', 'https')
+        .send({ idempotencyKey: KEY });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({
+        state: 'ORDERED',
+        requiresPayment: true,
+        payment: { attemptId: 'attempt-1' },
+      });
+      const cookies = response.headers['set-cookie'] as unknown as string[];
+      const capability = cookies.find((value) => value.startsWith(`${PAYMENT_CAPABILITY_COOKIE}=`));
+      expect(capability).toBeDefined();
+      expect(capability).toContain(`Path=${PAYMENT_CAPABILITY_PATH}`);
     } finally {
       await instance.close();
     }
