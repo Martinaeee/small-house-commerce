@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildTraceBatches,
@@ -610,7 +611,7 @@ describe('JtTraceScheduler.refresh', () => {
     expect(client.trace).not.toHaveBeenCalled();
   });
 
-  it('limits manual refreshes to once per minute', async () => {
+  it('allows a manual refresh right after an automatic poll', async () => {
     const { prisma, client, trace } = refreshFixture({
       id: 'ship-1',
       trackingProvider: 'JT_CARGO',
@@ -623,9 +624,31 @@ describe('JtTraceScheduler.refresh', () => {
       trace as never,
     );
     await expect(
-      scheduler.refresh('ship-1', new Date('2026-01-01T00:00:30Z')),
-    ).rejects.toThrow('Refresh limited to once per minute');
-    expect(client.trace).not.toHaveBeenCalled();
+      scheduler.refresh('ship-1', new Date('2026-01-01T00:00:05Z')),
+    ).resolves.toEqual({ inserted: 0 });
+    expect(client.trace).toHaveBeenCalledWith(['GOOD-1']);
+  });
+
+  it('limits manual refreshes to once per minute', async () => {
+    const { prisma, client, trace } = refreshFixture({
+      id: 'ship-1',
+      trackingProvider: 'JT_CARGO',
+      trackingNumber: 'GOOD-1',
+      trackingCheckedAt: null,
+    });
+    const scheduler = new JtTraceScheduler(
+      prisma as never,
+      client as never,
+      trace as never,
+    );
+    const first = new Date('2026-01-01T00:00:00Z');
+    await expect(scheduler.refresh('ship-1', first)).resolves.toEqual({ inserted: 0 });
+    const failure = await scheduler
+      .refresh('ship-1', new Date(first.getTime() + 30_000))
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(HttpException);
+    expect((failure as HttpException).getStatus()).toBe(429);
+    expect(client.trace).toHaveBeenCalledTimes(1);
   });
 
   it('forces a trace for one waybill when the minute has passed', async () => {
@@ -633,17 +656,19 @@ describe('JtTraceScheduler.refresh', () => {
       id: 'ship-1',
       trackingProvider: 'JT_CARGO',
       trackingNumber: 'GOOD-1',
-      trackingCheckedAt: new Date('2026-01-01T00:00:00Z'),
+      trackingCheckedAt: null,
     });
     const scheduler = new JtTraceScheduler(
       prisma as never,
       client as never,
       trace as never,
     );
+    const first = new Date('2026-01-01T00:00:00Z');
+    await expect(scheduler.refresh('ship-1', first)).resolves.toEqual({ inserted: 0 });
     await expect(
-      scheduler.refresh('ship-1', new Date('2026-01-01T00:01:30Z')),
+      scheduler.refresh('ship-1', new Date(first.getTime() + 90_000)),
     ).resolves.toEqual({ inserted: 0 });
-    expect(client.trace).toHaveBeenCalledWith(['GOOD-1']);
-    expect(trace.ingest).toHaveBeenCalledTimes(1);
+    expect(client.trace).toHaveBeenCalledTimes(2);
+    expect(trace.ingest).toHaveBeenCalledTimes(2);
   });
 });

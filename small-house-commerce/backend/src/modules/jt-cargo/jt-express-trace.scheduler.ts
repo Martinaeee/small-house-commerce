@@ -1,4 +1,7 @@
 import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   type OnApplicationShutdown,
@@ -37,6 +40,8 @@ export class JtExpressTraceScheduler implements OnModuleInit, OnApplicationShutd
   private lastSuccessAt: Date | null = null;
   private lastError: string | null = null;
   private counts = { due: 0, unknownScans: 0 };
+  /** Manual refresh timestamps, kept apart from the automatic poll cadence. */
+  private readonly manualRefreshAt = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -209,14 +214,16 @@ export class JtExpressTraceScheduler implements OnModuleInit, OnApplicationShutd
   async refresh(shipmentId: string, now = new Date()) {
     const shipment = await this.prisma.shipment.findUnique({ where: { id: shipmentId } });
     if (!shipment || shipment.trackingProvider !== 'JT_EXPRESS' || !shipment.trackingNumber) {
-      throw new Error('Shipment is not J&T Express');
+      throw new BadRequestException('Shipment is not J&T Express');
     }
-    if (
-      shipment.trackingCheckedAt &&
-      now.getTime() - shipment.trackingCheckedAt.getTime() < REFRESH_LIMIT_MS
-    ) {
-      throw new Error('Refresh limited to once per minute');
+    const lastManual = this.manualRefreshAt.get(shipmentId);
+    if (lastManual !== undefined && now.getTime() - lastManual < REFRESH_LIMIT_MS) {
+      throw new HttpException(
+        'Refresh limited to once per minute',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     }
+    this.manualRefreshAt.set(shipmentId, now.getTime());
     await this.runBatch([shipment.trackingNumber], now);
     return { inserted: 0 };
   }

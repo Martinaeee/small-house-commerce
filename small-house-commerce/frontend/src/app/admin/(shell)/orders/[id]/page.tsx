@@ -436,9 +436,15 @@ function OrderDetailPage(): ReactNode {
       await adminApi.refreshJtTrace(shipmentId);
       refetch();
     } catch (err) {
+      const message =
+        errorStatus(err) === 429
+          ? t("orders_jt_refresh_too_soon")
+          : err instanceof Error
+            ? err.message
+            : t("orders_jt_refresh_failed");
       setJtTraceError((current) => ({
         ...current,
-        [shipmentId]: err instanceof Error ? err.message : t("orders_jt_refresh_failed"),
+        [shipmentId]: message,
       }));
     } finally {
       setJtTraceBusy((current) => (current === shipmentId ? null : current));
