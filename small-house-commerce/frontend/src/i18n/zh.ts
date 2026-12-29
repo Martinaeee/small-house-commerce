@@ -1033,6 +1033,7 @@ export const zh = {
   orders_payment_trans_id: "网关流水号",
   orders_payment_last_query: "最近查询",
   orders_payment_awaiting_30m: "等待付款已超过 30 分钟",
+  orders_online_payment_unpaid: "线上款项未到账：收款确认前不能核定订单或发货",
   orders_col_adid: "广告编号",
   orders_col_placement: "版位",
   orders_col_optimizer: "优化师",

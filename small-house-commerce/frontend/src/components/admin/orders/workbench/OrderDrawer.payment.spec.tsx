@@ -167,6 +167,12 @@ describe("OrderDrawer payment block", () => {
     expect(screen.getByText(/visa ···· 4242/)).toBeInTheDocument();
   });
 
+  it("warns that an online order has not been paid yet", async () => {
+    renderDrawer(row({ paymentStatus: "ONLINE_PENDING" }));
+
+    expect(await screen.findByTestId("payment-online-unpaid")).toBeInTheDocument();
+  });
+
   it("flags an online payment that has been waiting over 30 minutes", async () => {
     renderDrawer(
       row({ createdAt: new Date(Date.now() - 31 * 60 * 1000).toISOString() }),

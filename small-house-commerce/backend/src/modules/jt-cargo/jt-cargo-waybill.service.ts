@@ -8,6 +8,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { carrierAddress } from './jt-address-mapper.js';
 import { JtCargoClient, type JtCargoParty } from './jt-cargo.client.js';
 import { requireQianyiSkuCodes } from './jt-waybill-item.js';
+import { assertOnlinePaymentReceived } from './jt-waybill-payment.js';
 
 const money = (value: unknown) => Number(String(value ?? 0)).toFixed(2);
 const TRACE_SUBSCRIPTION_NODES = '1&3&4&5&6&12';
@@ -165,6 +166,7 @@ export class JtCargoWaybillService {
         'Order must be confirmation-confirmed before shipping',
       );
     }
+    assertOnlinePaymentReceived(order);
     if (order.orderStatus === 'CONFIRMED' && !order.handoverCompletedAt) {
       const events = await this.prisma.orderHandoverEvent.findMany({
         where: { orderId },

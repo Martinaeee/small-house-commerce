@@ -27,6 +27,7 @@ import { InventoryService } from '../inventory/inventory.service.js';
 import { JtCostInputService } from '../jt-cargo/jt-cost-input.service.js';
 import { JtExpressWaybillService } from '../jt-cargo/jt-express-waybill.service.js';
 import { JtCargoWaybillService } from '../jt-cargo/jt-cargo-waybill.service.js';
+import { assertOnlinePaymentReceived } from '../jt-cargo/jt-waybill-payment.js';
 import { JtServiceAreaService } from '../jt-cargo/jt-service-area.service.js';
 import { classifyJtServiceArea } from '../jt-cargo/jt-service-area.js';
 import { summarizeOrderCosts, type CostSummary } from '../jt-cargo/jt-cost-summary.js';
@@ -1517,7 +1518,10 @@ export class OrdersService {
       await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
       const order = await tx.order.findUnique({
         where: { id: orderId },
-        include: { riskFlags: { where: { resolved: false } } },
+        include: {
+          riskFlags: { where: { resolved: false } },
+          payments: { select: { method: true } },
+        },
       });
       if (!order) throw new NotFoundException('Order not found');
       if (order.orderStatus === 'CANCELLED' || order.orderStatus === 'DENIED') {
@@ -1529,6 +1533,7 @@ export class OrdersService {
       if (order.orderStatus === 'SHIPPING' || order.orderStatus === 'SIGNED') {
         throw new BadRequestException('Shipped orders cannot be confirmed');
       }
+      assertOnlinePaymentReceived(order);
 
       if (options.checkCurrentRisk) {
         // Serialize bulk confirmations for one customer, so the next row sees
@@ -3525,6 +3530,13 @@ export class OrdersService {
    * quantity minus what earlier shipments already covered) is rejected.
    */
   async ship(orderId: string, input: ShipOrderInput, operatorId: string) {
+    // The carrier waybill is created before the shipping transaction, so the
+    // payment gate must run before any gateway card/waybill call.
+    const paymentCheck = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      select: { paymentStatus: true, payments: { select: { method: true } } },
+    });
+    if (paymentCheck) assertOnlinePaymentReceived(paymentCheck);
     let waybillMeta: {
       txlogisticid: string;
       sortingcode: string | null;
@@ -3585,6 +3597,7 @@ export class OrdersService {
         items: true,
         shipments: { include: { items: true } },
         riskFlags: true,
+        payments: { select: { method: true } },
       },
     });
     if (!order) throw new NotFoundException('Order not found');
@@ -3600,6 +3613,7 @@ export class OrdersService {
         'Order must be confirmation-confirmed before shipping',
       );
     }
+    assertOnlinePaymentReceived(order);
     if (order.orderStatus === 'CONFIRMED' && !order.handoverCompletedAt) {
       // The flag is derived from the append-only handover events, so it can
       // lag behind rows recorded before it existed. The events decide.

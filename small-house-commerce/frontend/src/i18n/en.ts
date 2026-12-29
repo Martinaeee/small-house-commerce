@@ -1050,6 +1050,7 @@ export const en: Record<ZhKey, string> = {
   orders_payment_trans_id: "Gateway transaction",
   orders_payment_last_query: "Last query",
   orders_payment_awaiting_30m: "Awaiting payment over 30 minutes",
+  orders_online_payment_unpaid: "Online payment not received — do not confirm or ship until it is paid",
   orders_col_adid: "Ad ID",
   orders_col_placement: "Placement",
   orders_col_optimizer: "Optimizer",

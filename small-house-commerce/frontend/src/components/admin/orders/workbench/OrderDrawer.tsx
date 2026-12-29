@@ -630,6 +630,14 @@ export function OrderDrawer({
                   <span className="font-semibold text-ink">{paymentMethod}</span>
                   <Badge value={row.paymentStatus} className="text-[11.5px]" />
                 </div>
+                {row.paymentMethod === "SUNRATE" && row.paymentStatus !== "PAID" ? (
+                  <p
+                    data-testid="payment-online-unpaid"
+                    className="mt-1.5 text-[11.5px] font-semibold text-admin-error"
+                  >
+                    {t("orders_online_payment_unpaid")}
+                  </p>
+                ) : null}
                 {onlinePendingOver30Minutes ? (
                   <p
                     data-testid="payment-awaiting-badge"

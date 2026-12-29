@@ -1416,13 +1416,31 @@ function OrdersPageContent() {
         onConfirm={() => {
           if (drawerRow) openDialog("confirm", drawerRow);
         }}
-        canConfirm={canConfirmPerm && (drawerRow?.riskFlags.length ?? 0) === 0}
+        canConfirm={
+          canConfirmPerm &&
+          (drawerRow?.riskFlags.length ?? 0) === 0 &&
+          !(
+            drawerRow?.paymentMethod === "SUNRATE" &&
+            drawerRow.paymentStatus !== "PAID"
+          )
+        }
         canReconcileCod={canConfirmPerm}
-        canVerify={canConfirmPerm}
+        canVerify={
+          canConfirmPerm &&
+          !(
+            drawerRow?.paymentMethod === "SUNRATE" &&
+            drawerRow.paymentStatus !== "PAID"
+          )
+        }
         canAssignVerification={canAssignPerm}
         canCancel={canCancelPerm}
         confirmBlockedReason={
-          (drawerRow?.riskFlags.length ?? 0) > 0 ? t("orders_risk_unresolved") : null
+          (drawerRow?.riskFlags.length ?? 0) > 0
+            ? t("orders_risk_unresolved")
+            : drawerRow?.paymentMethod === "SUNRATE" &&
+                drawerRow.paymentStatus !== "PAID"
+              ? t("orders_online_payment_unpaid")
+              : null
         }
         canHandover={canHandoverPerm}
         canShip={canShipPerm}

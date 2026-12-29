@@ -177,6 +177,18 @@ describe('JtCargoWaybillService.createForOrder', () => {
     );
   });
 
+  it('refuses to create a waybill for an online order whose payment has not been received', async () => {
+    const { prisma, client } = fixture({
+      paymentStatus: 'ONLINE_PENDING',
+      payments: [{ method: 'SUNRATE', status: 'ONLINE_PENDING', amount: '2999.00' }],
+    });
+    const service = new JtCargoWaybillService(prisma as never, client as never);
+    await expect(service.createForOrder('order-1', fullItems)).rejects.toThrow(
+      /ONLINE_PAYMENT_NOT_PAID/,
+    );
+    expect(client.createOrder).not.toHaveBeenCalled();
+  });
+
   it('builds a full COD order payload and returns the created waybill', async () => {
     const { prisma, client } = fixture();
     const service = new JtCargoWaybillService(prisma as never, client as never);

@@ -114,6 +114,21 @@ function fixture(orderOverrides: Record<string, unknown> = {}, profileOverrides:
 }
 
 describe('JtExpressWaybillService.createForOrder', () => {
+  it('refuses to create a waybill for an online order whose payment has not been received', async () => {
+    const { prisma, client } = fixture({
+      paymentStatus: 'ONLINE_PENDING',
+      payments: [{ method: 'SUNRATE', status: 'ONLINE_PENDING', amount: '2999.00' }],
+    });
+    const service = new JtExpressWaybillService(prisma as never, client as never);
+    await expect(
+      service.createForOrder('order-1', [
+        { orderItemId: 'line-1', quantity: 2 },
+        { orderItemId: 'line-2', quantity: 1 },
+      ]),
+    ).rejects.toThrow(/ONLINE_PAYMENT_NOT_PAID/);
+    expect(client.createOrder).not.toHaveBeenCalled();
+  });
+
   it('builds a full COD order payload and returns the created waybill', async () => {
     const { prisma, client } = fixture();
     const service = new JtExpressWaybillService(prisma as never, client as never);

@@ -3,6 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { carrierAddress } from './jt-address-mapper.js';
 import { JtExpressClient } from './jt-express.client.js';
 import { requireQianyiSkuCodes } from './jt-waybill-item.js';
+import { assertOnlinePaymentReceived } from './jt-waybill-payment.js';
 
 const money = (value: unknown) => Number(String(value ?? 0)).toFixed(2);
 
@@ -189,6 +190,7 @@ export class JtExpressWaybillService {
         'Order must be confirmation-confirmed before shipping',
       );
     }
+    assertOnlinePaymentReceived(order);
     if (order.orderStatus === 'CONFIRMED' && !order.handoverCompletedAt) {
       const events = await this.prisma.orderHandoverEvent.findMany({
         where: { orderId },

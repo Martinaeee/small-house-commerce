@@ -375,6 +375,40 @@ describe('OrdersService confirm gate (CUSTOMER_RISK_SPEC §17)', () => {
     expect(out.confirmationStatus).toBe('CONFIRMED');
   });
 
+  it('refuses to confirm an online order whose payment has not been received', async () => {
+    const { service, prisma, tx } = createHarness();
+    prisma.order.findUnique.mockResolvedValue({
+      id: 'order-1',
+      orderNumber: 'PH100001',
+      orderStatus: 'NEW',
+      confirmationStatus: 'UNCONFIRMED',
+      customerClassification: 'NEW',
+      customerId: 'cust-1',
+      paymentStatus: 'ONLINE_PENDING',
+      payments: [{ method: 'SUNRATE' }],
+    });
+    await expect(service.confirm('order-1', 'op-1')).rejects.toThrow(
+      /ONLINE_PAYMENT_NOT_PAID/,
+    );
+    expect(tx.order.update).not.toHaveBeenCalled();
+  });
+
+  it('confirms an online order once its payment is paid', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findUnique.mockResolvedValue({
+      id: 'order-1',
+      orderNumber: 'PH100001',
+      orderStatus: 'NEW',
+      confirmationStatus: 'UNCONFIRMED',
+      customerClassification: 'NEW',
+      customerId: 'cust-1',
+      paymentStatus: 'PAID',
+      payments: [{ method: 'SUNRATE' }],
+    });
+    const out = await service.confirm('order-1', 'op-1');
+    expect(out.confirmationStatus).toBe('CONFIRMED');
+  });
+
   it('queues an initial cost snapshot inside confirmation, not an HTTP call', async () => {
     const jtCost = {
       enqueueInitial: vi.fn(async () => ({ id: 'estimate-1' })),
@@ -472,6 +506,19 @@ describe('OrdersService.ship (§22.3, gates from workbench §6.1)', () => {
     prisma.order.findUnique.mockResolvedValue(confirmedOrder({ orderStatus: 'NEW' }));
     await expect(service.ship('order-1', shipInput, 'op-1')).rejects.toThrow(
       /Only confirmed orders can be shipped/,
+    );
+  });
+
+  it('rejects shipping an online order whose payment has not been received', async () => {
+    const { service, prisma } = createHarness();
+    prisma.order.findUnique.mockResolvedValue(
+      confirmedOrder({
+        paymentStatus: 'ONLINE_PENDING',
+        payments: [{ method: 'SUNRATE' }],
+      }),
+    );
+    await expect(service.ship('order-1', shipInput, 'op-1')).rejects.toThrow(
+      /ONLINE_PAYMENT_NOT_PAID/,
     );
   });
 
