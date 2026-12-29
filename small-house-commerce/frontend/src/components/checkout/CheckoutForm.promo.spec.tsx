@@ -738,6 +738,9 @@ describe("CheckoutForm Buy Now item load failure", () => {  it("offers an explic
     render(<CheckoutForm skuId="sku-1" slug="pegboard" />);
 
     expect(await screen.findByText(/couldn't load this item/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Continue shopping" }),
+    ).toHaveAttribute("href", "/collections/best-sellers");
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledTimes(1);
   });

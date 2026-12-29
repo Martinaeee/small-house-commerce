@@ -691,7 +691,7 @@ export function CheckoutForm({ skuId, qty, itemsParam, slug, preselectedPayment 
               Back to product
             </Link>
           )}
-          <Link href="/collections" className="text-sm text-cta hover:underline">
+          <Link href="/collections/best-sellers" className="text-sm text-cta hover:underline">
             Continue shopping
           </Link>
         </div>
