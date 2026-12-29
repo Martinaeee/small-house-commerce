@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { HttpException } from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -179,6 +180,27 @@ describe('checkout online payment', () => {
       expect(capability).toContain(`Path=${PAYMENT_CAPABILITY_PATH}`);
       expect(capability).toContain(`Max-Age=${PAYMENT_CAPABILITY_TTL_MS / 1000}`);
       expect(capability).toContain('Secure');
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('still issues the capability cookie when the gateway session fails', async () => {
+    const { instance, payments } = await app({ online: true });
+    payments.initiateGatewaySession.mockRejectedValueOnce(
+      new HttpException('GATEWAY_INITIATION_FAILED', 502),
+    );
+    try {
+      const response = await request(instance.getHttpServer())
+        .post('/storefront/orders')
+        .set('X-Forwarded-Proto', 'https')
+        .send({ ...CHECKOUT_BODY, paymentMethod: 'GCASH' });
+
+      expect(response.status).toBe(502);
+      const cookies = response.headers['set-cookie'] as unknown as string[];
+      const capability = cookies.find((value) => value.startsWith(`${PAYMENT_CAPABILITY_COOKIE}=`));
+      expect(capability).toBeDefined();
+      expect(capability).toContain(`Path=${PAYMENT_CAPABILITY_PATH}`);
     } finally {
       await instance.close();
     }

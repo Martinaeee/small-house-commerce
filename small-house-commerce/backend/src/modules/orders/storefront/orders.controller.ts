@@ -75,6 +75,25 @@ export class StorefrontOrdersController {
     private readonly capability: PaymentCapabilityService,
   ) {}
 
+  private setPaymentCapability(
+    response: Response,
+    request: Request,
+    orderNumber: string,
+    attemptId: string,
+  ): void {
+    response.cookie(
+      PAYMENT_CAPABILITY_COOKIE,
+      this.capability.issue(orderNumber, attemptId),
+      {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: requestIsSecure(request),
+        path: PAYMENT_CAPABILITY_PATH,
+        maxAge: PAYMENT_CAPABILITY_TTL_MS,
+      },
+    );
+  }
+
   /** Client-supplied tracing id when sane, otherwise ours; echoed in the header. */
   private requestId(request: Request): string {
     const raw = request.headers['x-request-id'];
@@ -138,21 +157,23 @@ export class StorefrontOrdersController {
       // An online checkout opens the gateway session before it answers, so
       // the shopper can pay straight away. The capability cookie proves the
       // order later on the payment return path.
-      const session = await this.payments.initiateGatewaySession(orderNumber, {
-        userIp: checkoutRequestMeta(request).clientIp,
-        userAgent: request.headers['user-agent'] ?? null,
-      });
-      response.cookie(
-        PAYMENT_CAPABILITY_COOKIE,
-        this.capability.issue(orderNumber, session.attemptId),
-        {
-          httpOnly: true,
-          sameSite: 'lax',
-          secure: requestIsSecure(request),
-          path: PAYMENT_CAPABILITY_PATH,
-          maxAge: PAYMENT_CAPABILITY_TTL_MS,
-        },
-      );
+      let session: Awaited<ReturnType<PaymentsService['initiateGatewaySession']>>;
+      try {
+        session = await this.payments.initiateGatewaySession(orderNumber, {
+          userIp: checkoutRequestMeta(request).clientIp,
+          userAgent: request.headers['user-agent'] ?? null,
+        });
+      } catch (error) {
+        // The order and its attempt are already committed. Without the cookie
+        // the shopper could not open the payment-return page to see the
+        // failure or retry, so bind the cookie to the attempt checkout made.
+        const attemptId = 'payment' in result ? result.payment?.attemptId : undefined;
+        if (attemptId) {
+          this.setPaymentCapability(response, request, orderNumber, attemptId);
+        }
+        throw error;
+      }
+      this.setPaymentCapability(response, request, orderNumber, session.attemptId);
       return {
         ...result,
         payment: {
