@@ -65,6 +65,8 @@ export interface PaymentStatusResponse {
   env: string | null;
   /** Present while a QR payment is pending: the image to show on this page. */
   qrImageUrl?: string;
+  /** The GCash app link for the same pending QR order. */
+  gcashAppUrl?: string;
   paidAt?: string;
   amount: number;
   currency: string;

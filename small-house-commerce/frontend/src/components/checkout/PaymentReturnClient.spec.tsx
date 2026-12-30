@@ -108,6 +108,59 @@ describe("PaymentReturnClient", () => {
     expect(screen.queryByTestId("purchase-tracking")).toBeNull();
   });
 
+  it("opens the order's GCash payment page from the Open in GCash button", async () => {
+    const gcashAppUrl =
+      "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html?acCodeValue=28166604009zT19C7O9UkzUJav1jApJv3kSN&acFlag=true";
+    apiMock.getPaymentStatus.mockResolvedValue({
+      ...STATUS,
+      qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+      gcashAppUrl,
+    });
+    render(<PaymentReturnClient orderNumber="PH100030" />);
+
+    const open = await screen.findByTestId("payment-open-gcash");
+    expect(open).toHaveAttribute("href", gcashAppUrl);
+    expect(open).toHaveTextContent("Open in GCash");
+    expect(
+      screen.getByTestId("gcash-qr-page"),
+    ).toHaveTextContent(/Tap Open in GCash to pay for this order directly in the GCash app/i);
+  });
+
+  it("keeps the gcash:// deep link inside an in-app browser", async () => {
+    const userAgent = vi
+      .spyOn(window.navigator, "userAgent", "get")
+      .mockReturnValue(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Instagram 300.0.0.0",
+      );
+    apiMock.getPaymentStatus.mockResolvedValue({
+      ...STATUS,
+      qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+      gcashAppUrl:
+        "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html?acCodeValue=28166604009zT19C7O9UkzUJav1jApJv3kSN&acFlag=true",
+    });
+    try {
+      render(<PaymentReturnClient orderNumber="PH100030" />);
+
+      const open = await screen.findByTestId("payment-open-gcash");
+      expect(open).toHaveAttribute("href", "gcash://");
+      expect(screen.getByText(/upload the screenshot from your gallery/i)).toBeInTheDocument();
+    } finally {
+      userAgent.mockRestore();
+    }
+  });
+
+  it("ignores a GCash app link outside the GCash host", async () => {
+    apiMock.getPaymentStatus.mockResolvedValue({
+      ...STATUS,
+      qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+      gcashAppUrl: "https://evil.example.com/gcash?acCodeValue=x",
+    });
+    render(<PaymentReturnClient orderNumber="PH100030" />);
+
+    const open = await screen.findByTestId("payment-open-gcash");
+    expect(open).toHaveAttribute("href", "gcash://");
+  });
+
   it("hides the QR code once the payment is verified", async () => {
     apiMock.getPaymentStatus.mockResolvedValue({
       ...STATUS,

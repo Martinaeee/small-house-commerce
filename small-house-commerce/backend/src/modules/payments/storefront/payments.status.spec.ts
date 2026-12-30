@@ -188,6 +188,106 @@ describe('GET /payments/status', () => {
     }
   });
 
+  it('returns the GCash app link for a pending QR payment so the button opens the payment page', async () => {
+    const code = '28166604009zT19C7O9UkzUJav1jApJv3kSN';
+    const { instance } = await app({
+      order: order({
+        sunrateAttempts: [
+          {
+            id: 'attempt-1',
+            status: 'PENDING',
+            env: 'production',
+            currency: 'PHP',
+            amount: new Prisma.Decimal('199.00'),
+            lastResult: {
+              session: {
+                qrImageUrl: `https://qr.alipayplus.com/showQrImage?code=${code}`,
+                codeUrl: code,
+              },
+            },
+          },
+        ],
+      }),
+    });
+    try {
+      const response = await request(instance.getHttpServer())
+        .get('/payments/status')
+        .set('Cookie', cookieFor('PH100030'));
+
+      expect(response.status).toBe(200);
+      expect(response.body.gcashAppUrl).toBe(
+        `https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html?acCodeValue=${code}&acFlag=true`,
+      );
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('never returns a GCash app link for a malformed code or a settled payment', async () => {
+    const code = '28166604009zT19C7O9UkzUJav1jApJv3kSN';
+    const pending = await app({
+      order: order({
+        sunrateAttempts: [
+          {
+            id: 'attempt-1',
+            status: 'PENDING',
+            env: 'production',
+            currency: 'PHP',
+            amount: new Prisma.Decimal('199.00'),
+            lastResult: {
+              session: {
+                qrImageUrl: 'https://qr.alipayplus.com/showQrImage?code=x',
+                codeUrl: 'https://qr.alipayplus.com/code/x',
+              },
+            },
+          },
+        ],
+      }),
+    });
+    try {
+      const response = await request(pending.instance.getHttpServer())
+        .get('/payments/status')
+        .set('Cookie', cookieFor('PH100030'));
+
+      expect(response.status).toBe(200);
+      expect(response.body.gcashAppUrl).toBeUndefined();
+    } finally {
+      await pending.instance.close();
+    }
+
+    const paid = await app({
+      order: order({
+        paymentStatus: 'PAID',
+        payments: [{ id: 'pay-1', status: 'PAID', paidAt: new Date('2026-11-20T08:00:00Z') }],
+        sunrateAttempts: [
+          {
+            id: 'attempt-1',
+            status: 'SUCCEEDED',
+            env: 'production',
+            currency: 'PHP',
+            amount: new Prisma.Decimal('199.00'),
+            lastResult: {
+              session: {
+                qrImageUrl: `https://qr.alipayplus.com/showQrImage?code=${code}`,
+                codeUrl: code,
+              },
+            },
+          },
+        ],
+      }),
+    });
+    try {
+      const response = await request(paid.instance.getHttpServer())
+        .get('/payments/status')
+        .set('Cookie', cookieFor('PH100030'));
+
+      expect(response.status).toBe(200);
+      expect(response.body.gcashAppUrl).toBeUndefined();
+    } finally {
+      await paid.instance.close();
+    }
+  });
+
   it('adds the purchase facts once the payment is verified as paid', async () => {
     const { instance } = await app({
       order: order({

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SunrateClient,
+  buildGcashAppUrl,
   isOfficialSunratePayUrl,
   isOfficialSunrateQrImageUrl,
 } from './sunrate.client.js';
@@ -243,5 +244,25 @@ describe('isOfficialSunrateQrImageUrl', () => {
   it('rejects any other host or a non-https url', () => {
     expect(isOfficialSunrateQrImageUrl('https://evil.example.com/showQrImage?code=abc')).toBe(false);
     expect(isOfficialSunrateQrImageUrl('http://qr.alipayplus.com/showQrImage?code=abc')).toBe(false);
+  });
+});
+
+describe('buildGcashAppUrl', () => {
+  it('builds the GCash intermediate page from the QR order code', () => {
+    // Production evidence 2026-12-30: the QRCODE code_url is the same AC
+    // code value the Alipay+ cashier accepts as codeValue, and the
+    // payments.gcash.com intermediate page is the GCash Universal Link /
+    // App Link into the GCash app.
+    expect(buildGcashAppUrl('28166604009zT19C7O9UkzUJav1jApJv3kSN')).toBe(
+      'https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html?acCodeValue=28166604009zT19C7O9UkzUJav1jApJv3kSN&acFlag=true',
+    );
+  });
+
+  it('refuses anything that is not a plain code value', () => {
+    expect(buildGcashAppUrl(undefined)).toBeUndefined();
+    expect(buildGcashAppUrl('')).toBeUndefined();
+    expect(buildGcashAppUrl('https://qr.alipayplus.com/code/abc')).toBeUndefined();
+    expect(buildGcashAppUrl('28166604009zT19C7O9UkzUJav1jApJv3kSN&x=1')).toBeUndefined();
+    expect(buildGcashAppUrl('short')).toBeUndefined();
   });
 });

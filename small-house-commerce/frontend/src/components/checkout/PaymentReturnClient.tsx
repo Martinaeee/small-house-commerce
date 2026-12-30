@@ -22,6 +22,21 @@ const POLL_DEADLINE_MS = 60_000;
  */
 const QR_POLL_DEADLINE_MS = 10 * 60_000;
 
+/**
+ * In-app browsers (Facebook, Instagram, TikTok, etc.) do not follow GCash's
+ * Universal Link / App Link, so the intermediate page would land in the App
+ * Store / Play Store there. They keep the gcash:// deep link and the QR.
+ */
+const IN_APP_BROWSER_PATTERN =
+  /FBAN|FBAV|FB_IAB|Instagram|Messenger|TikTok|Line\/|WhatsApp|MicroMessenger|; wv\)|WebView/i;
+
+const isInAppBrowser = (userAgent: string | undefined): boolean =>
+  IN_APP_BROWSER_PATTERN.test(userAgent ?? "");
+
+/** The GCash host that owns the intermediate page (Universal Link / App Link). */
+const GCASH_APP_URL_PREFIX =
+  "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/";
+
 type ViewState = "LOADING" | "PENDING" | "PAID" | "FAILED" | "CANCELLED" | "MISSING";
 
 const isNotFound = (error: unknown): boolean =>
@@ -278,6 +293,15 @@ export function PaymentReturnClient({ orderNumber }: { orderNumber: string }) {
     // The gateway's image_url is an HTML page, so the backend serves the
     // actual image bytes through the capability-protected proxy.
     const qrImageSrc = `/api/v1/payments/qr-image?orderNumber=${encodeURIComponent(orderNumber)}`;
+    const inAppBrowser =
+      typeof navigator !== "undefined" && isInAppBrowser(navigator.userAgent);
+    const openGcashHref =
+      !inAppBrowser &&
+      typeof status.gcashAppUrl === "string" &&
+      status.gcashAppUrl.startsWith(GCASH_APP_URL_PREFIX)
+        ? status.gcashAppUrl
+        : "gcash://";
+    const opensGcashPayment = openGcashHref !== "gcash://";
     return (
       <div className="-mt-6 bg-[#f1f3f6] pb-12" data-testid="gcash-qr-page">
         <div className="bg-[#0b6ff2] px-4 py-5 text-center">
@@ -300,7 +324,7 @@ export function PaymentReturnClient({ orderNumber }: { orderNumber: string }) {
               Securely complete the payment with your GCash app
             </h1>
             <a
-              href="gcash://"
+              href={openGcashHref}
               data-testid="payment-open-gcash"
               className="mt-5 inline-flex h-[52px] w-full items-center justify-center rounded-full bg-[#0b6ff2] text-[18px] font-semibold text-white transition hover:bg-[#095fd4]"
             >
@@ -319,13 +343,21 @@ export function PaymentReturnClient({ orderNumber }: { orderNumber: string }) {
               height={220}
               className="mx-auto mt-4 h-[220px] w-[220px]"
             />
-            <p className="mt-4 text-sm leading-6 text-[#3c4658]">
-              <span className="font-semibold text-[#14213d]">On this phone:</span> screenshot
-              this QR first, tap{" "}
-              <span className="font-semibold text-[#14213d]">Open in GCash</span>, then in
-              GCash tap <span className="font-semibold text-[#14213d]">Scan QR</span> → upload
-              the screenshot from your gallery.
-            </p>
+            {opensGcashPayment ? (
+              <p className="mt-4 text-sm leading-6 text-[#3c4658]">
+                <span className="font-semibold text-[#14213d]">Tap Open in GCash</span> to pay
+                for this order directly in the GCash app. If the app doesn&apos;t open, scan
+                the QR below or screenshot it and upload it in GCash&apos;s QR Scanner.
+              </p>
+            ) : (
+              <p className="mt-4 text-sm leading-6 text-[#3c4658]">
+                <span className="font-semibold text-[#14213d]">On this phone:</span> screenshot
+                this QR first, tap{" "}
+                <span className="font-semibold text-[#14213d]">Open in GCash</span>, then in
+                GCash tap <span className="font-semibold text-[#14213d]">Scan QR</span> → upload
+                the screenshot from your gallery.
+              </p>
+            )}
             <p className="mt-2 text-xs leading-5 text-ink-muted">
               On another phone: scan the QR with GCash&apos;s QR Scanner. Keep this page
               open — we&apos;ll confirm your payment automatically.

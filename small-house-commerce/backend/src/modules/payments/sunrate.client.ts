@@ -229,6 +229,27 @@ export const isOfficialSunrateQrImageUrl = (url: string): boolean => {
   }
 };
 
+const GCASH_INTERMEDIATE_URL = 'https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html';
+const GCASH_CODE_PATTERN = /^[A-Za-z0-9]{10,64}$/;
+
+/**
+ * The GCash intermediate page that Sunrate returns as payUrl for mobile H5
+ * orders. It is also GCash's Universal Link / App Link target (checked
+ * 2026-12-30: payments.gcash.com apple-app-site-association covers
+ * /gcash-ac-cashier-intermediate-web/h* and assetlinks.json handles every
+ * payments.gcash.com URL), so a user tap opens the GCash app, whose WebView
+ * decodes the code into the order's payment page.
+ *
+ * A QRCODE order answers with code_url instead of payUrl; production probes
+ * show code_url is the same AC code value (the Alipay+ cashier accepts it as
+ * codeValue), so the QR payment page can offer a tap-to-open link for the
+ * same order without asking Sunrate for a second order.
+ */
+export const buildGcashAppUrl = (codeUrl: string | undefined): string | undefined => {
+  if (!codeUrl || !GCASH_CODE_PATTERN.test(codeUrl)) return undefined;
+  return `${GCASH_INTERMEDIATE_URL}?acCodeValue=${encodeURIComponent(codeUrl)}&acFlag=true`;
+};
+
 export const isOfficialSunratePayUrl = (url: string): boolean => {
   try {
     const parsed = new URL(url);

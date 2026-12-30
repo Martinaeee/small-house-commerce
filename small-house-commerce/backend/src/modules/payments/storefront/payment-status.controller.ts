@@ -8,7 +8,7 @@ import {
   PaymentCapabilityService,
 } from '../payment-capability.service.js';
 import { readStoredSession } from '../payments.service.js';
-import { isOfficialSunrateQrImageUrl } from '../sunrate.client.js';
+import { buildGcashAppUrl, isOfficialSunrateQrImageUrl } from '../sunrate.client.js';
 
 /**
  * What the payment return page needs to know. It never carries customer or
@@ -29,6 +29,12 @@ export interface PaymentStatusResponse {
    * shows it instead of redirecting to the wallet's H5 page.
    */
   qrImageUrl?: string;
+  /**
+   * The GCash intermediate page for the same pending QR order. A user tap on
+   * it follows GCash's Universal Link / App Link into the GCash app, whose
+   * WebView decodes the code into the order's payment page.
+   */
+  gcashAppUrl?: string;
   paidAt?: string;
   amount: number;
   currency: string;
@@ -142,6 +148,8 @@ export class PaymentStatusController {
     if (!cancelled && order.paymentStatus !== 'PAID' && attempt?.status === 'PENDING') {
       const stored = readStoredSession(attempt.lastResult);
       if (stored?.qrImageUrl) body.qrImageUrl = stored.qrImageUrl;
+      const gcashAppUrl = buildGcashAppUrl(stored?.codeUrl);
+      if (gcashAppUrl) body.gcashAppUrl = gcashAppUrl;
     }
 
     if (!cancelled && order.paymentStatus === 'PAID') {
