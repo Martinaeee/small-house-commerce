@@ -513,8 +513,24 @@ describe("dashboard and notification deep links", () => {
 
     await waitFor(() => expect(api.listOrders).toHaveBeenCalled());
     await user.click(screen.getByRole("button", { name: "More filters" }));
-    const box = screen.getByRole("checkbox", { name: "FAILED" }) as HTMLInputElement;
+    const box = screen.getByRole("checkbox", { name: "Payment failed" }) as HTMLInputElement;
     expect(box.checked).toBe(true);
+  });
+
+  it("passes an online payment method filter through to the list API", async () => {
+    navigation.query = "payment=SUNRATE";
+    renderPage();
+
+    await waitFor(() => expect(api.listOrders).toHaveBeenCalled());
+    expect(api.listOrders.mock.calls[0][0]).toMatchObject({ payment: "SUNRATE" });
+  });
+
+  it("offers GCash as the online payment filter", async () => {
+    renderPage();
+
+    await waitFor(() => expect(api.listOrders).toHaveBeenCalled());
+    const select = screen.getByLabelText("Payment") as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.value)).toContain("SUNRATE");
   });
 
   it("picks the optimizer from the AIDs in the orders", async () => {

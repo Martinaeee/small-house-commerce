@@ -2609,7 +2609,7 @@ export const adminApi = {
     /** Work-queue ordering. */
     sort?: "waiting" | "newest" | "verify";
     /** Payment method of the order. */
-    payment?: "COD" | "AIRWALLEX";
+    payment?: "COD" | "AIRWALLEX" | "SUNRATE";
     /** City or province of the shipping snapshot. */
     region?: string;
     /** The work queue bucket the tab bar selects. */
@@ -2984,7 +2984,7 @@ export const adminApi = {
       verification?: "none" | "pending" | "problem" | "done" | "open";
       verifyAssigneeId?: string;
       followUp?: "overdue" | "today" | "week";
-      payment?: "COD" | "AIRWALLEX";
+      payment?: "COD" | "AIRWALLEX" | "SUNRATE";
       region?: string;
       dateFrom?: string;
       dateTo?: string;

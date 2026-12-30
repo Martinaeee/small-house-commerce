@@ -14,6 +14,12 @@ vi.mock("@/lib/admin-i18n", async () => {
   };
 });
 
+const noColumn: WorkbenchColumn = {
+  key: "no",
+  labelKey: "orders_col_no",
+  width: 132,
+};
+
 const statusColumn: WorkbenchColumn = {
   key: "status",
   labelKey: "orders_col_status",
@@ -77,8 +83,8 @@ function renderTable(rows: AdminOrderListRow[]) {
   return render(
     <OrderTable
       rows={rows}
-      columns={[statusColumn]}
-      widths={{ status: 168 }}
+      columns={[noColumn, statusColumn]}
+      widths={{ no: 132, status: 168 }}
       onWidthChange={vi.fn()}
       onResetWidth={vi.fn()}
       expanded={new Set()}
@@ -118,6 +124,62 @@ describe("OrderTable row borders", () => {
       }
     },
   );
+});
+
+describe("OrderTable payment status marks", () => {
+  it("marks an unpaid GCash order as unpaid in the order number cell", () => {
+    renderTable([
+      row({
+        orderNumber: "PH100091",
+        paymentMethod: "SUNRATE",
+        paymentChannel: "gcash",
+        paymentStatus: "ONLINE_PENDING",
+      }),
+    ]);
+    const badge = screen.getByTestId("order-payment-status");
+    expect(badge).toHaveAttribute("data-payment-status", "ONLINE_PENDING");
+    expect(badge).toHaveTextContent("GCash · orders_payment_status_ONLINE_PENDING");
+    expect(badge.className).toContain("admin-warning");
+  });
+
+  it("marks a paid GCash order as paid", () => {
+    renderTable([
+      row({
+        paymentMethod: "SUNRATE",
+        paymentChannel: "gcash",
+        paymentStatus: "PAID",
+      }),
+    ]);
+    const badge = screen.getByTestId("order-payment-status");
+    expect(badge).toHaveTextContent("GCash · orders_payment_status_PAID");
+    expect(badge.className).toContain("admin-success");
+  });
+
+  it("marks a failed GCash payment in red", () => {
+    renderTable([
+      row({
+        paymentMethod: "SUNRATE",
+        paymentChannel: "gcash",
+        paymentStatus: "FAILED",
+      }),
+    ]);
+    const badge = screen.getByTestId("order-payment-status");
+    expect(badge).toHaveTextContent("GCash · orders_payment_status_FAILED");
+    expect(badge.className).toContain("admin-error");
+  });
+
+  it("marks a COD order as COD, not as an online payment", () => {
+    renderTable([
+      row({
+        paymentMethod: "COD",
+        paymentChannel: null,
+        paymentStatus: "COD_PENDING",
+      }),
+    ]);
+    const badge = screen.getByTestId("order-payment-status");
+    expect(badge).toHaveTextContent("COD · orders_payment_status_COD_PENDING");
+    expect(badge.className).toContain("admin-neutral");
+  });
 });
 
 describe("OrderTable J&T service-area annotation", () => {

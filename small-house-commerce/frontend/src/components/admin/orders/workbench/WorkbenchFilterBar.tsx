@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
+import { PAYMENT_STATUS_LABEL_KEY } from "./PaymentStatusBadge";
 import { type WorkbenchColumnKey } from "./columns";
 import { ColumnOrderList } from "./ColumnOrderList";
 import type { SavedView } from "./prefs";
@@ -334,7 +335,7 @@ export function WorkbenchFilterBar({
       >
         <option value="">{t("orders_filter_all_payment")}</option>
         <option value="COD">COD</option>
-        <option value="AIRWALLEX">AIRWALLEX</option>
+        <option value="SUNRATE">{t("orders_filter_payment_online")}</option>
       </select>
 
       {/* Region */}
@@ -517,7 +518,11 @@ export function WorkbenchFilterBar({
                         }}
                         className="h-3.5 w-3.5 accent-cta"
                       />
-                      <span>{value}</span>
+                      <span title={value}>
+                        {PAYMENT_STATUS_LABEL_KEY[value]
+                          ? t(PAYMENT_STATUS_LABEL_KEY[value]!)
+                          : value}
+                      </span>
                     </label>
                   );
                 })}

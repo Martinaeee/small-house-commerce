@@ -58,6 +58,7 @@ import {
   type WorkbenchFilterState,
 } from "@/components/admin/orders/workbench/WorkbenchFilterBar";
 import { OrderDrawer } from "@/components/admin/orders/workbench/OrderDrawer";
+import { PAYMENT_STATUS_LABEL_KEY } from "@/components/admin/orders/workbench/PaymentStatusBadge";
 import {
   OrderRowDialogs,
   type RowDialogKind,
@@ -191,7 +192,7 @@ function OrdersPageContent() {
     "cancelled",
     "mine",
   ]) as AdminOrderQueue | "";
-  const payment = oneOf(searchParams.get("payment"), ["COD", "AIRWALLEX"]);
+  const payment = oneOf(searchParams.get("payment"), ["COD", "AIRWALLEX", "SUNRATE"]);
   const paymentStatus = (searchParams.get("paymentStatus") ?? "")
     .split(",")
     .filter((value) => PAYMENT_STATUS_VALUES.includes(value))
@@ -918,9 +919,19 @@ function OrdersPageContent() {
       );
     }
     if (statusKey) chips.push(`${t("orders_filter_status")} ${statusKey}`);
-    if (payment) chips.push(`${t("orders_filter_payment")} ${payment}`);
+    if (payment) {
+      chips.push(
+        `${t("orders_filter_payment")} ${
+          payment === "SUNRATE" ? t("orders_filter_payment_online") : payment
+        }`,
+      );
+    }
     if (paymentStatus) {
-      chips.push(`${t("orders_filter_payment_status")} ${paymentStatus}`);
+      const labels = paymentStatus.split(",").map((status) => {
+        const key = PAYMENT_STATUS_LABEL_KEY[status];
+        return key ? t(key) : status;
+      });
+      chips.push(`${t("orders_filter_payment_status")} ${labels.join(" / ")}`);
     }
     if (confirmation) {
       chips.push(`${t("orders_filter_confirmation")} ${confirmation}`);

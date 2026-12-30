@@ -83,6 +83,30 @@ describe('OrdersService.list payment facts', () => {
     });
   });
 
+  it('filters the list by online (SUNRATE) payment method', async () => {
+    const findMany = vi.fn(async (_args: { where: Record<string, any> }) => [item()]);
+    const prisma = {
+      order: { findMany, count: vi.fn(async () => 1) },
+      user: { findMany: vi.fn(async () => []) },
+      shipment: { findMany: vi.fn(async () => []) },
+      $transaction: vi.fn(async (operations: Array<Promise<unknown>>) => Promise.all(operations)),
+    };
+    const service = new OrdersService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.list(orderQuerySchema.parse({ payment: 'SUNRATE' }));
+
+    expect(findMany.mock.calls[0]![0].where.payments).toEqual({
+      some: { method: 'SUNRATE' },
+    });
+  });
+
   it('asks for the newest attempt and the first payment row', async () => {
     const findMany = vi.fn(async (_args: { include: Record<string, any> }) => [item()]);
     const prisma = {

@@ -37,6 +37,7 @@ import {
   handlingState,
 } from "./handling-state";
 import { outcomeTag } from "./outcome-tag";
+import { PaymentStatusBadge } from "./PaymentStatusBadge";
 
 export interface OrderTableProps {
   rows: AdminOrderListRow[];
@@ -294,6 +295,9 @@ export function OrderTable({
                               {row.orderNumber}
                             </button>
                             {row.draftConvertedManually ? <span className="mt-1 block text-[10px] font-medium text-cta">{t("orders_from_draft")}</span> : null}
+                            <div className="mt-1">
+                              <PaymentStatusBadge row={row} />
+                            </div>
                           </div>
                         );
                         break;
@@ -557,9 +561,6 @@ export function OrderTable({
                                 {t("orders_discount")} −{peso(row.discountTotal)}
                               </div>
                             ) : null}
-                            <div className="text-[11.5px] text-ink-muted">
-                              {row.paymentStatus}
-                            </div>
                           </div>
                         );
                         break;

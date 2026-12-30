@@ -172,8 +172,8 @@ export const orderQuerySchema = z.object({
   followUp: z.enum(['overdue', 'today', 'week']).optional(),
   // Work-queue ordering.
   sort: z.enum(['waiting', 'newest', 'verify']).optional(),
-  // Payment method of the order (COD / online).
-  payment: z.enum(['COD', 'AIRWALLEX']).optional(),
+  // Payment method of the order (COD / online gateway).
+  payment: z.enum(['COD', 'AIRWALLEX', 'SUNRATE']).optional(),
   // City or province of the shipping snapshot.
   region: z.string().trim().max(64).optional(),
   // The work queue the tab bar selects.
