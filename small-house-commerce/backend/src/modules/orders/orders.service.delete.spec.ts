@@ -32,7 +32,10 @@ function harness(qianyiAction: () => Promise<string> = async () => 'none') {
     },
     orderMergeRecord: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     // No online payment attempt: the order is deleted as before.
-    sunratePaymentAttempt: { findFirst: vi.fn(async () => null) },
+    sunratePaymentAttempt: {
+      findFirst: vi.fn(async () => null),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
     returnAcceptance: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     shippingCostEstimate: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     shipment: { deleteMany: vi.fn(async () => ({ count: 0 })) },
@@ -184,6 +187,51 @@ describe('bulk order deletion', () => {
 
     expect(tx.orderDeletionLog.create.mock.calls[0][0].data.snapshot).toMatchObject({
       shippingCostEstimates: costs,
+    });
+  });
+
+  it('removes settled online payment attempts before deleting the order', async () => {
+    // Production evidence 2026-12-30: deleting PH100096/98/99/100 failed with
+    // a foreign key violation on sunrate_payment_attempts_order_id_fkey
+    // because the attempts (onDelete: Restrict) were still there.
+    const { service, tx } = harness();
+    const attempts = [
+      {
+        id: 'attempt-1',
+        merchantOrderNum: 'AT20261230114002555005',
+        channel: 'gcash',
+        env: 'production',
+        status: 'FAILED',
+        transId: 'tx-1',
+        amount: '199.00',
+        currency: 'PHP',
+      },
+    ];
+    let attemptsDeleted = false;
+    const fkViolation = () => Object.assign(new Error('FK violation'), { code: 'P2003' });
+    tx.sunratePaymentAttempt.deleteMany = vi.fn(async () => {
+      attemptsDeleted = true;
+      return { count: 1 };
+    });
+    tx.order.delete = vi.fn(async () => {
+      if (!attemptsDeleted) throw fkViolation();
+      return {};
+    });
+    // Mirror Prisma: the relation is only returned when the include asks for it.
+    tx.order.findUnique.mockImplementationOnce(async (args: any) => ({
+      ...order(),
+      ...(args.include?.sunrateAttempts ? { sunrateAttempts: attempts } : {}),
+    }));
+
+    const result = await service.bulkOrders({ action: 'delete', ids: [ID] }, 'operator');
+
+    expect(result.results).toEqual([{ id: ID, ok: true }]);
+    expect(tx.sunratePaymentAttempt.deleteMany).toHaveBeenCalledWith({
+      where: { orderId: ID },
+    });
+    expect(tx.order.delete).toHaveBeenCalledWith({ where: { id: ID } });
+    expect(tx.orderDeletionLog.create.mock.calls[0][0].data.snapshot).toMatchObject({
+      sunrateAttempts: attempts,
     });
   });
 });

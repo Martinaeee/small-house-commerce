@@ -1464,6 +1464,22 @@ export class OrdersService {
           // Cost rows reference both order and shipment with RESTRICT; keep
           // their identifiers in the audit snapshot when they are removed.
           shippingCostEstimates: { select: { id: true, phase: true, status: true } },
+          // SUNRATE attempts reference the order with RESTRICT; a failed
+          // attempt is settled (assertOnlinePaymentSettled refuses active or
+          // paid ones) and its key facts travel into the audit snapshot.
+          sunrateAttempts: {
+            select: {
+              id: true,
+              merchantOrderNum: true,
+              channel: true,
+              env: true,
+              status: true,
+              transId: true,
+              amount: true,
+              currency: true,
+              createdAt: true,
+            },
+          },
         },
       });
       if (!order) throw new NotFoundException('Order not found');
@@ -1490,6 +1506,10 @@ export class OrdersService {
       await tx.shippingCostEstimate.deleteMany({ where: { orderId } });
       await tx.shipment.deleteMany({ where: { orderId } });
       await tx.inventoryReservation.deleteMany({ where: { orderId } });
+      // Only settled (FAILED) attempts reach this point: active or paid
+      // attempts were refused by assertOnlinePaymentSettled above. The FK is
+      // RESTRICT, so they must go before the order row.
+      await tx.sunratePaymentAttempt.deleteMany({ where: { orderId } });
 
       await tx.orderDeletionLog.create({
         data: {
