@@ -75,6 +75,16 @@ vi.mock("@/lib/tracking", () => ({
   trackCustom: tracking.trackCustom,
 }));
 vi.mock("@/lib/recently-viewed", () => ({ recordProductView: vi.fn() }));
+// The online drawer order mounts the real confirmation runner in a full-screen
+// overlay; its own behaviour is covered by CheckoutConfirmView specs.
+vi.mock("@/components/checkout/CheckoutConfirmView", () => ({
+  CheckoutConfirmView: ({ autoPlace }: { autoPlace?: boolean }) => (
+    <div
+      data-testid="confirm-overlay-stub"
+      data-autoplace={String(Boolean(autoPlace))}
+    />
+  ),
+}));
 
 const sharedMedia: ProductMediaSet = {
   resolvedScope: "SHARED",
@@ -1836,7 +1846,7 @@ describe("PDP option confirmation and deep links", () => {
     );
   });
 
-  it("goes straight to the payment step when the mobile drawer orders with GCash", async () => {
+  it("runs the GCash order in place when the mobile drawer submits, without a confirm page in between", async () => {
     installDesktopViewport(false);
     installMediaFetch();
     const user = userEvent.setup();
@@ -1849,9 +1859,15 @@ describe("PDP option confirmation and deep links", () => {
     await fillDrawerDeliveryDetails(user, dialog);
     await user.click(within(dialog).getByRole("button", { name: "ORDER NOW" }));
 
+    // The order is created on the PDP in a full-screen overlay, so the
+    // confirmation page never flashes before the GCash payment page.
     await waitFor(() =>
-      expect(navigation.push).toHaveBeenCalledWith("/checkout/confirm?auto=1"),
+      expect(screen.getByTestId("confirm-overlay-stub")).toHaveAttribute(
+        "data-autoplace",
+        "true",
+      ),
     );
+    expect(navigation.push).not.toHaveBeenCalledWith("/checkout/confirm?auto=1");
     expect(readCheckoutDraft()?.paymentMethod).toBe("GCASH");
   });
 

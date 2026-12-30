@@ -1050,11 +1050,13 @@ describe("CheckoutConfirmView auto placement", () => {
 
     await waitFor(() => expect(apiMock.createOrder).toHaveBeenCalledTimes(1));
     expect(routerMock.push).toHaveBeenCalledWith("/order-success/PH3101");
-    // The confirm page stays on screen while the order is placed (no extra
-    // "Starting your payment…" page), and the submission never re-fires.
-    expect(await screen.findByTestId("confirm-heading")).toHaveTextContent(
-      "Confirm Your Order",
+    // The shopper only sees the progress state: the confirmation layout
+    // never flashes while the order is placed, and the submission never
+    // re-fires.
+    expect(await screen.findByTestId("confirm-auto-progress")).toHaveTextContent(
+      "Placing your order…",
     );
+    expect(screen.queryByTestId("confirm-heading")).toBeNull();
     expect(apiMock.createOrder).toHaveBeenCalledTimes(1);
     expect(eventsMock.recordSubmitAttempt).toHaveBeenCalledTimes(1);
   });
@@ -1079,9 +1081,10 @@ describe("CheckoutConfirmView auto placement", () => {
       <CheckoutConfirmView skuId="sku-red-small" qty="1" slug="chair" autoPlace />,
     );
 
-    await waitFor(() =>
-      expect(screen.getByTestId("confirm-place-order")).toBeDisabled(),
+    expect(await screen.findByTestId("confirm-auto-progress")).toHaveTextContent(
+      "Confirming your order…",
     );
+    expect(screen.queryByTestId("confirm-place-order")).toBeNull();
     expect(apiMock.createOrder).not.toHaveBeenCalled();
     // The recovery loop polls the read-only attempt status instead.
     expect(apiMock.checkoutAttemptStatus).toHaveBeenCalledWith("stored-auto-key");

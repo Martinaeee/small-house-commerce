@@ -57,8 +57,32 @@ const isNotFound = (error: unknown): boolean =>
  * paid, and only a verified PAID fires the Purchase event.
  */
 export function PaymentReturnClient({ orderNumber }: { orderNumber: string }) {
-  const [view, setView] = useState<ViewState>("LOADING");
-  const [status, setStatus] = useState<PaymentStatusResponse | null>(null);
+  // The checkout hands over the QR handle with the order, so the QR page is
+  // the very first thing drawn here. The poll below still asks the server on
+  // mount and takes over as soon as its answer arrives (PAID, FAILED, …).
+  const [seed] = useState(() => {
+    const session = readPaymentSession();
+    return session &&
+      session.orderNumber === orderNumber &&
+      session.qrImageUrl
+      ? session
+      : null;
+  });
+  const [view, setView] = useState<ViewState>(seed ? "PENDING" : "LOADING");
+  const [status, setStatus] = useState<PaymentStatusResponse | null>(() =>
+    seed?.qrImageUrl
+      ? {
+          orderNumber,
+          paymentStatus: "ONLINE_PENDING",
+          attemptStatus: "PENDING",
+          env: seed.env ?? null,
+          qrImageUrl: seed.qrImageUrl,
+          ...(seed.gcashAppUrl ? { gcashAppUrl: seed.gcashAppUrl } : {}),
+          amount: seed.amount ?? 0,
+          currency: "PHP",
+        }
+      : null,
+  );
   const [timedOut, setTimedOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
@@ -137,7 +161,7 @@ export function PaymentReturnClient({ orderNumber }: { orderNumber: string }) {
       if (!alive) return;
       const session = readPaymentSession();
       if (!session || session.orderNumber !== orderNumber) return;
-      setPaySession(session.paySession);
+      if (session.paySession) setPaySession(session.paySession);
     })();
     return () => {
       alive = false;

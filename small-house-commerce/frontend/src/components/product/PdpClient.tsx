@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { PaymentMethodId, Product, ProductImage } from "@/lib/api";
 import type { LandingMedia } from "@/lib/marketing-content";
@@ -56,6 +57,7 @@ import { SolutionIcon } from "./pdp-solution-icons";
 import { PdpMobileInfo, PdpVariantRail } from "./PdpMobilePresentation";
 import { PdpMobileVariantDrawer, type DrawerSelectedItem } from "./PdpMobileVariantDrawer";
 import { PdpFloatingVideo } from "./PdpFloatingVideo";
+import { CheckoutConfirmView } from "@/components/checkout/CheckoutConfirmView";
 
 function RulerGlyph() {
   return (
@@ -226,6 +228,10 @@ export function PdpClient({
   const [notice, setNotice] = useState<string | null>(null);
   // Payment chosen in the mobile buy sheet; rides into checkout with the URL.
   const [drawerPayment, setDrawerPayment] = useState<PaymentMethodId>("COD");
+  // Online drawer orders are submitted in this page's full-screen overlay so
+  // the shopper goes from ORDER NOW straight to the payment page (no
+  // confirmation page in between).
+  const [inlineOnlineCheckout, setInlineOnlineCheckout] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [gallerySelection, setGallerySelection] = useState({
     scopeKey: "shared",
@@ -784,11 +790,15 @@ export function PdpClient({
       emitCommerceEvent(checkoutEvent);
     }
     // The drawer has already collected the delivery details and payment
-    // choice. An online method goes straight to the payment step (the same
-    // auto-submit the checkout form uses); cash keeps its confirmation page.
-    router.push(
-      drawerPayment === "COD" ? "/checkout/confirm" : "/checkout/confirm?auto=1",
-    );
+    // choice. An online method creates the order right here in a full-screen
+    // overlay (the confirmation runner), so the shopper reaches the payment
+    // page without a confirmation page flashing in between; cash keeps its
+    // confirmation page.
+    if (drawerPayment === "COD") {
+      router.push("/checkout/confirm");
+    } else {
+      setInlineOnlineCheckout(true);
+    }
     return true;
   }, [drawerPayment, product.id, product.variants, router]);
 
@@ -1195,6 +1205,26 @@ export function PdpClient({
           onRestockSaved={handleRestockSaved}
         />
       )}
+      {inlineOnlineCheckout &&
+        createPortal(
+          <div
+            data-testid="inline-online-checkout"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Payment"
+            className="fixed inset-0 z-[130] overflow-y-auto bg-background"
+            onClickCapture={(event) => {
+              // Links in the error/recovery view (Edit, Back to checkout) can
+              // point back at this same PDP URL; close the overlay so the
+              // shopper lands where the link went.
+              const target = event.target as HTMLElement | null;
+              if (target?.closest("a[href]")) setInlineOnlineCheckout(false);
+            }}
+          >
+            <CheckoutConfirmView autoPlace />
+          </div>,
+          document.body,
+        )}
       {pendingIntent && (
         <VariantPickerDialog
           lineId={primaryLine.clientLineId}

@@ -183,6 +183,7 @@ export class StorefrontOrdersController {
           ...(session.paySession ? { paySession: session.paySession } : {}),
           ...(session.payUrl ? { payUrl: session.payUrl } : {}),
           ...(session.qrImageUrl ? { qrImageUrl: session.qrImageUrl } : {}),
+          ...(session.gcashAppUrl ? { gcashAppUrl: session.gcashAppUrl } : {}),
         },
       };
     } catch (error) {

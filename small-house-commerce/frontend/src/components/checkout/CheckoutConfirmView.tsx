@@ -456,11 +456,14 @@ export function CheckoutConfirmView({
         window.location.assign(payment.payUrl);
         return;
       }
-      if (payment?.paySession) {
+      if (payment?.paySession || payment?.qrImageUrl || payment?.gcashAppUrl) {
         storePaymentSession({
-          paySession: payment.paySession,
-          env: payment.env,
           orderNumber,
+          env: payment.env,
+          ...(payment.paySession ? { paySession: payment.paySession } : {}),
+          ...(payment.qrImageUrl ? { qrImageUrl: payment.qrImageUrl } : {}),
+          ...(payment.gcashAppUrl ? { gcashAppUrl: payment.gcashAppUrl } : {}),
+          amount: grandTotal,
         });
       }
       router.push(`/payment-return/${orderNumber}`);
@@ -689,7 +692,13 @@ export function CheckoutConfirmView({
     if (draft === null || promoChecking) return;
     if (awaitingBuyNowResolution || unresolvedSelection) return;
     if (readCheckoutSubmission(checkoutHref)) return;
-    if (findCompletedCheckout(checkoutHref)) return;
+    const completed = findCompletedCheckout(checkoutHref);
+    if (completed) {
+      // The same receipt the manual path re-opens (placeOrder): a completed
+      // checkout must not leave this page waiting without a submission.
+      router.replace(`/order-success/${completed.orderNumber}`);
+      return;
+    }
     autoSubmittedRef.current = true;
     void placeOrder();
   }, [
@@ -699,6 +708,7 @@ export function CheckoutConfirmView({
     awaitingBuyNowResolution,
     unresolvedSelection,
     checkoutHref,
+    router,
   ]);
 
   if (draftUnavailable) {
@@ -721,6 +731,37 @@ export function CheckoutConfirmView({
         >
           Back to checkout
         </Link>
+      </div>
+    );
+  }
+
+  // auto=1 has no review step: while the order is created the shopper sees
+  // only this progress state — never the confirmation layout (address,
+  // summary, CONFIRM buttons) flashing in between. The full page stays for
+  // manual review and for errors / recovery, which need the shopper's action.
+  if (autoPlace && !error && phase !== "UNKNOWN" && !unresolvedSelection) {
+    return (
+      <div
+        data-testid="confirm-auto-screen"
+        className="mx-auto flex min-h-[50vh] max-w-[560px] flex-col items-center justify-center gap-4 px-4 py-16 text-center"
+      >
+        <span
+          aria-hidden="true"
+          className="h-8 w-8 animate-spin rounded-full border-[3px] border-border border-t-cta motion-reduce:animate-none"
+        />
+        <p
+          role="status"
+          data-testid="confirm-auto-progress"
+          className="text-base font-medium text-ink"
+        >
+          {phase === "CONFIRMING"
+            ? "Confirming your order…"
+            : draft === null
+              ? "Placing your order…"
+              : isOnlinePayment
+                ? `Starting your ${paymentLabel} payment…`
+                : "Placing your order…"}
+        </p>
       </div>
     );
   }

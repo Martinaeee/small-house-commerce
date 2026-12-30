@@ -54,6 +54,8 @@ export interface OrderPaymentHandle {
   payUrl?: string;
   /** A QR payment shows this image on the payment page instead of redirecting. */
   qrImageUrl?: string;
+  /** The GCash app link for the same QR payment, so the page paints at once. */
+  gcashAppUrl?: string;
 }
 
 /** What the server says about the payment of one order. */

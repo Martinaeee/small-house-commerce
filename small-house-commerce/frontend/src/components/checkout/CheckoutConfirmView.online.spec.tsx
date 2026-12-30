@@ -157,6 +157,8 @@ describe("CheckoutConfirmView online payment", () => {
   });
 
   it("auto-places a GCash order and opens the QR payment page without asking again", async () => {
+    const gcashAppUrl =
+      "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html?acCodeValue=28166604009zT19C7O9UkzUJav1jApJv3kSN&acFlag=true";
     apiMock.createOrder.mockResolvedValue({
       orderNumber: "PH3007",
       orderStatus: "NEW",
@@ -167,20 +169,33 @@ describe("CheckoutConfirmView online payment", () => {
         channel: "gcash",
         env: "production",
         qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+        gcashAppUrl,
       },
     });
     render(
       <CheckoutConfirmView skuId="sku-red-small" qty="1" slug="chair" autoPlace />,
     );
 
+    // While the order is created the shopper sees only the progress state:
+    // the confirmation layout must never flash in between.
+    expect(await screen.findByTestId("confirm-auto-progress")).toHaveTextContent(
+      "Starting your GCash payment…",
+    );
+    expect(screen.queryByTestId("confirm-heading")).toBeNull();
     await waitFor(() =>
       expect(routerMock.push).toHaveBeenCalledWith("/payment-return/PH3007"),
     );
     expect(assignMock).not.toHaveBeenCalled();
     expect(apiMock.createOrder.mock.calls[0]![0].paymentMethod).toBe("GCASH");
-    expect(await screen.findByTestId("confirm-heading")).toHaveTextContent(
-      "Pay with GCash",
-    );
+    expect(screen.queryByTestId("confirm-heading")).toBeNull();
+    // The QR page paints on its first frame from the handle the order returns.
+    expect(readPaymentSession()).toEqual({
+      orderNumber: "PH3007",
+      env: "production",
+      qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+      gcashAppUrl,
+      amount: 100,
+    });
   });
 
   it("auto-places the mobile drawer selection when the URL only carries auto=1", async () => {
@@ -210,6 +225,7 @@ describe("CheckoutConfirmView online payment", () => {
       expect(routerMock.push).toHaveBeenCalledWith("/payment-return/PH3008"),
     );
     expect(apiMock.createOrder.mock.calls[0]![0].paymentMethod).toBe("GCASH");
+    expect(screen.queryByTestId("confirm-heading")).toBeNull();
   });
 
   it("submits the chosen payment method in the payload", async () => {
@@ -283,6 +299,7 @@ describe("CheckoutConfirmView online payment", () => {
       paySession: "ps_secret",
       env: "production",
       orderNumber: "PH3002",
+      amount: 100,
     });
     // The session is never written to the browser's storage.
     expect(sessionStorage.getItem("luwag_pay_session")).toBeNull();
@@ -309,7 +326,14 @@ describe("CheckoutConfirmView online payment", () => {
       expect(routerMock.push).toHaveBeenCalledWith("/payment-return/PH3007"),
     );
     expect(assignMock).not.toHaveBeenCalled();
-    expect(readPaymentSession()).toBeNull();
+    // The QR handle rides into the payment page so it paints the QR on its
+    // first frame instead of a "Checking your payment…" screen.
+    expect(readPaymentSession()).toEqual({
+      env: "production",
+      orderNumber: "PH3007",
+      qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+      amount: 100,
+    });
   });
 
   it("waits on the payment page when the attempt has no session yet", async () => {

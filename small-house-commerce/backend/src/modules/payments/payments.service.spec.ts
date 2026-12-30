@@ -281,6 +281,10 @@ describe('PaymentsService.initiateGatewaySession', () => {
       channel: 'gcash',
       env: 'test',
       qrImageUrl: 'https://qr.alipayplus.com/showQrImage?code=281666040096Hqpq7PQoG1kpig7QFgv1leW9',
+      // The QR page needs the app link on its first paint, so the payment
+      // handle carries it with the order instead of waiting for /status.
+      gcashAppUrl:
+        'https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html?acCodeValue=281666040096Hqpq7PQoG1kpig7QFgv1leW9&acFlag=true',
     });
   });
 
@@ -317,6 +321,36 @@ describe('PaymentsService.initiateGatewaySession', () => {
     const session = await service.initiateGatewaySession('PH100030');
 
     expect(session.paySession).toBe('ps_stored');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('returns the GCash app link with a stored QR session', async () => {
+    const fetchImpl = vi.fn();
+    const code = '28166604009zT19C7O9UkzUJav1jApJv3kSN';
+    const { service } = harness({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      attempt: {
+        status: 'PENDING',
+        channel: 'gcash',
+        lastResult: {
+          metaConsent: false,
+          session: {
+            qrImageUrl: `https://qr.alipayplus.com/showQrImage?code=${code}`,
+            codeUrl: code,
+          },
+        },
+      },
+    });
+
+    const session = await service.initiateGatewaySession('PH100030');
+
+    expect(session).toEqual({
+      attemptId: 'attempt-1',
+      channel: 'gcash',
+      env: 'test',
+      qrImageUrl: `https://qr.alipayplus.com/showQrImage?code=${code}`,
+      gcashAppUrl: `https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html?acCodeValue=${code}&acFlag=true`,
+    });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 

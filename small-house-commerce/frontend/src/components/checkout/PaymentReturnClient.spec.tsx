@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PaymentReturnClient } from "./PaymentReturnClient";
-import { storePaymentSession } from "@/lib/paymentSession";
+import { clearPaymentSession, storePaymentSession } from "@/lib/paymentSession";
 
 /**
  * The payment return page: it asks the server what happened to the order
@@ -66,6 +66,7 @@ const STATUS = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearPaymentSession();
   purchaseTrackingMock.fired = [];
   purchasePayloadMock.stored = [];
   useCartMock.mockReturnValue({
@@ -106,6 +107,52 @@ describe("PaymentReturnClient", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/upload the screenshot from your gallery/i)).toBeInTheDocument();
     expect(screen.queryByTestId("purchase-tracking")).toBeNull();
+  });
+
+  it("paints the QR page on the first frame from the payment handle returned with the order", async () => {
+    const gcashAppUrl =
+      "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html?acCodeValue=28166604009zT19C7O9UkzUJav1jApJv3kSN&acFlag=true";
+    storePaymentSession({
+      orderNumber: "PH100030",
+      env: "production",
+      qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+      gcashAppUrl,
+      amount: 199,
+    });
+    // The status check the page starts on mount is still in flight: the
+    // shopper must not see a "Checking your payment…" page in between.
+    apiMock.getPaymentStatus.mockReturnValue(new Promise(() => {}));
+    render(<PaymentReturnClient orderNumber="PH100030" />);
+
+    expect(screen.getByTestId("gcash-qr-page")).toBeInTheDocument();
+    expect(screen.getByTestId("payment-qr")).toHaveAttribute(
+      "src",
+      "/api/v1/payments/qr-image?orderNumber=PH100030",
+    );
+    expect(screen.getByTestId("payment-open-gcash")).toHaveAttribute("href", gcashAppUrl);
+    expect(screen.getByText(/Order PH100030 · ₱199\.00/)).toBeInTheDocument();
+    expect(screen.queryByText(/Checking your payment/i)).toBeNull();
+  });
+
+  it("still replaces the seeded QR page once the server answers PAID", async () => {
+    storePaymentSession({
+      orderNumber: "PH100030",
+      env: "production",
+      qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+      amount: 199,
+    });
+    apiMock.getPaymentStatus.mockResolvedValue({
+      ...STATUS,
+      paymentStatus: "PAID",
+      attemptStatus: "SUCCEEDED",
+      value: 199,
+      items: [],
+      metaConsent: false,
+    });
+    render(<PaymentReturnClient orderNumber="PH100030" />);
+
+    expect(await screen.findByText(/Payment received/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("payment-qr")).toBeNull();
   });
 
   it("opens the order's GCash payment page from the Open in GCash button", async () => {

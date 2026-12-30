@@ -125,6 +125,7 @@ export class StorefrontPaymentsController {
         ...(session.paySession ? { paySession: session.paySession } : {}),
         ...(session.payUrl ? { payUrl: session.payUrl } : {}),
         ...(session.qrImageUrl ? { qrImageUrl: session.qrImageUrl } : {}),
+        ...(session.gcashAppUrl ? { gcashAppUrl: session.gcashAppUrl } : {}),
       },
     };
   }

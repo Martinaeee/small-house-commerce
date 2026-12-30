@@ -5,6 +5,7 @@ import { Prisma, type SunratePaymentAttempt } from '../../generated/prisma/clien
 import {
   SunrateClient,
   SunrateGatewayError,
+  buildGcashAppUrl,
   isOfficialSunratePayUrl,
   isOfficialSunrateQrImageUrl,
 } from './sunrate.client.js';
@@ -18,6 +19,8 @@ export interface GatewaySession {
   paySession?: string;
   payUrl?: string;
   qrImageUrl?: string;
+  /** GCash's app link for a QR payment, so the QR page paints on first paint. */
+  gcashAppUrl?: string;
 }
 
 const asObject = (value: Prisma.JsonValue | null | undefined): Record<string, unknown> =>
@@ -124,11 +127,13 @@ export class PaymentsService {
     const handle = { attemptId: attempt.id, channel: attempt.channel, env: attempt.env };
     const stored = readStoredSession(attempt.lastResult);
     if (attempt.status === 'PENDING' && stored) {
+      const gcashAppUrl = buildGcashAppUrl(stored.codeUrl);
       return {
         ...handle,
         ...(stored.paySession ? { paySession: stored.paySession } : {}),
         ...(stored.payUrl ? { payUrl: stored.payUrl } : {}),
         ...(stored.qrImageUrl ? { qrImageUrl: stored.qrImageUrl } : {}),
+        ...(gcashAppUrl ? { gcashAppUrl } : {}),
       };
     }
     if (attempt.status === 'UNKNOWN') {
@@ -207,11 +212,13 @@ export class PaymentsService {
       },
     });
 
+    const gcashAppUrl = buildGcashAppUrl(session.codeUrl);
     return {
       ...handle,
       ...(session.paySession ? { paySession: session.paySession } : {}),
       ...(session.payUrl ? { payUrl: session.payUrl } : {}),
       ...(session.qrImageUrl ? { qrImageUrl: session.qrImageUrl } : {}),
+      ...(gcashAppUrl ? { gcashAppUrl } : {}),
     };
   }
 
