@@ -231,4 +231,44 @@ describe('checkout — online payment branch', () => {
     expect(tx.order.create).not.toHaveBeenCalled();
     expect(tx.checkoutDraft.update).not.toHaveBeenCalled();
   });
+
+  it('does not hold stock for an online order until the payment is verified', async () => {
+    const methods = methodsStub({ codEnabled: true, gcashEnabled: true });
+    const { service, tx, inventory } = createHarness({ methods });
+
+    await service.checkout(checkoutOverrides({ paymentMethod: 'GCASH' }));
+
+    expect(tx.order.create).toHaveBeenCalled();
+    expect(inventory.availableBySku).toHaveBeenCalled();
+    expect(inventory.reserveWithin).not.toHaveBeenCalled();
+    expect(inventory.reserveConditionalWithin).not.toHaveBeenCalled();
+  });
+
+  it('still refuses an online order when the stock is already sold out', async () => {
+    const methods = methodsStub({ codEnabled: true, gcashEnabled: true });
+    const { service, tx, inventory } = createHarness({ methods });
+    inventory.availableBySku.mockResolvedValueOnce(new Map([[SKU_ID, 0]]));
+
+    await expect(
+      service.checkout(checkoutOverrides({ paymentMethod: 'GCASH' })),
+    ).rejects.toThrow(/Insufficient stock/);
+    expect(tx.order.create).not.toHaveBeenCalled();
+    expect(tx.sunratePaymentAttempt.create).not.toHaveBeenCalled();
+  });
+
+  it('still reserves stock when a COD order is created', async () => {
+    const methods = methodsStub({ codEnabled: true, gcashEnabled: true });
+    const { service, inventory } = createHarness({ methods });
+
+    await service.checkout(checkoutOverrides());
+
+    expect(inventory.reserveWithin).toHaveBeenCalledTimes(1);
+    expect(inventory.reserveWithin).toHaveBeenCalledWith(
+      expect.anything(),
+      SKU_ID,
+      'wh-1',
+      1,
+      'order-1',
+    );
+  });
 });

@@ -13,7 +13,8 @@
 //     when any item is short
 //   - Checkout re-validates every SKU and rejects the whole order on any
 //     shortfall (no partial checkout)
-//   - Order creation reserves stock (§30); cancel/deny releases it (§31)
+//   - COD order creation reserves stock (§30); online orders reserve only
+//     once the gateway verifies the payment; cancel/deny releases it (§31)
 
 enum OrderStatus {
   NEW
@@ -139,7 +140,7 @@ model Inventory {
   @@map("inventory")
 }
 
-/// §30 reservations: order creation reserves without touching on-hand.
+/// §30 reservations: COD reserves at order creation; online orders reserve when the payment is verified. Nothing touches on-hand.
 model InventoryReservation {
   id          String            @id @default(uuid(7)) @db.Uuid
   orderId     String            @map("order_id") @db.Uuid

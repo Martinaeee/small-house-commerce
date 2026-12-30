@@ -10,6 +10,13 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { MetaCapiService, type PurchaseEnqueueInput } from '../meta-capi/meta-capi.service.js';
 import { SunrateClient } from './sunrate.client.js';
+import { InventoryService } from '../inventory/inventory.service.js';
+import {
+  aggregateRequirements,
+  requirementsFromBundleSnapshot,
+  type BundleRequirement,
+} from '../inventory/bundle-inventory.js';
+import { readBundleSnapshot } from '../orders/order-item-snapshot.js';
 
 /**
  * A verified gateway result, either from the notification or from a query.
@@ -109,6 +116,7 @@ export class ApplyVerifiedResultService {
     // Optional so a direct unit construction keeps working; Nest injects it.
     @Optional() private readonly metaCapi?: MetaCapiService,
     @Optional() private readonly client?: SunrateClient,
+    @Optional() private readonly inventory?: InventoryService,
   ) {}
 
   /**
@@ -215,7 +223,7 @@ export class ApplyVerifiedResultService {
         where: { id: attempt.orderId },
         include: {
           payments: true,
-          items: { select: { skuId: true, quantity: true, unitPrice: true } },
+          items: { select: { skuId: true, quantity: true, unitPrice: true, bundleSnapshot: true } },
           customer: { select: { normalizedPhone: true } },
         },
       });
@@ -284,9 +292,15 @@ export class ApplyVerifiedResultService {
     order: {
       id: string;
       orderNumber: string;
+      orderStatus: string;
       grandTotal: Prisma.Decimal;
       payments: { id: string }[];
-      items: { skuId: string; quantity: number; unitPrice: Prisma.Decimal }[];
+      items: {
+        skuId: string;
+        quantity: number;
+        unitPrice: Prisma.Decimal;
+        bundleSnapshot: Prisma.JsonValue | null;
+      }[];
       customer: { normalizedPhone: string } | null;
     },
     input: VerifiedResultInput,
@@ -299,7 +313,42 @@ export class ApplyVerifiedResultService {
     if (payment) {
       await tx.payment.update({ where: { id: payment.id }, data: { status: 'PAID', paidAt } });
     }
-    await tx.order.update({ where: { id: order.id }, data: { paymentStatus: 'PAID' } });
+    // The stock reservation belongs to the paid order, not to the attempt:
+    // online orders hold nothing while the payment is open. When the stock is
+    // gone the money still arrived — the order is paid and flagged ABNORMAL
+    // for a human decision instead of losing the verified payment.
+    const items = order.items ?? [];
+    const stock = items.length > 0
+      ? await this.reservePaidOrderStock(tx, order.id, items)
+      : ({ reserved: true } as const);
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        paymentStatus: 'PAID',
+        ...(!stock.reserved ? { orderStatus: 'ABNORMAL' as const } : {}),
+      },
+    });
+    if (!stock.reserved) {
+      if (order.orderStatus !== 'ABNORMAL') {
+        await tx.orderStatusHistory.create({
+          data: {
+            orderId: order.id,
+            statusDomain: 'ORDER_STATUS',
+            oldStatus: order.orderStatus,
+            newStatus: 'ABNORMAL',
+            source: 'SYSTEM',
+            comment: `PAID_STOCK_SHORTFALL: ${stock.reason}`,
+          },
+        });
+      }
+      await tx.orderNote.create({
+        data: {
+          orderId: order.id,
+          noteType: 'SYSTEM',
+          content: `Payment received, but stock could not be reserved (${stock.reason}). The order was marked ABNORMAL and needs a manual stock decision before it can be confirmed.`,
+        },
+      });
+    }
     const saved = asObject(attempt.lastResult);
     await tx.sunratePaymentAttempt.update({
       where: { id: attempt.id },
@@ -353,11 +402,56 @@ export class ApplyVerifiedResultService {
     };
   }
 
+  /**
+   * Reserves the physical stock of a paid online order. An order created
+   * before online reservations moved to payment time already holds one; it is
+   * left as is. A shortfall changes nothing and is returned for the caller to
+   * flag the order.
+   */
+  private async reservePaidOrderStock(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    items: readonly { skuId: string; quantity: number; bundleSnapshot: Prisma.JsonValue | null }[],
+  ): Promise<{ reserved: true } | { reserved: false; reason: string }> {
+    if (!this.inventory) return { reserved: true };
+    const existing = await tx.inventoryReservation.findFirst({
+      where: { orderId, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (existing) return { reserved: true };
+
+    const requirements: BundleRequirement[] = [];
+    for (const item of items) {
+      if (item.bundleSnapshot == null) {
+        requirements.push({ skuId: item.skuId, quantity: item.quantity });
+        continue;
+      }
+      const snapshot = readBundleSnapshot(item.bundleSnapshot);
+      if (snapshot === null) return { reserved: false, reason: 'UNREADABLE_BUNDLE_SNAPSHOT' };
+      requirements.push(...requirementsFromBundleSnapshot(snapshot, item.quantity));
+    }
+    const aggregated = aggregateRequirements(requirements);
+    const warehouse = await this.inventory.defaultWarehouse(tx);
+    const outcome = await this.inventory.reserveOrderIfAvailable(tx, aggregated, warehouse.id, orderId);
+    if (outcome.reserved) return { reserved: true };
+    const reason = outcome.shortfalls
+      .map((shortfall) => `${shortfall.skuId}: available ${shortfall.available}, requested ${shortfall.requested}`)
+      .join('; ');
+    return { reserved: false, reason };
+  }
+
   private async markFailed(
     tx: Prisma.TransactionClient,
     attempt: { id: string; lastResult: Prisma.JsonValue | null },
     order: { id: string; payments: { id: string }[] },
-  ): Promise<VerifiedOutcome> {    const payment = order.payments[0];
+  ): Promise<VerifiedOutcome> {
+    // A failed online payment owns no stock. Orders created before online
+    // reservations moved to payment time may still hold a reservation; give
+    // it back here so a failed payment never keeps stock off sale.
+    if (this.inventory) {
+      await this.inventory.releaseForOrder(tx, order.id);
+    }
+    const payment = order.payments[0];
     if (payment) {
       await tx.payment.update({ where: { id: payment.id }, data: { status: 'FAILED' } });
     }

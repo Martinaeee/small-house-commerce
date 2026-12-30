@@ -160,6 +160,57 @@ export class InventoryService {
   }
 
   /**
+   * Reserves all the physical stock an order owes at once — every SKU or
+   * none. Online orders call this when the gateway verifies the payment
+   * (they hold no stock while the payment is open); a shortfall writes
+   * nothing and is reported back so the caller can flag the paid order for a
+   * human instead of losing the payment.
+   */
+  async reserveOrderIfAvailable(
+    tx: Prisma.TransactionClient,
+    requirements: readonly { skuId: string; quantity: number }[],
+    warehouseId: string,
+    orderId: string,
+  ): Promise<
+    | { reserved: true }
+    | { reserved: false; shortfalls: { skuId: string; available: number; requested: number }[] }
+  > {
+    const bySku = new Map<string, number>();
+    for (const requirement of requirements) {
+      if (requirement.quantity <= 0) continue;
+      bySku.set(requirement.skuId, (bySku.get(requirement.skuId) ?? 0) + requirement.quantity);
+    }
+    if (bySku.size === 0) return { reserved: true };
+
+    const skuIds = [...bySku.keys()].sort();
+    const rows = await tx.$queryRaw<{ id: string; sku_id: string; on_hand: number; reserved: number }[]>`
+      SELECT id, sku_id, on_hand, reserved
+        FROM inventory
+       WHERE warehouse_id = ${warehouseId}::uuid
+         AND sku_id IN (${Prisma.join(skuIds.map((skuId) => Prisma.sql`${skuId}::uuid`))})
+       ORDER BY sku_id
+         FOR UPDATE
+    `;
+    const availableBySku = new Map<string, number>();
+    for (const row of rows) {
+      availableBySku.set(row.sku_id, Number(row.on_hand) - Number(row.reserved));
+    }
+
+    const shortfalls: { skuId: string; available: number; requested: number }[] = [];
+    for (const skuId of skuIds) {
+      const available = availableBySku.get(skuId) ?? 0;
+      const requested = bySku.get(skuId)!;
+      if (available < requested) shortfalls.push({ skuId, available, requested });
+    }
+    if (shortfalls.length > 0) return { reserved: false, shortfalls };
+
+    for (const skuId of skuIds) {
+      await this.reserveWithin(tx, skuId, warehouseId, bySku.get(skuId)!, orderId);
+    }
+    return { reserved: true };
+  }
+
+  /**
    * Releases every active reservation of an order (DATABASE.md §31: cancel /
    * deny release remaining reservations).
    */

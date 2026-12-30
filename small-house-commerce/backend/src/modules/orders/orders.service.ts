@@ -27,7 +27,7 @@ import { InventoryService } from '../inventory/inventory.service.js';
 import { JtCostInputService } from '../jt-cargo/jt-cost-input.service.js';
 import { JtExpressWaybillService } from '../jt-cargo/jt-express-waybill.service.js';
 import { JtCargoWaybillService } from '../jt-cargo/jt-cargo-waybill.service.js';
-import { assertOnlinePaymentReceived } from '../jt-cargo/jt-waybill-payment.js';
+import { assertOnlinePaymentReceived, isOnlinePaymentOrder } from '../jt-cargo/jt-waybill-payment.js';
 import { JtServiceAreaService } from '../jt-cargo/jt-service-area.service.js';
 import { classifyJtServiceArea } from '../jt-cargo/jt-service-area.js';
 import { summarizeOrderCosts, type CostSummary } from '../jt-cargo/jt-cost-summary.js';
@@ -506,11 +506,57 @@ export class OrdersService {
   }
 
   /**
+   * A paid online order must hold an active reservation covering every
+   * physical SKU it owes. Oversold paid orders (flagged ABNORMAL when the
+   * payment was verified) hold none; confirming one would push an order that
+   * can never ship to the ERP and a carrier.
+   */
+  private async assertPaidOrderReserved(
+    tx: Prisma.TransactionClient,
+    order: {
+      id: string;
+      items: { skuId: string; quantity: number; bundleSnapshot: unknown }[];
+    },
+  ): Promise<void> {
+    const requirements: BundleRequirement[] = [];
+    for (const item of order.items ?? []) {
+      if (item.bundleSnapshot == null) {
+        requirements.push({ skuId: item.skuId, quantity: item.quantity });
+        continue;
+      }
+      const snapshot = readBundleSnapshot(item.bundleSnapshot);
+      if (snapshot === null) {
+        throw new BadRequestException('PAID_ORDER_STOCK_SHORTFALL: unreadable Bundle line snapshot');
+      }
+      requirements.push(...requirementsFromBundleSnapshot(snapshot, item.quantity));
+    }
+    const needed = aggregateRequirements(requirements);
+    if (needed.length === 0) return;
+    const reservations = await tx.inventoryReservation.findMany({
+      where: { orderId: order.id, status: 'ACTIVE' },
+      select: { skuId: true, quantity: true },
+    });
+    const reservedBySku = new Map<string, number>();
+    for (const reservation of reservations) {
+      reservedBySku.set(reservation.skuId, (reservedBySku.get(reservation.skuId) ?? 0) + reservation.quantity);
+    }
+    const shortfalls = needed.filter((requirement) => (reservedBySku.get(requirement.skuId) ?? 0) < requirement.quantity);
+    if (shortfalls.length > 0) {
+      throw new BadRequestException(
+        `PAID_ORDER_STOCK_SHORTFALL: ${shortfalls
+          .map((requirement) => `${requirement.skuId} (reserved ${reservedBySku.get(requirement.skuId) ?? 0}, needed ${requirement.quantity})`)
+          .join(', ')}`,
+      );
+    }
+  }
+
+  /**
    * COD checkout (API_SPEC §18, decided rules):
    * - re-validate every SKU (exists, active, priced) and stock availability;
    *   any shortfall rejects the WHOLE order (no partial checkout)
    * - match/create the customer by normalized phone
    * - create the order with snapshots (DB-003), then reserve stock (§30)
+   *   for COD; an online order reserves only once the payment is verified
    */
   async checkout(input: CheckoutInput, requestMeta?: CheckoutRequestMeta, manualDraft?: {
     id: string; tokenHash: string; revision: number; operatorId: string; riskReviewed: boolean;
@@ -1053,14 +1099,19 @@ export class OrdersService {
         });
       }
 
-      if (lines.some(line => line.isBundle)) {
-        const requirements = aggregateRequirements(lines.flatMap(line =>
-          this.lineRequirements(line.skuId, line.bundleSnapshot, line.quantity),
-        ));
-        await this.reserveRequirementsWithin(tx, requirements, true, warehouse.id, created.id);
-      } else {
-        for (const line of [...lines].sort((left, right) => left.skuId.localeCompare(right.skuId))) {
-          await this.inventory.reserveWithin(tx, line.skuId, warehouse.id, line.quantity, created.id);
+      // COD holds stock from order creation on (§30). An online order holds
+      // none until the gateway verifies the payment: an unpaid or failed
+      // attempt owns no stock, so the reservation is made in markPaid.
+      if (!isOnlinePayment) {
+        if (lines.some(line => line.isBundle)) {
+          const requirements = aggregateRequirements(lines.flatMap(line =>
+            this.lineRequirements(line.skuId, line.bundleSnapshot, line.quantity),
+          ));
+          await this.reserveRequirementsWithin(tx, requirements, true, warehouse.id, created.id);
+        } else {
+          for (const line of [...lines].sort((left, right) => left.skuId.localeCompare(right.skuId))) {
+            await this.inventory.reserveWithin(tx, line.skuId, warehouse.id, line.quantity, created.id);
+          }
         }
       }
 
@@ -1541,6 +1592,7 @@ export class OrdersService {
         include: {
           riskFlags: { where: { resolved: false } },
           payments: { select: { method: true } },
+          items: { select: { skuId: true, quantity: true, bundleSnapshot: true } },
         },
       });
       if (!order) throw new NotFoundException('Order not found');
@@ -1554,6 +1606,13 @@ export class OrdersService {
         throw new BadRequestException('Shipped orders cannot be confirmed');
       }
       assertOnlinePaymentReceived(order);
+
+      // Online orders reserve stock when the payment is verified. A paid
+      // order without its reservation is the oversold case flagged ABNORMAL
+      // at payment time: refuse confirmation until the stock is resolved.
+      if (order.paymentStatus === 'PAID' && order.payments.some((payment) => payment.method === 'SUNRATE')) {
+        await this.assertPaidOrderReserved(tx, order);
+      }
 
       if (options.checkCurrentRisk) {
         // Serialize bulk confirmations for one customer, so the next row sees
@@ -2492,13 +2551,21 @@ export class OrdersService {
       await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
       const order = await tx.order.findUnique({
         where: { id: orderId },
-        include: { items: true, shippingAddress: true, shipments: { include: { items: true } } },
+        include: {
+          items: true,
+          shippingAddress: true,
+          shipments: { include: { items: true } },
+          payments: { select: { method: true } },
+        },
       });
       if (!order) throw new NotFoundException('Order not found');
       const terminal = new Set(['CANCELLED', 'DENIED', 'SIGNED', 'AFTER_SALES']);
       if (terminal.has(order.orderStatus)) {
         throw new BadRequestException(`Order ${order.orderStatus} cannot be edited`);
       }
+      // COD orders reserve at order creation; online orders reserve only once
+      // the payment is verified (ApplyVerifiedResultService.markPaid).
+      const holdsStock = !isOnlinePaymentOrder(order) || order.paymentStatus === 'PAID';
       const warehouse = await this.inventory.defaultWarehouse(tx);
       // --- Shipping address snapshot ---
       if (input.shippingAddress) {
@@ -2537,6 +2604,12 @@ export class OrdersService {
       // --- Items: diff against current lines, adjust reservations ---
       if (input.items) {
         await this.validateStoredBundleLines(tx, order.items);
+        if (!holdsStock) {
+          // Editing an unpaid or failed online order adjusts no reservation.
+          // Any reservation left from before the reserve-on-paid rule is
+          // released here so the verified payment reserves fresh stock.
+          await this.inventory.releaseForOrder(tx, orderId);
+        }
         const current = new Map(order.items.map(item => [item.id, item]));
         const currentBySku = new Map<string, typeof order.items>();
         for (const item of order.items) {
@@ -2620,7 +2693,7 @@ export class OrdersService {
             `;
           }
         }
-        const rebuildReservations = bundleOrder && order.items.some(item =>
+        const rebuildReservations = holdsStock && bundleOrder && order.items.some(item =>
           !next.has(item.id) || next.get(item.id)!.quantity < item.quantity,
         );
         const pendingRequirements: BundleRequirement[] = [];
@@ -2630,7 +2703,7 @@ export class OrdersService {
         for (const [identity, item] of current) {
           if (next.has(identity)) continue;
           await tx.orderItem.delete({ where: { id: item.id } });
-          if (!bundleOrder) await this.inventory.releaseForOrder(tx, orderId);
+          if (holdsStock && !bundleOrder) await this.inventory.releaseForOrder(tx, orderId);
         }
         // Quantity changes: diff reservation.
         for (const [identity, { skuId, quantity: qty }] of next) {
@@ -2668,8 +2741,8 @@ export class OrdersService {
               },
             });
             if (bundleOrder) {
-              pendingRequirements.push(...requirements);
-            } else {
+              if (holdsStock) pendingRequirements.push(...requirements);
+            } else if (holdsStock) {
               await this.reserveRequirementsWithin(tx, requirements, false, warehouse.id, orderId);
             }
             continue;
@@ -2680,7 +2753,7 @@ export class OrdersService {
             continue;
           }
           const delta = qty - existing.quantity;
-          const reservationQuantity = rebuildReservations ? outstanding : delta <= 0 ? qty : delta;
+          const reservationQuantity = !holdsStock ? 0 : rebuildReservations ? outstanding : delta <= 0 ? qty : delta;
           const requirements = reservationQuantity === 0 ? [] : this.lineRequirements(
             skuId,
             existing.bundleSnapshot,
@@ -2699,13 +2772,13 @@ export class OrdersService {
             },
           });
           if (bundleOrder) {
-            pendingRequirements.push(...requirements);
-          } else {
+            if (holdsStock) pendingRequirements.push(...requirements);
+          } else if (holdsStock) {
             if (delta <= 0) await this.inventory.releaseForOrder(tx, orderId);
             await this.reserveRequirementsWithin(tx, requirements, false, warehouse.id, orderId);
           }
         }
-        if (bundleOrder) {
+        if (holdsStock && bundleOrder) {
           await this.reserveRequirementsWithin(tx, aggregateRequirements(pendingRequirements), true, warehouse.id, orderId);
         }
 

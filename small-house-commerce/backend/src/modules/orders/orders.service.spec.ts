@@ -394,7 +394,7 @@ describe('OrdersService confirm gate (CUSTOMER_RISK_SPEC §17)', () => {
   });
 
   it('confirms an online order once its payment is paid', async () => {
-    const { service, prisma } = createHarness();
+    const { service, prisma, tx } = createHarness();
     prisma.order.findUnique.mockResolvedValue({
       id: 'order-1',
       orderNumber: 'PH100001',
@@ -404,9 +404,51 @@ describe('OrdersService confirm gate (CUSTOMER_RISK_SPEC §17)', () => {
       customerId: 'cust-1',
       paymentStatus: 'PAID',
       payments: [{ method: 'SUNRATE' }],
+      items: [{ skuId: 'sku-1', quantity: 1, bundleSnapshot: null }],
     });
+    tx.inventoryReservation.findMany = vi.fn(async () => [{ skuId: 'sku-1', quantity: 1 }]);
     const out = await service.confirm('order-1', 'op-1');
     expect(out.confirmationStatus).toBe('CONFIRMED');
+  });
+
+  it('refuses to confirm a paid online order whose stock reservation is missing', async () => {
+    const { service, prisma, tx } = createHarness();
+    prisma.order.findUnique.mockResolvedValue({
+      id: 'order-1',
+      orderNumber: 'PH100001',
+      orderStatus: 'ABNORMAL',
+      confirmationStatus: 'UNCONFIRMED',
+      customerClassification: 'NEW',
+      customerId: 'cust-1',
+      paymentStatus: 'PAID',
+      payments: [{ method: 'SUNRATE' }],
+      items: [{ skuId: 'sku-1', quantity: 2, bundleSnapshot: null }],
+    });
+    tx.inventoryReservation.findMany = vi.fn(async () => []);
+    await expect(service.confirm('order-1', 'op-1')).rejects.toThrow(
+      /PAID_ORDER_STOCK_SHORTFALL/,
+    );
+    expect(tx.order.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to confirm a paid online order whose reservation is short', async () => {
+    const { service, prisma, tx } = createHarness();
+    prisma.order.findUnique.mockResolvedValue({
+      id: 'order-1',
+      orderNumber: 'PH100001',
+      orderStatus: 'ABNORMAL',
+      confirmationStatus: 'UNCONFIRMED',
+      customerClassification: 'NEW',
+      customerId: 'cust-1',
+      paymentStatus: 'PAID',
+      payments: [{ method: 'SUNRATE' }],
+      items: [{ skuId: 'sku-1', quantity: 2, bundleSnapshot: null }],
+    });
+    tx.inventoryReservation.findMany = vi.fn(async () => [{ skuId: 'sku-1', quantity: 1 }]);
+    await expect(service.confirm('order-1', 'op-1')).rejects.toThrow(
+      /PAID_ORDER_STOCK_SHORTFALL/,
+    );
+    expect(tx.order.update).not.toHaveBeenCalled();
   });
 
   it('queues an initial cost snapshot inside confirmation, not an HTTP call', async () => {
@@ -910,6 +952,28 @@ describe('OrdersService order-item option snapshots (Task 17)', () => {
       ],
     });
     expect(created.variantSnapshot).toBe('Red / Large');
+  });
+
+  it('does not reserve stock when an unpaid online order is edited', async () => {
+    const { service, prisma, tx, inventory } = createHarness();
+    prisma.order.findUnique
+      .mockResolvedValueOnce({
+        id: 'order-1',
+        orderStatus: 'NEW',
+        paymentStatus: 'ONLINE_PENDING',
+        payments: [{ method: 'SUNRATE' }],
+        items: [],
+        discountTotal: new Prisma.Decimal('0'),
+        shippingTotal: new Prisma.Decimal('0'),
+      })
+      .mockResolvedValueOnce(orderDetailRow());
+    tx.sku.findMany.mockResolvedValue([skuRecord()]);
+
+    await service.edit('order-1', { items: [{ skuId: SKU_ID, quantity: 2 }] }, 'op-1');
+
+    expect(tx.orderItem.create).toHaveBeenCalled();
+    expect(inventory.reserveWithin).not.toHaveBeenCalled();
+    expect(inventory.reserveConditionalWithin).not.toHaveBeenCalled();
   });
 
   it('quantity-only edits never rebuild the stored option snapshot', async () => {

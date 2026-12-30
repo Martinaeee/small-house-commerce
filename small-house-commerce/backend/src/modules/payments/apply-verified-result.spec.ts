@@ -25,6 +25,7 @@ const ORDER = {
   paymentStatus: 'ONLINE_PENDING',
   grandTotal: new Prisma.Decimal('199.00'),
   payments: [{ id: 'pay-1', status: 'ONLINE_PENDING', paidAt: null }],
+  items: [] as Array<Record<string, unknown>>,
 };
 
 const RESULT = {
@@ -40,7 +41,11 @@ const RESULT = {
   source: 'NOTIFY' as const,
 };
 
-function harness(options: { attempt?: Record<string, unknown>; order?: Record<string, unknown> } = {}) {
+function harness(options: {
+  attempt?: Record<string, unknown>;
+  order?: Record<string, unknown>;
+  inventory?: Record<string, unknown>;
+} = {}) {
   const attempt = { ...ATTEMPT, ...(options.attempt ?? {}) };
   const order = { ...ORDER, ...(options.order ?? {}) };
   const tx = {
@@ -57,12 +62,28 @@ function harness(options: { attempt?: Record<string, unknown>; order?: Record<st
     payment: {
       update: vi.fn(async (args: { data: Record<string, unknown> }) => ({ ...order.payments[0], ...args.data })),
     },
+    inventoryReservation: { findFirst: vi.fn(async () => null) },
+    orderStatusHistory: { create: vi.fn(async () => ({})) },
+    orderNote: { create: vi.fn(async () => ({})) },
   };
   const prisma = {
     $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)),
   };
-  const service = new ApplyVerifiedResultService(prisma as never);
+  const service = new ApplyVerifiedResultService(
+    prisma as never,
+    undefined,
+    undefined,
+    options.inventory as never,
+  );
   return { service, tx, attempt, order };
+}
+
+function inventoryStub(outcome: Record<string, unknown> = { reserved: true }) {
+  return {
+    defaultWarehouse: vi.fn(async () => ({ id: 'wh-1' })),
+    reserveOrderIfAvailable: vi.fn(async () => outcome),
+    releaseForOrder: vi.fn(async () => []),
+  };
 }
 
 describe('ApplyVerifiedResultService', () => {
@@ -214,5 +235,138 @@ describe('ApplyVerifiedResultService', () => {
     await service.applyVerifiedResult(RESULT);
 
     expect(tx.$executeRaw).toHaveBeenCalled();
+  });
+
+  it('reserves the ordered stock once the payment is verified', async () => {
+    const inventory = inventoryStub();
+    const { service, tx } = harness({
+      order: { items: [{ skuId: 'sku-1', quantity: 2, unitPrice: new Prisma.Decimal('99.50'), bundleSnapshot: null }] },
+      inventory,
+    });
+
+    const outcome = await service.applyVerifiedResult(RESULT);
+
+    expect(outcome).toBe('APPLIED');
+    expect(inventory.reserveOrderIfAvailable).toHaveBeenCalledWith(
+      tx,
+      [{ skuId: 'sku-1', quantity: 2 }],
+      'wh-1',
+      'order-1',
+    );
+    expect(tx.order.update).toHaveBeenCalledWith({
+      where: { id: 'order-1' },
+      data: { paymentStatus: 'PAID' },
+    });
+    expect(tx.orderStatusHistory.create).not.toHaveBeenCalled();
+    expect(tx.orderNote.create).not.toHaveBeenCalled();
+  });
+
+  it('reserves the physical components of a Bundle line from its frozen snapshot', async () => {
+    const inventory = inventoryStub();
+    const { service } = harness({
+      order: {
+        items: [{
+          skuId: 'bundle-sku',
+          quantity: 1,
+          unitPrice: new Prisma.Decimal('99.50'),
+          bundleSnapshot: {
+            version: 1,
+            bundleSkuId: 'bundle-sku',
+            bundleSkuCode: 'B-1',
+            components: [{
+              componentSkuId: 'comp-a',
+              skuCode: 'A',
+              productName: 'Chair',
+              variantName: 'Default',
+              quantity: 2,
+              totalQuantity: 2,
+              position: 0,
+            }],
+          },
+        }],
+      },
+      inventory,
+    });
+
+    await service.applyVerifiedResult(RESULT);
+
+    expect(inventory.reserveOrderIfAvailable).toHaveBeenCalledWith(
+      expect.anything(),
+      [{ skuId: 'comp-a', quantity: 2 }],
+      'wh-1',
+      'order-1',
+    );
+  });
+
+  it('does not reserve again when the order already holds an active reservation', async () => {
+    const inventory = inventoryStub();
+    const { service, tx } = harness({
+      order: { items: [{ skuId: 'sku-1', quantity: 1, unitPrice: new Prisma.Decimal('199.00'), bundleSnapshot: null }] },
+      inventory,
+    });
+    tx.inventoryReservation.findFirst.mockResolvedValueOnce({ id: 'res-1' } as never);
+
+    const outcome = await service.applyVerifiedResult(RESULT);
+
+    expect(outcome).toBe('APPLIED');
+    expect(inventory.reserveOrderIfAvailable).not.toHaveBeenCalled();
+  });
+
+  it('flags a paid order ABNORMAL instead of failing the payment when stock is gone', async () => {
+    const inventory = inventoryStub({
+      reserved: false,
+      shortfalls: [{ skuId: 'sku-1', available: 0, requested: 2 }],
+    });
+    const { service, tx } = harness({
+      order: { items: [{ skuId: 'sku-1', quantity: 2, unitPrice: new Prisma.Decimal('99.50'), bundleSnapshot: null }] },
+      inventory,
+    });
+
+    const outcome = await service.applyVerifiedResult(RESULT);
+
+    expect(outcome).toBe('APPLIED');
+    expect(tx.payment.update).toHaveBeenCalledWith({
+      where: { id: 'pay-1' },
+      data: { status: 'PAID', paidAt: new Date('2026-11-20T00:00:00Z') },
+    });
+    expect(tx.order.update).toHaveBeenCalledWith({
+      where: { id: 'order-1' },
+      data: { paymentStatus: 'PAID', orderStatus: 'ABNORMAL' },
+    });
+    expect(tx.orderStatusHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        orderId: 'order-1',
+        statusDomain: 'ORDER_STATUS',
+        oldStatus: 'NEW',
+        newStatus: 'ABNORMAL',
+        source: 'SYSTEM',
+        comment: expect.stringContaining('PAID_STOCK_SHORTFALL'),
+      }),
+    });
+    expect(tx.orderNote.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        orderId: 'order-1',
+        noteType: 'SYSTEM',
+        content: expect.stringMatching(/sku-1/),
+      }),
+    });
+    const attemptUpdate = tx.sunratePaymentAttempt.update.mock.calls[0]![0] as {
+      data: Record<string, unknown>;
+    };
+    expect(attemptUpdate.data.status).toBe('SUCCEEDED');
+  });
+
+  it('releases any stock held by a failed online payment', async () => {
+    const inventory = inventoryStub();
+    const { service, tx } = harness({ inventory });
+
+    const outcome = await service.applyVerifiedResult({ ...RESULT, respCode: '01' });
+
+    expect(outcome).toBe('APPLIED');
+    expect(inventory.releaseForOrder).toHaveBeenCalledWith(tx, 'order-1');
+    expect(tx.order.update).toHaveBeenCalledWith({
+      where: { id: 'order-1' },
+      data: { paymentStatus: 'FAILED' },
+    });
   });
 });

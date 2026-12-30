@@ -65,7 +65,7 @@ function createHarness() {
     // The conditional reserve relies on the row count of its UPDATE; the mock
     // reports "applied" unless a test overrides it.
     $executeRaw: vi.fn(async () => 1),
-    $queryRaw: vi.fn(async () => []),
+    $queryRaw: vi.fn(async (..._args: unknown[]): Promise<unknown[]> => []),
   };
   const prisma = {
     warehouse: {
@@ -467,5 +467,86 @@ describe('InventoryService.reserveConditionalWithin', () => {
       service.reserveConditionalWithin(tx as never, 'missing-sku', WH_ID, 1, 'order-1'),
     ).rejects.toThrow(/no inventory record/);
     expect(tx.inventoryReservation.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('InventoryService.reserveOrderIfAvailable', () => {
+  it('reserves every physical requirement, aggregated and in SKU order, when all are available', async () => {
+    const { service, tx } = createHarness();
+    const reserveSpy = vi.spyOn(service, 'reserveWithin').mockResolvedValue(undefined);
+    tx.$queryRaw.mockImplementationOnce(async () => [
+      { id: 'inv-a', sku_id: 'sku-a', on_hand: 5, reserved: 1 },
+      { id: 'inv-b', sku_id: 'sku-b', on_hand: 2, reserved: 0 },
+    ]);
+
+    const outcome = await service.reserveOrderIfAvailable(
+      tx as never,
+      [{ skuId: 'sku-b', quantity: 1 }, { skuId: 'sku-a', quantity: 2 }, { skuId: 'sku-a', quantity: 1 }],
+      WH_ID,
+      'order-1',
+    );
+
+    expect(outcome).toEqual({ reserved: true });
+    expect(reserveSpy.mock.calls.map((call) => [call[1], call[3]])).toEqual([
+      ['sku-a', 3],
+      ['sku-b', 1],
+    ]);
+    expect(reserveSpy.mock.calls[0]![2]).toBe(WH_ID);
+    expect(reserveSpy.mock.calls[0]![4]).toBe('order-1');
+    const sql = (tx.$queryRaw.mock.calls[0]![0] as unknown as TemplateStringsArray).join(' ');
+    expect(sql).toMatch(/ORDER BY sku_id/);
+    expect(sql).toMatch(/FOR UPDATE/);
+  });
+
+  it('reserves nothing when one SKU is short and reports only the shortfalls', async () => {
+    const { service, tx } = createHarness();
+    const reserveSpy = vi.spyOn(service, 'reserveWithin').mockResolvedValue(undefined);
+    tx.$queryRaw.mockImplementationOnce(async () => [
+      { id: 'inv-a', sku_id: 'sku-a', on_hand: 5, reserved: 1 },
+      { id: 'inv-b', sku_id: 'sku-b', on_hand: 1, reserved: 1 },
+    ]);
+
+    const outcome = await service.reserveOrderIfAvailable(
+      tx as never,
+      [{ skuId: 'sku-a', quantity: 2 }, { skuId: 'sku-b', quantity: 1 }],
+      WH_ID,
+      'order-1',
+    );
+
+    expect(outcome).toEqual({
+      reserved: false,
+      shortfalls: [{ skuId: 'sku-b', available: 0, requested: 1 }],
+    });
+    expect(reserveSpy).not.toHaveBeenCalled();
+  });
+
+  it('treats a SKU with no inventory record as zero available', async () => {
+    const { service, tx } = createHarness();
+    const reserveSpy = vi.spyOn(service, 'reserveWithin').mockResolvedValue(undefined);
+    tx.$queryRaw.mockImplementationOnce(async () => []);
+
+    const outcome = await service.reserveOrderIfAvailable(
+      tx as never,
+      [{ skuId: 'missing-sku', quantity: 1 }],
+      WH_ID,
+      'order-1',
+    );
+
+    expect(outcome).toEqual({
+      reserved: false,
+      shortfalls: [{ skuId: 'missing-sku', available: 0, requested: 1 }],
+    });
+    expect(reserveSpy).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing for an order with no physical requirements', async () => {
+    const { service, tx } = createHarness();
+    const reserveSpy = vi.spyOn(service, 'reserveWithin').mockResolvedValue(undefined);
+
+    const outcome = await service.reserveOrderIfAvailable(tx as never, [], WH_ID, 'order-1');
+
+    expect(outcome).toEqual({ reserved: true });
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+    expect(reserveSpy).not.toHaveBeenCalled();
   });
 });
