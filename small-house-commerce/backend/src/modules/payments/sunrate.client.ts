@@ -44,8 +44,12 @@ export interface WalletOrderInput {
   paymentMethod: 'gcash' | 'bpi';
   frontURL: string;
   backURL: string;
-  /** H5 = mobile browser, WEB = PC browser (SUNRATE v5 tradeFrom). */
-  tradeFrom: 'H5' | 'WEB';
+  /**
+   * H5 = mobile browser, WEB = PC browser, QRCODE = show a QR on our own
+   * page (SUNRATE v5 tradeFrom). QRCODE is used when the shopper is inside
+   * an in-app browser, where the H5 page cannot open the GCash app.
+   */
+  tradeFrom: 'H5' | 'WEB' | 'QRCODE';
   /** The shopper's address, as the gateway's risk check wants it. */
   userIP: string;
   /** The order id, so the gateway can group a shopper's attempts. */
@@ -111,7 +115,11 @@ export class SunrateClient {
     return { paySession };
   }
 
-  async createWalletOrder(input: WalletOrderInput): Promise<{ payUrl: string }> {
+  async createWalletOrder(input: WalletOrderInput): Promise<{
+    payUrl?: string;
+    qrImageUrl?: string;
+    codeUrl?: string;
+  }> {
     const body = this.signedRequest({
       paymentMethod: input.paymentMethod,
       consumerArea: 'PH',
@@ -136,6 +144,14 @@ export class SunrateClient {
       userID: input.userID,
     });
     const result = await this.post('/api/v5/createorder', body);
+    if (input.tradeFrom === 'QRCODE') {
+      // Production probe 2026-12-30: QRCODE answers with code_url and
+      // image_url (Alipay+ QR image) and no payUrl.
+      const qrImageUrl = stringField(result.parameter, 'image_url');
+      if (!qrImageUrl) throw new SunrateGatewayError('EMPTY', 'createorder returned no qr image');
+      const codeUrl = stringField(result.parameter, 'code_url');
+      return { qrImageUrl, ...(codeUrl ? { codeUrl } : {}) };
+    }
     const payUrl = stringField(result.parameter, 'payUrl');
     if (!payUrl) throw new SunrateGatewayError('EMPTY', 'createorder returned no payUrl');
     return { payUrl };
@@ -203,6 +219,15 @@ export class SunrateClient {
     return payload;
   }
 }
+
+export const isOfficialSunrateQrImageUrl = (url: string): boolean => {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && parsed.hostname === 'qr.alipayplus.com';
+  } catch {
+    return false;
+  }
+};
 
 export const isOfficialSunratePayUrl = (url: string): boolean => {
   try {

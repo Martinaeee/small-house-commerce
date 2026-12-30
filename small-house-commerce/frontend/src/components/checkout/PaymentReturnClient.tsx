@@ -15,6 +15,12 @@ const FIRST_POLL_MS = 1_000;
 const MAX_POLL_MS = 5_000;
 /** After a minute the page stops asking and points at self-service. */
 const POLL_DEADLINE_MS = 60_000;
+/**
+ * A QR payment is scanned in the GCash app while the shopper switches apps;
+ * the gateway keeps the order open for about ten minutes, so the page keeps
+ * checking for that long instead of stopping at one minute.
+ */
+const QR_POLL_DEADLINE_MS = 10 * 60_000;
 
 type ViewState = "LOADING" | "PENDING" | "PAID" | "FAILED" | "CANCELLED" | "MISSING";
 
@@ -69,7 +75,8 @@ export function PaymentReturnClient({ orderNumber }: { orderNumber: string }) {
           return;
         }
         setView("PENDING");
-        if (Date.now() - startedAt >= POLL_DEADLINE_MS) {
+        const deadline = answer.qrImageUrl ? QR_POLL_DEADLINE_MS : POLL_DEADLINE_MS;
+        if (Date.now() - startedAt >= deadline) {
           setTimedOut(true);
           return;
         }
@@ -263,17 +270,53 @@ export function PaymentReturnClient({ orderNumber }: { orderNumber: string }) {
     );
   }
 
-  // Pending: the card form (when there is one) and the waiting copy.
+  // Pending: the QR code or the card form (when there is one) and the
+  // waiting copy.
+  const qrImageUrl = status?.qrImageUrl ?? null;
   return (
     <div className="mx-auto flex max-w-[600px] flex-col items-center gap-4 px-4 py-16 text-center">
       <h1 className="text-2xl font-semibold text-ink">
-        {timedOut ? "We&apos;re still waiting for your payment" : "Checking your payment…"}
+        {qrImageUrl !== null
+          ? "Scan to pay with GCash"
+          : timedOut
+            ? "We&apos;re still waiting for your payment"
+            : "Checking your payment…"}
       </h1>
       <p className="text-ink-secondary">
-        {timedOut
-          ? "This can take a few minutes. Your order is saved — you can also track it below."
-          : "Please keep this page open. Do not pay twice for the same order."}
+        {qrImageUrl !== null
+          ? timedOut
+            ? "This can take a few minutes. Your order is saved — you can also track it below."
+            : "Use the GCash app to scan or upload the QR code below."
+          : timedOut
+            ? "This can take a few minutes. Your order is saved — you can also track it below."
+            : "Please keep this page open. Do not pay twice for the same order."}
       </p>
+      {qrImageUrl !== null && (
+        <div
+          data-testid="payment-qr-card"
+          className="w-full rounded-lg border border-border bg-card p-6"
+        >
+          {/* The QR image is hosted by the gateway's official QR host. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={qrImageUrl}
+            alt="GCash payment QR code"
+            data-testid="payment-qr"
+            width={220}
+            height={220}
+            className="mx-auto h-[220px] w-[220px]"
+          />
+          <p className="mt-4 text-sm text-ink-secondary">
+            Open the GCash app, tap{" "}
+            <span className="font-semibold text-ink">Scan QR</span>, then upload this QR
+            code from your gallery — or scan it with another phone.
+          </p>
+          <p className="mt-2 text-xs text-ink-muted">
+            Screenshot this QR code so you can upload it in GCash. Keep this page open —
+            we&apos;ll confirm your payment automatically.
+          </p>
+        </div>
+      )}
       {error !== null && (
         <p role="status" data-testid="payment-status-error" className="text-sm text-sale">
           {error}

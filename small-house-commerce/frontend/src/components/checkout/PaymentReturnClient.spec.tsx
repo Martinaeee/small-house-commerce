@@ -84,6 +84,36 @@ describe("PaymentReturnClient", () => {
     expect(purchasePayloadMock.stored).toHaveLength(0);
   });
 
+  it("shows the GCash QR code while a QR payment is pending", async () => {
+    apiMock.getPaymentStatus.mockResolvedValue({
+      ...STATUS,
+      qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+    });
+    render(<PaymentReturnClient orderNumber="PH100030" />);
+
+    const qr = await screen.findByTestId("payment-qr");
+    expect(qr).toHaveAttribute("src", "https://qr.alipayplus.com/showQrImage?code=x");
+    expect(screen.getByText(/Scan to pay with GCash/i)).toBeInTheDocument();
+    expect(screen.getByText(/upload this QR code from your gallery/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("purchase-tracking")).toBeNull();
+  });
+
+  it("hides the QR code once the payment is verified", async () => {
+    apiMock.getPaymentStatus.mockResolvedValue({
+      ...STATUS,
+      paymentStatus: "PAID",
+      attemptStatus: "SUCCEEDED",
+      value: 199,
+      items: [],
+      metaConsent: false,
+      qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+    });
+    render(<PaymentReturnClient orderNumber="PH100030" />);
+
+    expect(await screen.findByText(/Payment received/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("payment-qr")).toBeNull();
+  });
+
   it("shows the paid state and clears the cart once the server says paid", async () => {
     apiMock.getPaymentStatus.mockResolvedValue({
       ...STATUS,

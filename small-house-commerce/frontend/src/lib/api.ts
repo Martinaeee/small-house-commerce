@@ -52,6 +52,8 @@ export interface OrderPaymentHandle {
   env: "test" | "production";
   paySession?: string;
   payUrl?: string;
+  /** A QR payment shows this image on the payment page instead of redirecting. */
+  qrImageUrl?: string;
 }
 
 /** What the server says about the payment of one order. */
@@ -61,6 +63,8 @@ export interface PaymentStatusResponse {
   attemptStatus: string | null;
   /** The gateway environment of the attempt; the card SDK needs it. */
   env: string | null;
+  /** Present while a QR payment is pending: the image to show on this page. */
+  qrImageUrl?: string;
   paidAt?: string;
   amount: number;
   currency: string;

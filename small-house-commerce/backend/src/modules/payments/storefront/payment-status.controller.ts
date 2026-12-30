@@ -7,6 +7,7 @@ import {
   PAYMENT_CAPABILITY_COOKIE,
   PaymentCapabilityService,
 } from '../payment-capability.service.js';
+import { readStoredSession } from '../payments.service.js';
 
 /**
  * What the payment return page needs to know. It never carries customer or
@@ -22,6 +23,11 @@ export interface PaymentStatusResponse {
    * it to mount the right SDK; it is never guessed on the client.
    */
   env: string | null;
+  /**
+   * The gateway's QR image while a QR payment is pending. The payment page
+   * shows it instead of redirecting to the wallet's H5 page.
+   */
+  qrImageUrl?: string;
   paidAt?: string;
   amount: number;
   currency: string;
@@ -88,6 +94,11 @@ export class PaymentStatusController {
       currency: attempt?.currency ?? 'PHP',
       ...(payment?.paidAt ? { paidAt: payment.paidAt.toISOString() } : {}),
     };
+
+    if (!cancelled && order.paymentStatus !== 'PAID' && attempt?.status === 'PENDING') {
+      const stored = readStoredSession(attempt.lastResult);
+      if (stored?.qrImageUrl) body.qrImageUrl = stored.qrImageUrl;
+    }
 
     if (!cancelled && order.paymentStatus === 'PAID') {
       // The browser fires the Purchase event from these server-side facts:

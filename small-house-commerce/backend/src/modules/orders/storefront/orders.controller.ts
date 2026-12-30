@@ -182,6 +182,7 @@ export class StorefrontOrdersController {
           env: session.env,
           ...(session.paySession ? { paySession: session.paySession } : {}),
           ...(session.payUrl ? { payUrl: session.payUrl } : {}),
+          ...(session.qrImageUrl ? { qrImageUrl: session.qrImageUrl } : {}),
         },
       };
     } catch (error) {

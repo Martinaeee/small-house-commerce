@@ -209,6 +209,89 @@ describe('PaymentsService.initiateGatewaySession', () => {
     });
   });
 
+  it('uses a QR code instead of a redirect for an in-app browser wallet checkout', async () => {
+    const bodies: Array<Record<string, string>> = [];
+    const fetchImpl = (async (_url: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body) as Record<string, string>);
+      return new Response(
+        JSON.stringify({
+          respCode: '00',
+          parameter: {
+            code_url: 'https://qr.alipayplus.com/code/x',
+            image_url: 'https://qr.alipayplus.com/showQrImage?code=x',
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+    const { service, update } = harness({ fetchImpl, attempt: { channel: 'gcash' } });
+
+    const session = await service.initiateGatewaySession('PH100030', {
+      userIp: '1.2.3.4',
+      // Facebook in-app browser on Android: the H5 page cannot open the
+      // GCash app from this WebView and falls back to the Play Store.
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 [FBAN/FB4A;FBAV/490.0.0.0;]',
+    });
+
+    expect(bodies[0]).toMatchObject({ tradeFrom: 'QRCODE', osType: 'ANDROID' });
+    expect(session).toEqual({
+      attemptId: 'attempt-1',
+      channel: 'gcash',
+      env: 'test',
+      qrImageUrl: 'https://qr.alipayplus.com/showQrImage?code=x',
+    });
+    expect(update.mock.calls[0]![0].data.lastResult.session.qrImageUrl).toBe(
+      'https://qr.alipayplus.com/showQrImage?code=x',
+    );
+    expect(update.mock.calls[0]![0].data.lastResult.session.codeUrl).toBe(
+      'https://qr.alipayplus.com/code/x',
+    );
+  });
+
+  it('keeps the H5 redirect for a normal mobile browser', async () => {
+    const bodies: Array<Record<string, string>> = [];
+    const fetchImpl = (async (_url: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body) as Record<string, string>);
+      return new Response(
+        JSON.stringify({
+          respCode: '00',
+          parameter: { payUrl: 'https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html' },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+    const { service } = harness({ fetchImpl, attempt: { channel: 'gcash' } });
+
+    await service.initiateGatewaySession('PH100030', {
+      userIp: '1.2.3.4',
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+    });
+
+    expect(bodies[0]).toMatchObject({ tradeFrom: 'H5', osType: 'ANDROID' });
+  });
+
+  it('marks the attempt UNKNOWN when a QR image is not on the allow list', async () => {
+    const fetchImpl = okFetch({
+      respCode: '00',
+      respMsg: 'success',
+      parameter: { image_url: 'https://evil.example.com/qr.png' },
+    });
+    const { service, update } = harness({
+      fetchImpl,
+      attempt: { channel: 'gcash' },
+    });
+
+    await expect(
+      service.initiateGatewaySession('PH100030', {
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 [FBAN/FBIOS;FBAV/490.0.0.0;]',
+      }),
+    ).rejects.toMatchObject({ status: 502, message: 'GATEWAY_INITIATION_FAILED' });
+    expect(update.mock.calls[0]![0].data.status).toBe('UNKNOWN');
+  });
+
   it('returns the stored session instead of calling the gateway twice', async () => {
     const fetchImpl = vi.fn();
     const { service } = harness({

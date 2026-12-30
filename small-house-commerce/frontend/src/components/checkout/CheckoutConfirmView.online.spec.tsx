@@ -289,6 +289,30 @@ describe("CheckoutConfirmView online payment", () => {
     expect(sessionStorage.getItem("luwag_pay_session")).toBeNull();
   });
 
+  it("waits on the payment page with the QR image instead of redirecting to the wallet page", async () => {
+    apiMock.createOrder.mockResolvedValue({
+      orderNumber: "PH3007",
+      orderStatus: "NEW",
+      confirmationStatus: "UNCONFIRMED",
+      grandTotal: 100,
+      payment: {
+        attemptId: "attempt-7",
+        channel: "gcash",
+        env: "production",
+        qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+      },
+    });
+    render(<CheckoutConfirmView skuId="sku-red-small" qty="1" slug="chair" />);
+
+    await userEvent.setup().click(await screen.findByTestId("confirm-place-order"));
+
+    await waitFor(() =>
+      expect(routerMock.push).toHaveBeenCalledWith("/payment-return/PH3007"),
+    );
+    expect(assignMock).not.toHaveBeenCalled();
+    expect(readPaymentSession()).toBeNull();
+  });
+
   it("waits on the payment page when the attempt has no session yet", async () => {
     apiMock.createOrder.mockResolvedValue({
       orderNumber: "PH3003",

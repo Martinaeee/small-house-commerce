@@ -125,6 +125,69 @@ describe('GET /payments/status', () => {
     }
   });
 
+  it('returns the QR image of a pending QR payment so the page can show it', async () => {
+    const { instance } = await app({
+      order: order({
+        sunrateAttempts: [
+          {
+            id: 'attempt-1',
+            status: 'PENDING',
+            env: 'production',
+            currency: 'PHP',
+            amount: new Prisma.Decimal('199.00'),
+            lastResult: {
+              session: {
+                qrImageUrl: 'https://qr.alipayplus.com/showQrImage?code=x',
+                codeUrl: 'https://qr.alipayplus.com/code/x',
+              },
+            },
+          },
+        ],
+      }),
+    });
+    try {
+      const response = await request(instance.getHttpServer())
+        .get('/payments/status')
+        .set('Cookie', cookieFor('PH100030'));
+
+      expect(response.status).toBe(200);
+      expect(response.body.qrImageUrl).toBe('https://qr.alipayplus.com/showQrImage?code=x');
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('never returns a QR image once the payment is paid', async () => {
+    const { instance } = await app({
+      order: order({
+        paymentStatus: 'PAID',
+        payments: [{ id: 'pay-1', status: 'PAID', paidAt: new Date('2026-11-20T08:00:00Z') }],
+        sunrateAttempts: [
+          {
+            id: 'attempt-1',
+            status: 'SUCCEEDED',
+            env: 'production',
+            currency: 'PHP',
+            amount: new Prisma.Decimal('199.00'),
+            lastResult: {
+              session: { qrImageUrl: 'https://qr.alipayplus.com/showQrImage?code=x' },
+            },
+          },
+        ],
+      }),
+    });
+    try {
+      const response = await request(instance.getHttpServer())
+        .get('/payments/status')
+        .set('Cookie', cookieFor('PH100030'));
+
+      expect(response.status).toBe(200);
+      expect(response.body.qrImageUrl).toBeUndefined();
+    } finally {
+      await instance.close();
+    }
+  });
+
   it('adds the purchase facts once the payment is verified as paid', async () => {
     const { instance } = await app({
       order: order({

@@ -2,16 +2,22 @@ import { HttpException, Injectable, Logger, NotFoundException } from '@nestjs/co
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { Prisma, type SunratePaymentAttempt } from '../../generated/prisma/client.js';
-import { SunrateClient, SunrateGatewayError, isOfficialSunratePayUrl } from './sunrate.client.js';
+import {
+  SunrateClient,
+  SunrateGatewayError,
+  isOfficialSunratePayUrl,
+  isOfficialSunrateQrImageUrl,
+} from './sunrate.client.js';
 import { readSunrateConfig } from './sunrate.config.js';
 
-/** What the shopper needs to pay: the card session or the wallet pay url. */
+/** What the shopper needs to pay: the card session, the wallet url or the QR image. */
 export interface GatewaySession {
   attemptId: string;
   channel: string;
   env: string;
   paySession?: string;
   payUrl?: string;
+  qrImageUrl?: string;
 }
 
 const asObject = (value: Prisma.JsonValue | null | undefined): Record<string, unknown> =>
@@ -20,20 +26,27 @@ const asObject = (value: Prisma.JsonValue | null | undefined): Record<string, un
     : {};
 
 /** The session a previous initiation stored on the attempt, if any. */
-const readStoredSession = (
+export const readStoredSession = (
   lastResult: Prisma.JsonValue | null | undefined,
-): { paySession?: string; payUrl?: string } | null => {
+): { paySession?: string; payUrl?: string; qrImageUrl?: string; codeUrl?: string } | null => {
   const session = asObject(lastResult).session;
   if (!session || typeof session !== 'object' || Array.isArray(session)) return null;
   const record = session as Record<string, unknown>;
-  const paySession =
-    typeof record.paySession === 'string' && record.paySession.length > 0
-      ? record.paySession
+  const stringOf = (key: string): string | undefined =>
+    typeof record[key] === 'string' && (record[key] as string).length > 0
+      ? (record[key] as string)
       : undefined;
-  const payUrl =
-    typeof record.payUrl === 'string' && record.payUrl.length > 0 ? record.payUrl : undefined;
-  if (!paySession && !payUrl) return null;
-  return { ...(paySession ? { paySession } : {}), ...(payUrl ? { payUrl } : {}) };
+  const paySession = stringOf('paySession');
+  const payUrl = stringOf('payUrl');
+  const qrImageUrl = stringOf('qrImageUrl');
+  const codeUrl = stringOf('codeUrl');
+  if (!paySession && !payUrl && !qrImageUrl) return null;
+  return {
+    ...(paySession ? { paySession } : {}),
+    ...(payUrl ? { payUrl } : {}),
+    ...(qrImageUrl ? { qrImageUrl } : {}),
+    ...(codeUrl ? { codeUrl } : {}),
+  };
 };
 
 /**
@@ -60,11 +73,30 @@ const osTypeOf = (
 };
 
 /**
- * SUNRATE validates tradeFrom against osType: H5 is a mobile browser and WEB
- * is a PC browser (production rejects H5 with a desktop osType).
+ * In-app browsers (Facebook, Messenger, Instagram, TikTok, ...) on Android
+ * load pages in a WebView that cannot hand a `gcash://` deep link to the
+ * installed app. GCash's H5 page then falls back to the Play Store even when
+ * the app is installed, so those sessions get a QR code on our own page.
  */
-const tradeFromOf = (osType: ReturnType<typeof osTypeOf>): 'H5' | 'WEB' =>
-  osType === 'IOS' || osType === 'ANDROID' ? 'H5' : 'WEB';
+const IN_APP_BROWSER_PATTERN =
+  /fban|fbav|fbios|fb_iab|instagram|messenger|micromessenger|line\/|tiktok|bytedancewebview|musical_ly|twitter|snapchat|linkedinapp|;\s*wv\)|gsa\//i;
+
+export const isInAppBrowser = (userAgent: string | null | undefined): boolean =>
+  IN_APP_BROWSER_PATTERN.test(String(userAgent ?? ''));
+
+/**
+ * SUNRATE validates tradeFrom against osType: H5 is a mobile browser and WEB
+ * is a PC browser (production rejects H5 with a desktop osType). Mobile
+ * in-app browsers use QRCODE instead, because H5 cannot open the wallet app
+ * from inside their WebView.
+ */
+const tradeFromOf = (
+  osType: ReturnType<typeof osTypeOf>,
+  userAgent: string | null | undefined,
+): 'H5' | 'WEB' | 'QRCODE' => {
+  if (osType !== 'IOS' && osType !== 'ANDROID') return 'WEB';
+  return isInAppBrowser(userAgent) ? 'QRCODE' : 'H5';
+};
 
 /**
  * Drives the SUNRATE payment session for an order (design 2026-11-20).
@@ -99,7 +131,14 @@ export class PaymentsService {
 
     const handle = { attemptId: attempt.id, channel: attempt.channel, env: attempt.env };
     const stored = readStoredSession(attempt.lastResult);
-    if (attempt.status === 'PENDING' && stored) return { ...handle, ...stored };
+    if (attempt.status === 'PENDING' && stored) {
+      return {
+        ...handle,
+        ...(stored.paySession ? { paySession: stored.paySession } : {}),
+        ...(stored.payUrl ? { payUrl: stored.payUrl } : {}),
+        ...(stored.qrImageUrl ? { qrImageUrl: stored.qrImageUrl } : {}),
+      };
+    }
     if (attempt.status === 'UNKNOWN') {
       // The gateway may or may not have accepted the request. Opening a
       // second session for the same order number could be paid twice, so the
@@ -118,7 +157,7 @@ export class PaymentsService {
     const backURL = `${cfg.publicBaseUrl}/api/v1/payments/sunrate/notify`;
     const amount = attempt.amount.toFixed(2);
 
-    let session: { paySession?: string; payUrl?: string };
+    let session: { paySession?: string; payUrl?: string; qrImageUrl?: string; codeUrl?: string };
     const osType = osTypeOf(options.userAgent);
     try {
       session =
@@ -143,7 +182,7 @@ export class PaymentsService {
               paymentMethod: attempt.channel as 'gcash' | 'bpi',
               frontURL,
               backURL,
-              tradeFrom: tradeFromOf(osType),
+              tradeFrom: tradeFromOf(osType, options.userAgent),
               userIP: options.userIp || '127.0.0.1',
               userID: attempt.orderId,
               osType,
@@ -155,6 +194,11 @@ export class PaymentsService {
     if (session.payUrl && !isOfficialSunratePayUrl(session.payUrl)) {
       // A pay url on a host we do not trust is never shown to a shopper.
       throw await this.failInitiation(attempt, orderNumber, new Error('pay_url_not_allowed'));
+    }
+    if (session.qrImageUrl && !isOfficialSunrateQrImageUrl(session.qrImageUrl)) {
+      // The QR image is shown on our own page; only the gateway's official
+      // QR host is allowed.
+      throw await this.failInitiation(attempt, orderNumber, new Error('qr_image_url_not_allowed'));
     }
 
     await this.prisma.sunratePaymentAttempt.update({
@@ -171,7 +215,12 @@ export class PaymentsService {
       },
     });
 
-    return { ...handle, ...session };
+    return {
+      ...handle,
+      ...(session.paySession ? { paySession: session.paySession } : {}),
+      ...(session.payUrl ? { payUrl: session.payUrl } : {}),
+      ...(session.qrImageUrl ? { qrImageUrl: session.qrImageUrl } : {}),
+    };
   }
 
   /**

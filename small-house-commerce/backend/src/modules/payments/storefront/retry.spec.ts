@@ -59,7 +59,14 @@ async function app(options: { order?: Record<string, unknown> } = {}) {
     },
   };
   const payments = {
-    initiateGatewaySession: vi.fn(async () => ({
+    initiateGatewaySession: vi.fn(async (): Promise<{
+      attemptId: string;
+      channel: string;
+      env: string;
+      payUrl?: string;
+      qrImageUrl?: string;
+      paySession?: string;
+    }> => ({
       attemptId: 'attempt-2',
       channel: 'gcash',
       env: 'test',
@@ -120,6 +127,31 @@ describe('POST /payments/retry', () => {
       expect(created[0]!.status).toBe('CREATING');
       // The consent flag survives, so the Purchase event can still be sent.
       expect((created[0]!.lastResult as Record<string, unknown>).metaConsent).toBe(true);
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('answers a QR retry with the QR image instead of a redirect url', async () => {
+    const { instance, payments } = await app();
+    payments.initiateGatewaySession.mockResolvedValueOnce({
+      attemptId: 'attempt-2',
+      channel: 'gcash',
+      env: 'production',
+      qrImageUrl: 'https://qr.alipayplus.com/showQrImage?code=x',
+    });
+    try {
+      const response = await request(instance.getHttpServer())
+        .post('/payments/retry')
+        .set('Cookie', cookieFor(new PaymentCapabilityService(new ConfigService({ jwt: { secret: SECRET } }))));
+
+      expect(response.status).toBe(201);
+      expect(response.body.payment).toEqual({
+        attemptId: 'attempt-2',
+        channel: 'gcash',
+        env: 'production',
+        qrImageUrl: 'https://qr.alipayplus.com/showQrImage?code=x',
+      });
     } finally {
       await instance.close();
     }

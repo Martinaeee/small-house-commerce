@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { SunrateClient, isOfficialSunratePayUrl } from './sunrate.client.js';
+import {
+  SunrateClient,
+  isOfficialSunratePayUrl,
+  isOfficialSunrateQrImageUrl,
+} from './sunrate.client.js';
 import { signFields } from './sunrate.signature.js';
 import type { SunrateConfig } from './sunrate.config.js';
 
@@ -89,6 +93,56 @@ describe('SunrateClient', () => {
     expect(captured.body.signature).toBe(signFields(captured.body, cfg.signKey));
   });
 
+  it('creates a QRCODE wallet order and returns the QR image instead of a pay url', async () => {
+    const client = clientWith((url, init) => {
+      (clientWith as unknown as { _captured?: unknown })._captured = { url, body: JSON.parse(init.body) };
+      return {
+        respCode: '00',
+        parameter: {
+          code_url: 'https://qr.alipayplus.com/code/abc',
+          image_url: 'https://qr.alipayplus.com/showQrImage?code=abc',
+        },
+      };
+    });
+    const out = await client.createWalletOrder({
+      orderNum: 'AT-0001',
+      amount: '100.00',
+      currency: 'PHP',
+      paymentMethod: 'gcash',
+      frontURL: cardInput.frontURL,
+      backURL: cardInput.backURL,
+      userIP: '1.2.3.4',
+      userID: 'order-1',
+      tradeFrom: 'QRCODE',
+      osType: 'ANDROID',
+    });
+    expect(out).toEqual({
+      qrImageUrl: 'https://qr.alipayplus.com/showQrImage?code=abc',
+      codeUrl: 'https://qr.alipayplus.com/code/abc',
+    });
+    const captured = (clientWith as unknown as { _captured?: { url: string; body: Record<string, string> } })._captured!;
+    expect(captured.body.tradeFrom).toBe('QRCODE');
+    expect(captured.body.paymentMethod).toBe('gcash');
+  });
+
+  it('rejects a QRCODE answer without a QR image', async () => {
+    const client = clientWith(() => ({ respCode: '00', parameter: { code_url: 'x' } }));
+    await expect(
+      client.createWalletOrder({
+        orderNum: 'AT-0001',
+        amount: '100.00',
+        currency: 'PHP',
+        paymentMethod: 'gcash',
+        frontURL: cardInput.frontURL,
+        backURL: cardInput.backURL,
+        userIP: '1.2.3.4',
+        userID: 'order-1',
+        tradeFrom: 'QRCODE',
+        osType: 'ANDROID',
+      }),
+    ).rejects.toMatchObject({ respCode: 'EMPTY' });
+  });
+
   it('queries an order with its original paymentMethod and returns respCode', async () => {
     const client = clientWith((url, init) => {
       (clientWith as unknown as { _captured?: unknown })._captured = { url, body: JSON.parse(init.body) };
@@ -176,5 +230,18 @@ describe('isOfficialSunratePayUrl', () => {
   it('keeps rejecting a foreign host', () => {
     expect(isOfficialSunratePayUrl('https://evil.example.com/pay')).toBe(false);
     expect(isOfficialSunratePayUrl('http://psp.ac.alipay.com/x')).toBe(false);
+  });
+});
+
+describe('isOfficialSunrateQrImageUrl', () => {
+  it('accepts the Alipay+ QR image host the gateway answers with', () => {
+    // Production probe 2026-12-30: tradeFrom=QRCODE for GCash answers with
+    // image_url on qr.alipayplus.com.
+    expect(isOfficialSunrateQrImageUrl('https://qr.alipayplus.com/showQrImage?code=abc')).toBe(true);
+  });
+
+  it('rejects any other host or a non-https url', () => {
+    expect(isOfficialSunrateQrImageUrl('https://evil.example.com/showQrImage?code=abc')).toBe(false);
+    expect(isOfficialSunrateQrImageUrl('http://qr.alipayplus.com/showQrImage?code=abc')).toBe(false);
   });
 });
