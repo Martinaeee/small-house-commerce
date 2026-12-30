@@ -1,5 +1,5 @@
-import { Controller, Get, Header, NotFoundException, Query, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import { Controller, Get, Header, NotFoundException, Query, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { readCookie } from '../../marketing/marketing-touch-cookies.js';
@@ -8,6 +8,7 @@ import {
   PaymentCapabilityService,
 } from '../payment-capability.service.js';
 import { readStoredSession } from '../payments.service.js';
+import { isOfficialSunrateQrImageUrl } from '../sunrate.client.js';
 
 /**
  * What the payment return page needs to know. It never carries customer or
@@ -42,6 +43,44 @@ const asObject = (value: Prisma.JsonValue | null | undefined): Record<string, un
     ? (value as Record<string, unknown>)
     : {};
 
+const QR_FETCH_TIMEOUT_MS = 10_000;
+const QR_CACHE_TTL_MS = 5 * 60_000;
+
+/** The gateway's data URL claims image/jpeg; trust the bytes instead. */
+const sniffImageType = (bytes: Buffer): string => {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50) return 'image/png';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
+  if (bytes.subarray(0, 4).toString('ascii') === 'GIF8') return 'image/gif';
+  return 'application/octet-stream';
+};
+
+/**
+ * Reads the QR image behind the gateway's image_url. Production evidence
+ * 2026-12-30: showQrImage answers with an HTML page whose only content is
+ * `<img src="data:image/jpeg;base64,...">`, so an <img> pointing at the
+ * gateway URL directly would show a broken image.
+ */
+export const readQrImage = async (
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ contentType: string; bytes: Buffer } | null> => {
+  const response = await fetchImpl(url, {
+    headers: { accept: 'image/*,*/*;q=0.8' },
+    signal: AbortSignal.timeout(QR_FETCH_TIMEOUT_MS),
+  });
+  if (!response.ok) return null;
+  const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+  if (contentType.startsWith('image/')) {
+    const bytes = Buffer.from(await response.arrayBuffer());
+    return { contentType, bytes };
+  }
+  const html = await response.text();
+  const match = html.match(/src=['"]data:image\/[a-zA-Z0-9.+-]+;base64,([A-Za-z0-9+/=]+)['"]/);
+  if (!match) return null;
+  const bytes = Buffer.from(match[1]!, 'base64');
+  return { contentType: sniffImageType(bytes), bytes };
+};
+
 /**
  * The payment state of one order, read through a capability cookie.
  *
@@ -52,6 +91,11 @@ const asObject = (value: Prisma.JsonValue | null | undefined): Record<string, un
  */
 @Controller('payments')
 export class PaymentStatusController {
+  private readonly qrCache = new Map<
+    string,
+    { contentType: string; bytes: Buffer; expiresAt: number }
+  >();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly capability: PaymentCapabilityService,
@@ -101,13 +145,65 @@ export class PaymentStatusController {
     }
 
     if (!cancelled && order.paymentStatus === 'PAID') {
-      // The browser fires the Purchase event from these server-side facts:
-      // the online flow never went through the COD purchase path, so this
-      // is the authoritative amount and item list for the event.
       body.value = amount;
       body.items = order.items.map((item) => ({ skuId: item.skuId, quantity: item.quantity }));
       body.metaConsent = asObject(attempt?.lastResult).metaConsent === true;
     }
     return body;
+  }
+
+  /**
+   * Serves the QR image of a pending QR payment. The capability cookie names
+   * the order; the gateway's image page is fetched server-side, cached for a
+   * few minutes and returned as an image the payment page can display.
+   */
+  @Get('qr-image')
+  async qrImage(
+    @Req() request: Request,
+    @Res() response: Response,
+    @Query('orderNumber') orderNumber?: string,
+  ): Promise<void> {
+    const token = readCookie(request.headers.cookie, PAYMENT_CAPABILITY_COOKIE);
+    const claimed = this.capability.read(token);
+    if (!claimed) throw new NotFoundException();
+    if (orderNumber && orderNumber.trim().toUpperCase() !== claimed.orderNumber) {
+      throw new NotFoundException();
+    }
+
+    const order = await this.prisma.order.findUnique({
+      where: { orderNumber: claimed.orderNumber },
+      include: { sunrateAttempts: { orderBy: { createdAt: 'desc' }, take: 1 } },
+    });
+    if (!order) throw new NotFoundException();
+    const attempt = order.sunrateAttempts[0] ?? null;
+    if (
+      order.orderStatus === 'CANCELLED' ||
+      order.paymentStatus === 'PAID' ||
+      attempt?.status !== 'PENDING'
+    ) {
+      throw new NotFoundException();
+    }
+    const stored = readStoredSession(attempt.lastResult);
+    if (!stored?.qrImageUrl || !isOfficialSunrateQrImageUrl(stored.qrImageUrl)) {
+      throw new NotFoundException();
+    }
+
+    let image = this.qrCache.get(stored.qrImageUrl);
+    if (!image || image.expiresAt <= Date.now()) {
+      let fetched: Awaited<ReturnType<typeof readQrImage>>;
+      try {
+        fetched = await readQrImage(stored.qrImageUrl);
+      } catch {
+        fetched = null;
+      }
+      if (!fetched) throw new NotFoundException();
+      image = { ...fetched, expiresAt: Date.now() + QR_CACHE_TTL_MS };
+      this.qrCache.set(stored.qrImageUrl, image);
+    }
+
+    response.setHeader('Content-Type', image.contentType);
+    response.setHeader('Cache-Control', 'private, max-age=300');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.send(image.bytes);
   }
 }

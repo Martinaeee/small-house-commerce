@@ -270,53 +270,96 @@ export function PaymentReturnClient({ orderNumber }: { orderNumber: string }) {
     );
   }
 
-  // Pending: the QR code or the card form (when there is one) and the
-  // waiting copy.
-  const qrImageUrl = status?.qrImageUrl ?? null;
+  // QR payment: the GCash-style page replaces the GCash H5 redirect (whose
+  // intermediate page sends normal mobile browsers to the App Store / Play
+  // Store). The shopper can open GCash directly or screenshot the QR and
+  // upload it from the gallery in GCash.
+  if (status?.qrImageUrl) {
+    // The gateway's image_url is an HTML page, so the backend serves the
+    // actual image bytes through the capability-protected proxy.
+    const qrImageSrc = `/api/v1/payments/qr-image?orderNumber=${encodeURIComponent(orderNumber)}`;
+    return (
+      <div className="-mt-6 bg-[#f1f3f6] pb-12" data-testid="gcash-qr-page">
+        <div className="bg-[#0b6ff2] px-4 py-5 text-center">
+          <span className="inline-flex items-center gap-2 text-[26px] font-bold tracking-[-0.02em] text-white">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full border-[3px] border-white text-[13px] font-extrabold"
+            >
+              G
+            </span>
+            GCash
+          </span>
+        </div>
+        <div className="mx-auto mt-4 w-full max-w-[420px] px-4">
+          <div
+            data-testid="payment-qr-card"
+            className="rounded-2xl bg-white px-5 py-7 text-center shadow-[0_8px_28px_rgba(15,23,42,0.10)]"
+          >
+            <h1 className="text-[19px] font-semibold leading-7 text-[#14213d]">
+              Securely complete the payment with your GCash app
+            </h1>
+            <a
+              href="gcash://"
+              data-testid="payment-open-gcash"
+              className="mt-5 inline-flex h-[52px] w-full items-center justify-center rounded-full bg-[#0b6ff2] text-[18px] font-semibold text-white transition hover:bg-[#095fd4]"
+            >
+              Open in GCash
+            </a>
+            <p className="mt-5 text-[15px] leading-6 text-[#3c4658]">
+              or Log in to GCash and scan this QR with the QR Scanner.
+            </p>
+            {/* The QR image is hosted by the gateway's official QR host. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={qrImageSrc}
+              alt="GCash payment QR code"
+              data-testid="payment-qr"
+              width={220}
+              height={220}
+              className="mx-auto mt-4 h-[220px] w-[220px]"
+            />
+            <p className="mt-4 text-sm leading-6 text-[#3c4658]">
+              <span className="font-semibold text-[#14213d]">On this phone:</span> screenshot
+              this QR first, tap{" "}
+              <span className="font-semibold text-[#14213d]">Open in GCash</span>, then in
+              GCash tap <span className="font-semibold text-[#14213d]">Scan QR</span> → upload
+              the screenshot from your gallery.
+            </p>
+            <p className="mt-2 text-xs leading-5 text-ink-muted">
+              On another phone: scan the QR with GCash&apos;s QR Scanner. Keep this page
+              open — we&apos;ll confirm your payment automatically.
+            </p>
+          </div>
+          <p className="mt-4 text-center text-xs text-ink-secondary">
+            Order {orderNumber}
+            {status.amount !== undefined ? ` · ₱${status.amount.toFixed(2)}` : ""}
+          </p>
+          {error !== null && (
+            <p
+              role="status"
+              data-testid="payment-status-error"
+              className="mt-2 text-center text-sm text-sale"
+            >
+              {error}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Pending: the card form (when there is one) and the waiting copy.
   return (
     <div className="mx-auto flex max-w-[600px] flex-col items-center gap-4 px-4 py-16 text-center">
       <h1 className="text-2xl font-semibold text-ink">
-        {qrImageUrl !== null
-          ? "Scan to pay with GCash"
-          : timedOut
-            ? "We&apos;re still waiting for your payment"
-            : "Checking your payment…"}
+        {timedOut ? "We&apos;re still waiting for your payment" : "Checking your payment…"}
       </h1>
       <p className="text-ink-secondary">
-        {qrImageUrl !== null
-          ? timedOut
-            ? "This can take a few minutes. Your order is saved — you can also track it below."
-            : "Use the GCash app to scan or upload the QR code below."
-          : timedOut
-            ? "This can take a few minutes. Your order is saved — you can also track it below."
-            : "Please keep this page open. Do not pay twice for the same order."}
+        {timedOut
+          ? "This can take a few minutes. Your order is saved — you can also track it below."
+          : "Please keep this page open. Do not pay twice for the same order."}
       </p>
-      {qrImageUrl !== null && (
-        <div
-          data-testid="payment-qr-card"
-          className="w-full rounded-lg border border-border bg-card p-6"
-        >
-          {/* The QR image is hosted by the gateway's official QR host. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={qrImageUrl}
-            alt="GCash payment QR code"
-            data-testid="payment-qr"
-            width={220}
-            height={220}
-            className="mx-auto h-[220px] w-[220px]"
-          />
-          <p className="mt-4 text-sm text-ink-secondary">
-            Open the GCash app, tap{" "}
-            <span className="font-semibold text-ink">Scan QR</span>, then upload this QR
-            code from your gallery — or scan it with another phone.
-          </p>
-          <p className="mt-2 text-xs text-ink-muted">
-            Screenshot this QR code so you can upload it in GCash. Keep this page open —
-            we&apos;ll confirm your payment automatically.
-          </p>
-        </div>
-      )}
       {error !== null && (
         <p role="status" data-testid="payment-status-error" className="text-sm text-sale">
           {error}

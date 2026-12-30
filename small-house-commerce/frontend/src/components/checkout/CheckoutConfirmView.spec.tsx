@@ -1050,11 +1050,11 @@ describe("CheckoutConfirmView auto placement", () => {
 
     await waitFor(() => expect(apiMock.createOrder).toHaveBeenCalledTimes(1));
     expect(routerMock.push).toHaveBeenCalledWith("/order-success/PH3101");
-    // No review screen is rendered and the submission never re-fires.
-    expect(screen.queryByTestId("confirm-heading")).toBeNull();
-    expect(
-      screen.getByTestId("confirm-place-order"),
-    ).toBeDisabled();
+    // The confirm page stays on screen while the order is placed (no extra
+    // "Starting your payment…" page), and the submission never re-fires.
+    expect(await screen.findByTestId("confirm-heading")).toHaveTextContent(
+      "Confirm Your Order",
+    );
     expect(apiMock.createOrder).toHaveBeenCalledTimes(1);
     expect(eventsMock.recordSubmitAttempt).toHaveBeenCalledTimes(1);
   });

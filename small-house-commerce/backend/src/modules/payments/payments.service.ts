@@ -73,29 +73,21 @@ const osTypeOf = (
 };
 
 /**
- * In-app browsers (Facebook, Messenger, Instagram, TikTok, ...) on Android
- * load pages in a WebView that cannot hand a `gcash://` deep link to the
- * installed app. GCash's H5 page then falls back to the Play Store even when
- * the app is installed, so those sessions get a QR code on our own page.
- */
-const IN_APP_BROWSER_PATTERN =
-  /fban|fbav|fbios|fb_iab|instagram|messenger|micromessenger|line\/|tiktok|bytedancewebview|musical_ly|twitter|snapchat|linkedinapp|;\s*wv\)|gsa\//i;
-
-export const isInAppBrowser = (userAgent: string | null | undefined): boolean =>
-  IN_APP_BROWSER_PATTERN.test(String(userAgent ?? ''));
-
-/**
  * SUNRATE validates tradeFrom against osType: H5 is a mobile browser and WEB
- * is a PC browser (production rejects H5 with a desktop osType). Mobile
- * in-app browsers use QRCODE instead, because H5 cannot open the wallet app
- * from inside their WebView.
+ * is a PC browser (production rejects H5 with a desktop osType).
+ *
+ * Mobile GCash always uses QRCODE instead of H5: GCash's H5 intermediate
+ * page (payments.gcash.com) sends any browser whose UA does not contain
+ * "gcash" to the App Store (iOS) or Play Store (Android) — production
+ * evidence 2026-12-30. The QR image is shown on our own payment page, so
+ * there is no store redirect and no GCash intermediate page.
  */
 const tradeFromOf = (
   osType: ReturnType<typeof osTypeOf>,
-  userAgent: string | null | undefined,
+  channel: string,
 ): 'H5' | 'WEB' | 'QRCODE' => {
   if (osType !== 'IOS' && osType !== 'ANDROID') return 'WEB';
-  return isInAppBrowser(userAgent) ? 'QRCODE' : 'H5';
+  return channel === 'gcash' ? 'QRCODE' : 'H5';
 };
 
 /**
@@ -182,7 +174,7 @@ export class PaymentsService {
               paymentMethod: attempt.channel as 'gcash' | 'bpi',
               frontURL,
               backURL,
-              tradeFrom: tradeFromOf(osType, options.userAgent),
+              tradeFrom: tradeFromOf(osType, attempt.channel),
               userIP: options.userIp || '127.0.0.1',
               userID: attempt.orderId,
               osType,

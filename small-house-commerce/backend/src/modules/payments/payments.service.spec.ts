@@ -152,7 +152,7 @@ describe('PaymentsService.initiateGatewaySession', () => {
     expect(updateArgs.data.status).toBe('UNKNOWN');
   });
 
-  it('carries the shopper address and device into the wallet request', async () => {
+  it('sends a mobile browser as H5 for a wallet other than GCash', async () => {
     const bodies: Array<Record<string, string>> = [];
     const fetchImpl = (async (_url: string, init: { body: string }) => {
       bodies.push(JSON.parse(init.body) as Record<string, string>);
@@ -166,7 +166,7 @@ describe('PaymentsService.initiateGatewaySession', () => {
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
     }) as unknown as typeof fetch;
-    const { service } = harness({ fetchImpl, attempt: { channel: 'gcash' } });
+    const { service } = harness({ fetchImpl, attempt: { channel: 'bpi' } });
 
     await service.initiateGatewaySession('PH100030', {
       userIp: '1.2.3.4',
@@ -209,7 +209,7 @@ describe('PaymentsService.initiateGatewaySession', () => {
     });
   });
 
-  it('uses a QR code instead of a redirect for an in-app browser wallet checkout', async () => {
+  it('uses a QR code for GCash in an in-app browser', async () => {
     const bodies: Array<Record<string, string>> = [];
     const fetchImpl = (async (_url: string, init: { body: string }) => {
       bodies.push(JSON.parse(init.body) as Record<string, string>);
@@ -249,27 +249,39 @@ describe('PaymentsService.initiateGatewaySession', () => {
     );
   });
 
-  it('keeps the H5 redirect for a normal mobile browser', async () => {
+  it('uses a QR code for GCash in a normal mobile browser too', async () => {
     const bodies: Array<Record<string, string>> = [];
     const fetchImpl = (async (_url: string, init: { body: string }) => {
       bodies.push(JSON.parse(init.body) as Record<string, string>);
       return new Response(
         JSON.stringify({
           respCode: '00',
-          parameter: { payUrl: 'https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html' },
+          parameter: {
+            code_url: '281666040096Hqpq7PQoG1kpig7QFgv1leW9',
+            image_url: 'https://qr.alipayplus.com/showQrImage?code=281666040096Hqpq7PQoG1kpig7QFgv1leW9',
+          },
         }),
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
     }) as unknown as typeof fetch;
     const { service } = harness({ fetchImpl, attempt: { channel: 'gcash' } });
 
-    await service.initiateGatewaySession('PH100030', {
+    // Production evidence 2026-12-30: GCash's H5 intermediate page sends any
+    // browser whose UA does not contain "gcash" to the App Store (iOS) or
+    // Play Store (Android), so mobile GCash uses QRCODE everywhere.
+    const session = await service.initiateGatewaySession('PH100030', {
       userIp: '1.2.3.4',
       userAgent:
-        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0.1 Mobile/15E148 Safari/604.1',
     });
 
-    expect(bodies[0]).toMatchObject({ tradeFrom: 'H5', osType: 'ANDROID' });
+    expect(bodies[0]).toMatchObject({ tradeFrom: 'QRCODE', osType: 'IOS' });
+    expect(session).toEqual({
+      attemptId: 'attempt-1',
+      channel: 'gcash',
+      env: 'test',
+      qrImageUrl: 'https://qr.alipayplus.com/showQrImage?code=281666040096Hqpq7PQoG1kpig7QFgv1leW9',
+    });
   });
 
   it('marks the attempt UNKNOWN when a QR image is not on the allow list', async () => {

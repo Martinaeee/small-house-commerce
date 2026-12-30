@@ -84,17 +84,27 @@ describe("PaymentReturnClient", () => {
     expect(purchasePayloadMock.stored).toHaveLength(0);
   });
 
-  it("shows the GCash QR code while a QR payment is pending", async () => {
+  it("shows the GCash-style QR page while a QR payment is pending", async () => {
     apiMock.getPaymentStatus.mockResolvedValue({
       ...STATUS,
       qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
     });
     render(<PaymentReturnClient orderNumber="PH100030" />);
 
-    const qr = await screen.findByTestId("payment-qr");
-    expect(qr).toHaveAttribute("src", "https://qr.alipayplus.com/showQrImage?code=x");
-    expect(screen.getByText(/Scan to pay with GCash/i)).toBeInTheDocument();
-    expect(screen.getByText(/upload this QR code from your gallery/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Securely complete the payment with your GCash app/i),
+    ).toBeInTheDocument();
+    const open = screen.getByTestId("payment-open-gcash");
+    expect(open).toHaveTextContent("Open in GCash");
+    expect(open).toHaveAttribute("href", "gcash://");
+    expect(screen.getByTestId("payment-qr")).toHaveAttribute(
+      "src",
+      "/api/v1/payments/qr-image?orderNumber=PH100030",
+    );
+    expect(
+      screen.getByText(/or Log in to GCash and scan this QR with the QR Scanner/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/upload the screenshot from your gallery/i)).toBeInTheDocument();
     expect(screen.queryByTestId("purchase-tracking")).toBeNull();
   });
 

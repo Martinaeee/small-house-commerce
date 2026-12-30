@@ -263,3 +263,147 @@ describe('GET /payments/status', () => {
     }
   });
 });
+
+const QR_URL = 'https://qr.alipayplus.com/showQrImage?code=x';
+
+function qrOrder(overrides: Record<string, unknown> = {}) {
+  return order({
+    sunrateAttempts: [
+      {
+        id: 'attempt-1',
+        status: 'PENDING',
+        env: 'production',
+        currency: 'PHP',
+        amount: new Prisma.Decimal('199.00'),
+        lastResult: { session: { qrImageUrl: QR_URL } },
+      },
+    ],
+    ...overrides,
+  });
+}
+
+describe('GET /payments/qr-image', () => {
+  it('serves the QR image the gateway wraps in an HTML page', async () => {
+    // Production evidence 2026-12-30: image_url answers with an HTML page
+    // whose only content is <img src="data:image/jpeg;base64,...">, so an
+    // <img> pointing at the gateway URL would show a broken image.
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        `<html><body><img src='data:image/jpeg;base64,${bytes.toString('base64')}'></body></html>`,
+        { status: 200, headers: { 'content-type': 'text/html;charset=UTF-8' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { instance } = await app({ order: qrOrder() });
+    try {
+      const response = await request(instance.getHttpServer())
+        .get('/payments/qr-image')
+        .query({ orderNumber: 'PH100030' })
+        .set('Cookie', cookieFor('PH100030'));
+
+      expect(response.status).toBe(200);
+      expect(response.headers['content-type']).toContain('image/jpeg');
+      expect(response.body).toEqual(bytes);
+      expect(fetchMock).toHaveBeenCalledWith(QR_URL, expect.anything());
+    } finally {
+      await instance.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('serves a raw image response as-is', async () => {
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(bytes, { status: 200, headers: { 'content-type': 'image/png' } })),
+    );
+    const { instance } = await app({ order: qrOrder() });
+    try {
+      const response = await request(instance.getHttpServer())
+        .get('/payments/qr-image')
+        .set('Cookie', cookieFor('PH100030'));
+
+      expect(response.status).toBe(200);
+      expect(response.headers['content-type']).toContain('image/png');
+      expect(response.body).toEqual(bytes);
+    } finally {
+      await instance.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never fetches without a capability cookie', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { instance } = await app({ order: qrOrder() });
+    try {
+      const response = await request(instance.getHttpServer()).get('/payments/qr-image');
+      expect(response.status).toBe(404);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      await instance.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never fetches a QR url outside the gateway host', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { instance } = await app({
+      order: order({
+        sunrateAttempts: [
+          {
+            id: 'attempt-1',
+            status: 'PENDING',
+            env: 'production',
+            currency: 'PHP',
+            amount: new Prisma.Decimal('199.00'),
+            lastResult: { session: { qrImageUrl: 'https://evil.example.com/qr.png' } },
+          },
+        ],
+      }),
+    });
+    try {
+      const response = await request(instance.getHttpServer())
+        .get('/payments/qr-image')
+        .set('Cookie', cookieFor('PH100030'));
+      expect(response.status).toBe(404);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      await instance.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never serves a QR image after the payment is paid', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { instance } = await app({
+      order: qrOrder({
+        paymentStatus: 'PAID',
+        payments: [{ id: 'pay-1', status: 'PAID', paidAt: new Date('2026-11-20T08:00:00Z') }],
+        sunrateAttempts: [
+          {
+            id: 'attempt-1',
+            status: 'SUCCEEDED',
+            env: 'production',
+            currency: 'PHP',
+            amount: new Prisma.Decimal('199.00'),
+            lastResult: { session: { qrImageUrl: QR_URL } },
+          },
+        ],
+      }),
+    });
+    try {
+      const response = await request(instance.getHttpServer())
+        .get('/payments/qr-image')
+        .set('Cookie', cookieFor('PH100030'));
+      expect(response.status).toBe(404);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      await instance.close();
+      vi.unstubAllGlobals();
+    }
+  });
+});

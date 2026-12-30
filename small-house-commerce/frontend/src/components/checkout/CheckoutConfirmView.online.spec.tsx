@@ -156,7 +156,7 @@ describe("CheckoutConfirmView online payment", () => {
     );
   });
 
-  it("auto-places a GCash order and redirects to the gateway without asking again", async () => {
+  it("auto-places a GCash order and opens the QR payment page without asking again", async () => {
     apiMock.createOrder.mockResolvedValue({
       orderNumber: "PH3007",
       orderStatus: "NEW",
@@ -166,7 +166,7 @@ describe("CheckoutConfirmView online payment", () => {
         attemptId: "attempt-7",
         channel: "gcash",
         env: "production",
-        payUrl: "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html",
+        qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
       },
     });
     render(
@@ -174,12 +174,13 @@ describe("CheckoutConfirmView online payment", () => {
     );
 
     await waitFor(() =>
-      expect(assignMock).toHaveBeenCalledWith(
-        "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html",
-      ),
+      expect(routerMock.push).toHaveBeenCalledWith("/payment-return/PH3007"),
     );
+    expect(assignMock).not.toHaveBeenCalled();
     expect(apiMock.createOrder.mock.calls[0]![0].paymentMethod).toBe("GCASH");
-    expect(screen.queryByTestId("confirm-heading")).toBeNull();
+    expect(await screen.findByTestId("confirm-heading")).toHaveTextContent(
+      "Pay with GCash",
+    );
   });
 
   it("auto-places the mobile drawer selection when the URL only carries auto=1", async () => {
@@ -200,15 +201,13 @@ describe("CheckoutConfirmView online payment", () => {
         attemptId: "attempt-8",
         channel: "gcash",
         env: "production",
-        payUrl: "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html",
+        qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
       },
     });
     render(<CheckoutConfirmView autoPlace />);
 
     await waitFor(() =>
-      expect(assignMock).toHaveBeenCalledWith(
-        "https://payments.gcash.com/gcash-ac-cashier-intermediate-web/h5.html",
-      ),
+      expect(routerMock.push).toHaveBeenCalledWith("/payment-return/PH3008"),
     );
     expect(apiMock.createOrder.mock.calls[0]![0].paymentMethod).toBe("GCASH");
   });

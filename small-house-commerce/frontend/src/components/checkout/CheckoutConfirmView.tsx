@@ -764,72 +764,6 @@ export function CheckoutConfirmView({
     );
   }
 
-  // auto=1 submission screen: the order is being placed without an extra
-  // review step, so this page only reports progress and the recovery states.
-  if (autoPlace) {
-    return (
-      <div className="mx-auto flex max-w-[560px] flex-col items-center gap-4 px-4 py-16 text-center">
-        <h1 className="text-2xl font-semibold text-ink">
-          {phase === "UNKNOWN"
-            ? "We couldn't confirm your order yet"
-            : error
-              ? "We couldn't place your order"
-              : isOnlinePayment
-                ? "Starting your payment…"
-                : "Placing your order…"}
-        </h1>
-        {error ? (
-          <p role="alert" data-testid="confirm-auto-error" className="text-sm text-sale">
-            {error}
-          </p>
-        ) : phase === "UNKNOWN" ? (
-          <p data-testid="confirm-unknown" className="text-sm text-ink-secondary">
-            It may already have gone through. Tap TRY AGAIN to check the same
-            attempt — you won&apos;t be charged twice.
-          </p>
-        ) : (
-          <p data-testid="confirm-auto-progress" className="text-sm text-ink-secondary">
-            {phase === "CONFIRMING"
-              ? "We're confirming your order. Please keep this page open — this can take a few seconds."
-              : isOnlinePayment
-                ? `Starting your ${paymentLabel} payment — this can take a few seconds.`
-                : "Sending your Cash on Delivery order — this can take a few seconds."}
-          </p>
-        )}
-        <div className="w-full">
-          <Button
-            onClick={() => void placeOrder()}
-            disabled={busy || promoChecking || (!error && phase !== "UNKNOWN")}
-            className="w-full"
-            data-testid="confirm-place-order"
-          >
-            {phase === "UNKNOWN" || error
-              ? "TRY AGAIN"
-              : phase === "CONFIRMING"
-                ? "Confirming your order…"
-                : "Placing order…"}
-          </Button>
-          {error || phase === "UNKNOWN" ? (
-            <Link href={editHref} className="mt-3 inline-block text-sm text-cta hover:underline">
-              Back to checkout
-            </Link>
-          ) : null}
-        </div>
-        {/* Headless promo validation: the code came from the form page and the
-            priced result must exist before the request is built, but this
-            submission screen shows no editable promo field. */}
-        <div hidden>
-          <PromoCodeField
-            subtotal={checkout.totals.subtotal}
-            initialCode={draft.promoCode ?? ""}
-            onApplied={setAppliedPromo}
-            onCheckingChange={setPromoChecking}
-          />
-        </div>
-      </div>
-    );
-  }
-
   const summaryUnits = checkout.lines.reduce((count, line) => count + line.quantity, 0);
   const totalLabel = paymentMethod === "COD" ? "Total (COD)" : "Total";
 
@@ -1070,7 +1004,13 @@ export function CheckoutConfirmView({
             <Button
               size="md"
               onClick={() => void placeOrder(true)}
-              disabled={busy || awaitingBuyNowResolution || promoChecking || paymentMethodClosed}
+              disabled={
+                busy ||
+                awaitingBuyNowResolution ||
+                promoChecking ||
+                paymentMethodClosed ||
+                (autoPlace && !error && phase !== "UNKNOWN")
+              }
               className="h-[52px] min-w-0 whitespace-normal px-2 text-[11px] uppercase leading-tight tracking-[0.01em] sm:text-xs"
               data-testid="confirm-contact-before-shipping"
             >
@@ -1080,7 +1020,7 @@ export function CheckoutConfirmView({
                   : "CONFIRMING…"
                 : phase === "CONFIRMING"
                   ? "CONFIRMING YOUR ORDER…"
-                  : phase === "UNKNOWN"
+                  : phase === "UNKNOWN" || (autoPlace && error)
                     ? "TRY AGAIN"
                     : isOnlinePayment
                       ? "PAY & CONTACT ME BEFORE SHIPPING"
@@ -1090,14 +1030,20 @@ export function CheckoutConfirmView({
               type="button"
               data-testid="confirm-place-order"
               onClick={() => void placeOrder(false)}
-              disabled={busy || awaitingBuyNowResolution || promoChecking || paymentMethodClosed}
+              disabled={
+                busy ||
+                awaitingBuyNowResolution ||
+                promoChecking ||
+                paymentMethodClosed ||
+                (autoPlace && !error && phase !== "UNKNOWN")
+              }
               className="flex h-[52px] min-w-0 items-center justify-center rounded-lg border border-border bg-card px-2 text-center text-[11px] font-semibold uppercase leading-tight tracking-[0.01em] text-ink transition hover:border-cta disabled:cursor-not-allowed disabled:opacity-60 sm:text-xs"
             >
               {phase === "SUBMITTING" || phase === "CONFIRMING"
                 ? isOnlinePayment
                   ? "STARTING PAYMENT…"
                   : "CONFIRMING…"
-                : phase === "UNKNOWN"
+                : phase === "UNKNOWN" || (autoPlace && error)
                   ? "TRY AGAIN"
                   : isOnlinePayment
                     ? payButtonLabel
