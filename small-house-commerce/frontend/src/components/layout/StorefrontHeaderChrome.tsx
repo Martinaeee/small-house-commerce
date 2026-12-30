@@ -14,6 +14,9 @@ export function StorefrontHeaderChrome({ children }: { children: ReactNode }) {
   // announcement strip hides itself on the same routes.
   const onCheckout = pathname?.startsWith("/checkout") ?? false;
   const onCart = pathname === "/cart";
+  // The payment return page is a focused payment screen (QR / status): no
+  // header or announcement at all, on any viewport.
+  const onPaymentReturn = pathname?.startsWith("/payment-return") ?? false;
   // Product detail (including landing pages that reuse the PDP layout) swaps
   // the wordmark for a short bar once the shopper starts scrolling.
   const onProductDetail =
@@ -54,7 +57,7 @@ export function StorefrontHeaderChrome({ children }: { children: ReactNode }) {
       ref={ref}
       data-checkout-header={onCheckout ? "true" : undefined}
       data-header-condensed={onProductDetail ? "false" : undefined}
-      className={`${styles.chrome} sticky top-0 z-40 ${onCheckout || onCart ? "hidden lg:block" : ""}`}
+      className={`${styles.chrome} sticky top-0 z-40 ${onPaymentReturn ? "hidden" : onCheckout || onCart ? "hidden lg:block" : ""}`}
     >
       {children}
     </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useSiteSettings } from "@/components/site/SiteSettingsProvider";
 import { createPortal } from "react-dom";
 import { startMobileSupportReminder } from "./mobile-support-reminder";
@@ -177,6 +178,10 @@ function hasOpenDialog(): boolean {
 
 export function MessengerChat() {
   const { messengerUrl, supportEmail, supportPhone } = useSiteSettings();
+  const pathname = usePathname();
+  // Payment return is a focused payment screen: never cover the QR / status
+  // with the support bubble (or schedule its nudge there).
+  const onPaymentReturn = pathname?.startsWith("/payment-return") ?? false;
   const channels = useMemo(
     () => supportChannels({ messengerUrl, supportEmail, supportPhone }),
     [messengerUrl, supportEmail, supportPhone],
@@ -279,7 +284,7 @@ export function MessengerChat() {
 
   // Mobile PDP uses accumulated foreground browsing; other pages retain the existing inactivity policy.
   useEffect(() => {
-    if (!hasChannels) return;
+    if (!hasChannels || onPaymentReturn) return;
     if (placement.active) return startMobileSupportReminder({
       onShow: () => { firedRef.current = true; writeNudgeDismissed(); setNudgeVisible(true); },
       onHide: () => setNudgeVisible(false),
@@ -330,7 +335,7 @@ export function MessengerChat() {
       window.removeEventListener("scroll", onActivity, { capture: true });
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [hasChannels, channelKey, placement.active]);
+  }, [hasChannels, channelKey, placement.active, onPaymentReturn]);
 
   // Auto-retract the expanded channel stack and an ignored nudge after 15s.
   // Pointing at or focusing anything inside the support control restarts the
@@ -373,7 +378,7 @@ export function MessengerChat() {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [channelsOpen, nudgeVisible, dismissNudge]);
 
-  if (!hasChannels || !primaryChannel || (placement.active && !placement.slot)) return null;
+  if (!hasChannels || !primaryChannel || (placement.active && !placement.slot) || onPaymentReturn) return null;
 
   const onPointerDown = (event: React.PointerEvent<HTMLElement>) => {
     if (embedded) return;

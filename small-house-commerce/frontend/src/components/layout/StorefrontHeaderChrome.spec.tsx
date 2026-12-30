@@ -36,6 +36,20 @@ describe("StorefrontHeaderChrome", () => {
     expect(wrapper).toHaveClass("hidden", "lg:block");
   });
 
+  it("hides the header on the payment return page", () => {
+    pathState.current = "/payment-return/PH100105";
+    render(
+      <StorefrontHeaderChrome>
+        <header data-testid="chrome-header" />
+      </StorefrontHeaderChrome>,
+    );
+
+    const wrapper = screen.getByTestId("chrome-header").parentElement!;
+    expect(wrapper).toHaveClass("hidden");
+    expect(wrapper).not.toHaveClass("lg:block");
+    expect(wrapper).not.toHaveAttribute("data-checkout-header");
+  });
+
   it("keeps the regular header on storefront pages", () => {
     pathState.current = "/products/chair";
     render(

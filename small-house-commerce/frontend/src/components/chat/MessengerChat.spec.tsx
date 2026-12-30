@@ -7,6 +7,9 @@ import { MessengerChat } from "./MessengerChat";
 
 const NUDGE_KEY = "luwag_chat_nudge_dismissed";
 
+const pathState = vi.hoisted(() => ({ current: "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => pathState.current }));
+
 function renderChat(overrides: Partial<SiteSettings> = {}) {
   return render(
     <SiteSettingsProvider
@@ -40,6 +43,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   sessionStorage.clear();
+  pathState.current = "/";
   document.querySelectorAll("[data-test-open-dialog]").forEach((node) => node.remove());
 });
 
@@ -414,5 +418,15 @@ describe("MessengerChat one-shot nudge", () => {
     renderChat({ supportEmail: "help@luwag.ph" });
     act(() => vi.advanceTimersByTime(90_000));
     expect(screen.queryByTestId("chat-nudge")).toBeNull();
+  });
+});
+
+describe("payment return page chrome", () => {
+  it("renders no support control on the payment return page", () => {
+    pathState.current = "/payment-return/PH100105";
+    renderChat({ messengerUrl: "https://m.me/luwag", supportEmail: "help@luwag.ph" });
+
+    expect(screen.queryByTestId("messenger-chat-anchor")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Contact support" })).toBeNull();
   });
 });

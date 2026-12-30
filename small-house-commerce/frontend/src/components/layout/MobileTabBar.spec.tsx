@@ -34,4 +34,10 @@ describe("homepage bottom navigation clearance", () => {
     rerender(<MobileTabBar />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("renders nothing on the payment return page", () => {
+    route.pathname = "/payment-return/PH100105";
+    const { container } = render(<MobileTabBar />);
+    expect(container).toBeEmptyDOMElement();
+  });
 });

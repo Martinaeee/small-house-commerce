@@ -148,6 +148,13 @@ describe("AnnouncementBar", () => {
     expect(bar()).toHaveClass("hidden", "lg:block");
   });
 
+  it("hides the bar on the payment return page", () => {
+    pathState.current = "/payment-return/PH100105";
+    render(<AnnouncementBar data={block([item(0)])} />);
+
+    expect(document.querySelector("[data-announcement-bar]")).toBeNull();
+  });
+
   it("hides a future-scheduled item until its publish time", async () => {
     const now = new Date("2026-10-14T00:00:00.000Z");
     vi.setSystemTime(now);

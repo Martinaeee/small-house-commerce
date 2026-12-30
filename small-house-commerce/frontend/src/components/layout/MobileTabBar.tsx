@@ -89,13 +89,14 @@ export function MobileTabBar() {
   }, [pathname]);
 
   // PDP (/products/*) and LP pages (/lp/*) render PdpClient's own sticky
-  // add-to-cart bar; cart/checkout are focused flows. Hidden routes render
-  // nothing, so they keep no dead clearance space.
+  // add-to-cart bar; cart/checkout/payment-return are focused flows. Hidden
+  // routes render nothing, so they keep no dead clearance space.
   const hidden =
     pathname.startsWith("/products/") ||
     pathname.startsWith("/lp/") ||
     pathname === "/cart" ||
-    pathname === "/checkout";
+    pathname === "/checkout" ||
+    pathname.startsWith("/payment-return");
   if (hidden) return null;
 
   const isActive = (href: string) =>

@@ -331,7 +331,7 @@ export function PaymentReturnClient({ orderNumber }: { orderNumber: string }) {
         : "gcash://";
     const opensGcashPayment = openGcashHref !== "gcash://";
     return (
-      <div className="-mt-6 bg-[#f1f3f6] pb-12" data-testid="gcash-qr-page">
+      <div className="bg-[#f1f3f6] pb-12" data-testid="gcash-qr-page">
         <div className="bg-[#0b6ff2] px-4 py-5 text-center">
           <span className="inline-flex items-center gap-2 text-[26px] font-bold tracking-[-0.02em] text-white">
             <span

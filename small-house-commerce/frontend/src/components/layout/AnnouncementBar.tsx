@@ -328,10 +328,11 @@ export function AnnouncementBar({
     () => (Array.isArray(data?.items) ? data.items : []).filter(isRenderableItem),
     [data],
   );
-  // The checkout keeps the full attention for the form: the announcement strip
-  // stays on every other page, but never inside the checkout flow.
+  // The checkout and payment return keep the full attention for the payment
+  // flow: the announcement strip stays on every other page, but never there.
   const pathname = usePathname();
   const onCheckout = pathname?.startsWith("/checkout") ?? false;
+  const onPaymentReturn = pathname?.startsWith("/payment-return") ?? false;
   const onCart = pathname === "/cart";
   const nowMs = useAnnouncementClock(sourceItems);
   const items = useMemo(
@@ -357,7 +358,7 @@ export function AnnouncementBar({
     return () => clearInterval(id);
   }, [items.length, reducedMotion, rotationMs]);
 
-  if (onCheckout) return null;
+  if (onCheckout || onPaymentReturn) return null;
   if (!data || !data.enabled || items.length === 0) return null;
 
   const item = reducedMotion ? items[0] : items[activeIndex % items.length];
