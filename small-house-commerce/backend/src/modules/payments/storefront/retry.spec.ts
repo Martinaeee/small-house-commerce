@@ -48,15 +48,53 @@ function order(overrides: Record<string, unknown> = {}) {
 
 async function app(options: { order?: Record<string, unknown> } = {}) {
   const row = order(options.order);
+  const paymentsRows = row.payments.map((payment) => ({ ...payment }));
+  row.payments = paymentsRows;
   const created: Array<Record<string, unknown>> = [];
   const prisma = {
-    order: { findUnique: vi.fn(async () => row) },
+    order: {
+      findUnique: vi.fn(async () => row),
+      updateMany: vi.fn(
+        async (args: { where?: Record<string, unknown>; data?: Record<string, unknown> }) => {
+          const where = args.where ?? {};
+          if (where.id !== undefined && where.id !== row.id) return { count: 0 };
+          if (
+            where.paymentStatus !== undefined &&
+            where.paymentStatus !== row.paymentStatus
+          ) {
+            return { count: 0 };
+          }
+          if (typeof args.data?.paymentStatus === 'string') {
+            row.paymentStatus = args.data.paymentStatus;
+          }
+          return { count: 1 };
+        },
+      ),
+    },
+    payment: {
+      updateMany: vi.fn(
+        async (args: { where?: Record<string, unknown>; data?: Record<string, unknown> }) => {
+          const where = args.where ?? {};
+          let count = 0;
+          for (const payment of paymentsRows) {
+            if (where.orderId !== undefined && where.orderId !== row.id) continue;
+            if (where.status !== undefined && where.status !== payment.status) continue;
+            if (typeof args.data?.status === 'string') {
+              payment.status = args.data.status;
+            }
+            count += 1;
+          }
+          return { count };
+        },
+      ),
+    },
     sunratePaymentAttempt: {
       create: vi.fn(async (args: { data: Record<string, unknown> }) => {
         created.push(args.data);
         return { id: 'attempt-2', ...args.data };
       }),
     },
+    $transaction: vi.fn(async (fn: (tx: typeof prisma) => unknown) => fn(prisma)),
   };
   const payments = {
     initiateGatewaySession: vi.fn(async (): Promise<{
@@ -100,7 +138,7 @@ async function app(options: { order?: Record<string, unknown> } = {}) {
   }).compile();
   const instance = module.createNestApplication();
   await instance.init();
-  return { instance, prisma, payments, created, capability };
+  return { instance, prisma, payments, created, capability, row };
 }
 
 const cookieFor = (capability: PaymentCapabilityService, orderNumber = 'PH100030') =>
@@ -172,6 +210,63 @@ describe('POST /payments/retry', () => {
       expect(response.status).toBe(409);
       expect(response.body.message).toBe('PAYMENT_STILL_PENDING');
       expect(created).toHaveLength(0);
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('returns the failed payment to ONLINE_PENDING once the new session is open', async () => {
+    const { instance, row } = await app();
+    try {
+      const response = await request(instance.getHttpServer())
+        .post('/payments/retry')
+        .set('Cookie', cookieFor(new PaymentCapabilityService(new ConfigService({ jwt: { secret: SECRET } }))));
+
+      expect(response.status).toBe(201);
+      expect(row.paymentStatus).toBe('ONLINE_PENDING');
+      expect(row.payments[0]!.status).toBe('ONLINE_PENDING');
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('keeps a payment PAID when the gateway confirms it while the retry session opens', async () => {
+    const { instance, payments, row } = await app();
+    payments.initiateGatewaySession.mockImplementationOnce(async () => {
+      // A late notification for the same order wins the race.
+      row.paymentStatus = 'PAID';
+      row.payments[0]!.status = 'PAID';
+      return {
+        attemptId: 'attempt-2',
+        channel: 'gcash',
+        env: 'production',
+        qrImageUrl: 'https://qr.alipayplus.com/showQrImage?code=x',
+      };
+    });
+    try {
+      const response = await request(instance.getHttpServer())
+        .post('/payments/retry')
+        .set('Cookie', cookieFor(new PaymentCapabilityService(new ConfigService({ jwt: { secret: SECRET } }))));
+
+      expect(response.status).toBe(201);
+      expect(row.paymentStatus).toBe('PAID');
+      expect(row.payments[0]!.status).toBe('PAID');
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('leaves the payment FAILED when the new gateway session cannot be opened', async () => {
+    const { instance, payments, row } = await app();
+    payments.initiateGatewaySession.mockRejectedValueOnce(new Error('gateway down'));
+    try {
+      const response = await request(instance.getHttpServer())
+        .post('/payments/retry')
+        .set('Cookie', cookieFor(new PaymentCapabilityService(new ConfigService({ jwt: { secret: SECRET } }))));
+
+      expect(response.status).toBe(500);
+      expect(row.paymentStatus).toBe('FAILED');
+      expect(row.payments[0]!.status).toBe('FAILED');
     } finally {
       await instance.close();
     }

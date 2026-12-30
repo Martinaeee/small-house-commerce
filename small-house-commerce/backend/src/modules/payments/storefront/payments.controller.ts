@@ -105,6 +105,22 @@ export class StorefrontPaymentsController {
       userIp: checkoutRequestMeta(request).clientIp,
       userAgent: request.headers['user-agent'] ?? null,
     });
+    // The new attempt is open, so the order is waiting for payment again.
+    // Leaving the previous attempt's FAILED status in place would make the
+    // return page stop polling and hide the new QR (and keep the admin badge
+    // on "failed"). Only a failed payment is reopened; a late PAID result wins.
+    await this.prisma.$transaction(async (tx) => {
+      // Same lock order as the gateway result handler: payment first, order
+      // second, so a concurrent notification cannot deadlock with this reset.
+      await tx.payment.updateMany({
+        where: { orderId: order.id, status: 'FAILED' },
+        data: { status: 'ONLINE_PENDING' },
+      });
+      await tx.order.updateMany({
+        where: { id: order.id, paymentStatus: 'FAILED' },
+        data: { paymentStatus: 'ONLINE_PENDING' },
+      });
+    });
     response.cookie(
       PAYMENT_CAPABILITY_COOKIE,
       this.capability.issue(order.orderNumber, session.attemptId),
