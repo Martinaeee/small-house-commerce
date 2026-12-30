@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PaymentReturnClient } from "./PaymentReturnClient";
 import { storePaymentSession } from "@/lib/paymentSession";
@@ -159,6 +159,52 @@ describe("PaymentReturnClient", () => {
 
     const open = await screen.findByTestId("payment-open-gcash");
     expect(open).toHaveAttribute("href", "gcash://");
+  });
+
+  it("leaves the QR page for the retry page when the gateway closes an unpaid QR order", async () => {
+    apiMock.getPaymentStatus
+      .mockResolvedValueOnce({
+        ...STATUS,
+        qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+      })
+      .mockResolvedValue({ ...STATUS, paymentStatus: "FAILED" });
+    render(<PaymentReturnClient orderNumber="PH100030" />);
+
+    expect(await screen.findByTestId("payment-qr")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("payment-retry", {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("payment-qr")).toBeNull();
+  });
+
+  it("keeps checking the QR payment past ten minutes for the gateway's close notice", async () => {
+    // Production evidence 2026-12-30: Sunrate's "order is closed" failure
+    // notification arrives 10m35s-10m58s after the order is created, so a
+    // ten-minute poll deadline would stop just before the order turns FAILED.
+    vi.useFakeTimers();
+    try {
+      apiMock.getPaymentStatus.mockResolvedValue({
+        ...STATUS,
+        qrImageUrl: "https://qr.alipayplus.com/showQrImage?code=x",
+      });
+      render(<PaymentReturnClient orderNumber="PH100030" />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10 * 60_000 + 30_000);
+      });
+      const callsAfterTenMinutes = apiMock.getPaymentStatus.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(apiMock.getPaymentStatus.mock.calls.length).toBeGreaterThan(callsAfterTenMinutes);
+      expect(screen.getByTestId("payment-qr")).toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * 60_000);
+      });
+      expect(screen.getByTestId("payment-qr-expired")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("hides the QR code once the payment is verified", async () => {

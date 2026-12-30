@@ -19,8 +19,12 @@ const POLL_DEADLINE_MS = 60_000;
  * A QR payment is scanned in the GCash app while the shopper switches apps;
  * the gateway keeps the order open for about ten minutes, so the page keeps
  * checking for that long instead of stopping at one minute.
+ *
+ * The gateway's "order is closed" failure notification arrives 10m35s-10m58s
+ * after the order is created (production 2026-12-30: PH100098-PH100101), so
+ * the deadline leaves room for it and the page can show the retry state.
  */
-const QR_POLL_DEADLINE_MS = 10 * 60_000;
+const QR_POLL_DEADLINE_MS = 12 * 60_000;
 
 /**
  * In-app browsers (Facebook, Instagram, TikTok, etc.) do not follow GCash's
@@ -362,6 +366,16 @@ export function PaymentReturnClient({ orderNumber }: { orderNumber: string }) {
               On another phone: scan the QR with GCash&apos;s QR Scanner. Keep this page
               open — we&apos;ll confirm your payment automatically.
             </p>
+            {timedOut && (
+              <p
+                role="status"
+                data-testid="payment-qr-expired"
+                className="mt-3 text-sm leading-6 text-sale"
+              >
+                This QR code has expired. Please check your order status or contact us before
+                paying again.
+              </p>
+            )}
           </div>
           <p className="mt-4 text-center text-xs text-ink-secondary">
             Order {orderNumber}
