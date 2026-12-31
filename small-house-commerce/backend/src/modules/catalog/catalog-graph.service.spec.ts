@@ -1213,6 +1213,7 @@ function createGraphHarness(
     product: {
       findUnique: vi.fn(async () => currentProduct()),
     },
+    inventory: { findMany: vi.fn(async () => [] as unknown[]) },
     productOption: {
       findMany: vi.fn(
         async () => [] as Array<{ id: string; productId: string }>,
@@ -2118,6 +2119,7 @@ function createProductsHarness(catalogGraphVersion: number) {
       findMany: vi.fn(async () => [] as unknown[]),
     },
     category: { findUnique: vi.fn() },
+    inventory: { findMany: vi.fn(async () => [] as unknown[]) },
     $transaction: vi.fn(
       async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx),
     ),

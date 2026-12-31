@@ -107,6 +107,7 @@ export function deserializeProduct(p: AdminProduct): ProductFormValue {
             bundleVersion: variant.sku.bundleVersion,
             price: toFormNumber(variant.sku.price),
             compareAtPrice: toFormNumber(variant.sku.compareAtPrice),
+            supplierId: variant.sku.supplierId ?? "",
             supplierSku: variant.sku.supplierSku ?? "",
             supplierCost: toFormNumber(variant.sku.supplierCost),
             costCurrency: variant.sku.costCurrency ?? "",
@@ -186,6 +187,7 @@ export interface AdminSkuDraft extends EntityRef {
   bundleVersion: number;
   bundleDraft?: AdminBundleEditorDraft;
   bundleDefinition?: AdminBundleDefinition;
+  supplierId?: string | null;
   supplierSku: string | null;
   supplierCost: number | null;
   costCurrency: string | null;
@@ -335,6 +337,7 @@ function skuDraftFromGraph(sku: {
   status: "ACTIVE" | "DISABLED";
   isBundle: boolean;
   bundleVersion: number;
+  supplierId?: string | null;
   supplierSku: string | null;
   supplierCost: string | null;
   costCurrency: string | null;
@@ -359,6 +362,7 @@ function skuDraftFromGraph(sku: {
     status: sku.status,
     isBundle: sku.isBundle,
     bundleVersion: sku.bundleVersion,
+    supplierId: sku.supplierId ?? null,
     supplierSku: sku.supplierSku,
     supplierCost: decimal(sku.supplierCost),
     costCurrency: sku.costCurrency,
@@ -512,6 +516,7 @@ export function deserializeAdminProduct(
               status: variant.sku.status,
               isBundle: variant.sku.isBundle,
               bundleVersion: variant.sku.bundleVersion,
+              supplierId: variant.sku.supplierId ?? null,
               supplierSku: variant.sku.supplierSku,
               supplierCost: decimal(variant.sku.supplierCost),
               costCurrency: variant.sku.costCurrency,
@@ -582,6 +587,7 @@ export function cardGraphFromLegacyForm(value: ProductFormValue): AdminCatalogGr
       sku: sku ? {
         ...previous?.sku, ...(sku.id ? { id: sku.id } : {}), skuCode: sku.skuCode, status: sku.status,
         isBundle: sku.isBundle, bundleVersion: sku.bundleVersion,
+        supplierId: sku.supplierId || null,
         supplierSku: sku.supplierSku || null, supplierCost: nullableFormNumber(sku.supplierCost),
         costCurrency: sku.costCurrency || null, landedCost: nullableFormNumber(sku.landedCost),
         price: nullableFormNumber(sku.price), compareAtPrice: nullableFormNumber(sku.compareAtPrice),
@@ -675,7 +681,7 @@ export function graphFromAdminProduct(
               status: sku.status,
               isBundle: sku.isBundle,
               bundleVersion: sku.bundleVersion,
-              supplierId: null,
+              supplierId: sku.supplierId ?? null,
               supplierSku: sku.supplierSku,
               supplierCost:
                 sku.supplierCost === null ? null : String(sku.supplierCost),
@@ -1230,6 +1236,7 @@ function skuChanged(
     original.skuCode !== draft.skuCode ||
     original.status !== draft.status ||
     original.isBundle !== draft.isBundle ||
+    (original.supplierId ?? null) !== (draft.supplierId ?? null) ||
     original.supplierSku !== draft.supplierSku ||
     !numberEquals(original.supplierCost, draft.supplierCost) ||
     original.costCurrency !== draft.costCurrency ||
@@ -1257,6 +1264,7 @@ function skuWritePayload(
     skuCode: draft.skuCode,
     status: draft.status,
     isBundle: draft.isBundle,
+    supplierId: draft.supplierId ?? null,
     supplierSku: draft.supplierSku,
     supplierCost: draft.supplierCost,
     costCurrency: draft.costCurrency,

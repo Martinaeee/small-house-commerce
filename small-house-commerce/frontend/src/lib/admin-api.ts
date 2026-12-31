@@ -1255,12 +1255,69 @@ export interface AdminBundleSkuCandidate {
   availableInventory: number;
 }
 
+/** Fixed lifecycle tags for the admin list's "test data note" column. */
+export const TEST_DATA_TAGS = [
+  "TESTING",
+  "STABLE_SALES",
+  "PAUSED_ADS",
+  "ELIMINATED",
+] as const;
+export type TestDataTag = (typeof TEST_DATA_TAGS)[number];
+
+/** One warehouse's stock for a SKU (admin list read-only breakdown). */
+export interface AdminSkuWarehouseStock {
+  warehouseId: string;
+  warehouseName: string;
+  onHand: number;
+  reserved: number;
+  available: number;
+}
+
+/** Supplier summary attached to each SKU in admin list responses. */
+export interface AdminSkuSupplier {
+  id: string;
+  name: string;
+  supplierUrl: string | null;
+}
+
+/** Option label carried per variant in admin list responses (dynamic columns). */
+export interface AdminVariantOptionLabel {
+  optionId: string;
+  optionName: string;
+  optionPosition: number;
+  valueLabel: string;
+  valuePosition: number;
+}
+
+export interface AdminSupplier {
+  id: string;
+  name: string;
+  contact: string | null;
+  sourcePlatform: string | null;
+  supplierUrl: string | null;
+  currency: string | null;
+  status: "ACTIVE" | "DISABLED";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupplierInput {
+  name: string;
+  contact?: string;
+  sourcePlatform?: string;
+  supplierUrl?: string;
+  currency?: string;
+  status?: "ACTIVE" | "DISABLED";
+}
+
 export interface AdminSku {
   id: string;
   skuCode: string;
   status: "ACTIVE" | "DISABLED";
   isBundle: boolean;
   bundleVersion: number;
+  /** Qianyi ERP SKU mapping; null when not bound. */
+  qianyiSkuCode?: string | null;
   // Present on graph-aware payloads (the SKU write contract sends it); the
   // legacy product list path does not rely on it.
   supplierId?: string | null;
@@ -1283,6 +1340,10 @@ export interface AdminSku {
   onHand: number;
   reserved: number;
   availableInventory: number;
+  /** Per-warehouse stock rows (admin list only). */
+  warehouses?: AdminSkuWarehouseStock[];
+  /** Supplier summary (admin list only). */
+  supplier?: AdminSkuSupplier | null;
 }
 
 export interface VariantCardImage {
@@ -1303,6 +1364,8 @@ export interface AdminVariant {
   position: number;
   cardMedia?: VariantCardMedia | null;
   sku: AdminSku | null;
+  /** Per-option value labels (admin list only) for the expandable SKU table. */
+  optionLabels?: AdminVariantOptionLabel[];
 }
 
 export interface AdminProductImage {
@@ -1523,6 +1586,8 @@ export interface AdminProduct {
   pdpBannerText?: string | null;
   pdpBannerBackground?: string | null;
   pdpBannerTextColor?: string | null;
+  testDataTag?: TestDataTag | null;
+  testDataNote?: string | null;
   createdAt: string;
   updatedAt: string;
   // Product scalar columns are always returned (findUnique/include), even
@@ -2092,6 +2157,7 @@ export interface CreateProductInput {
       isBundle?: boolean;
       price?: number;
       compareAtPrice?: number;
+      supplierId?: string | null;
       supplierSku?: string;
       supplierCost?: number;
       costCurrency?: string;
@@ -3295,6 +3361,38 @@ export const adminApi = {
   ): Promise<AdminProduct> =>
     adminAuthedFetch<AdminProduct>(
       `/api/v1/admin/products/${encodeURIComponent(id)}`,
+      { method: "PATCH", body: JSON.stringify(input) },
+    ),
+
+  /** Inline "test data note" edit from the products list. */
+  setProductTestData: (
+    id: string,
+    input: { tag: TestDataTag | null; note: string | null },
+  ): Promise<{
+    id: string;
+    testDataTag: TestDataTag | null;
+    testDataNote: string | null;
+  }> =>
+    adminAuthedFetch(
+      `/api/v1/admin/products/${encodeURIComponent(id)}/test-data`,
+      { method: "PATCH", body: JSON.stringify(input) },
+    ),
+
+  listSuppliers: (): Promise<AdminSupplier[]> =>
+    adminAuthedFetch<AdminSupplier[]>("/api/v1/admin/suppliers"),
+
+  createSupplier: (input: SupplierInput): Promise<AdminSupplier> =>
+    adminAuthedFetch<AdminSupplier>("/api/v1/admin/suppliers", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  updateSupplier: (
+    id: string,
+    input: Partial<SupplierInput>,
+  ): Promise<AdminSupplier> =>
+    adminAuthedFetch<AdminSupplier>(
+      `/api/v1/admin/suppliers/${encodeURIComponent(id)}`,
       { method: "PATCH", body: JSON.stringify(input) },
     ),
 

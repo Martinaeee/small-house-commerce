@@ -37,9 +37,11 @@ import {
   visibleFeatureLines,
 } from "@/lib/feature-lines";
 import {
+  adminApi,
   formatAmount,
   type AdminCategoryNode,
   type AdminProductFaq,
+  type AdminSupplier,
   type CreateProductInput,
   type ProductStatus,
   type SellingPointsVisibility,
@@ -52,6 +54,7 @@ import {
   freshClientKey,
   removeSupersededDefaultVariant,
   syncSharedMediaDraft,
+  variantDisplayName,
   type AdminCatalogGraphDraft,
   type EntityRef,
 } from "@/lib/admin-product-graph";
@@ -78,6 +81,10 @@ import { SkuPackagingAssist } from "./SkuPackagingAssist";
 import { PhysicalSpecificationGroups } from "./product-form/PhysicalSpecificationGroups";
 import { deriveAdminPhysicalSpecificationGroups } from "@/lib/admin-physical-specs";
 import { ProductMediaPanel } from "./product-form/ProductMediaPanel";
+import {
+  ProductProcurementPanel,
+  type ProcurementSkuRow,
+} from "./product-form/ProductProcurementPanel";
 import { ProductMediaReportPanel } from "./product-form/ProductMediaReportPanel";
 import { useMediaBatchUpload } from "./product-form/useMediaBatchUpload";
 import type { DetailMediaScope } from "@/lib/admin-detail-scope";
@@ -159,6 +166,7 @@ export interface ProductFormValue {
       bundleVersion: number;
       price: string;
       compareAtPrice: string;
+      supplierId: string;
       supplierSku: string;
       supplierCost: string;
       costCurrency: string;
@@ -428,6 +436,7 @@ export function emptySkuFormValue(): SkuFormValue {
     bundleVersion: 0,
     price: "",
     compareAtPrice: "",
+    supplierId: "",
     supplierSku: "",
     supplierCost: "",
     costCurrency: "",
@@ -815,6 +824,8 @@ export function serializeFormValue(
           : "ACTIVE",
         isBundle: formSku.isBundle,
       };
+      const supplierId = formSku.supplierId.trim();
+      skuRecord.supplierId = supplierId || null;
       if (supplierSku) skuRecord.supplierSku = supplierSku;
       if (costCurrency) skuRecord.costCurrency = costCurrency;
       for (const { key, labelKey } of SKU_NUM_FIELDS) {
@@ -1525,6 +1536,103 @@ export function ProductForm({
       ),
     }));
     clearValidation();
+  };
+
+  // --- procurement & cost (single source: SKU rows + Supplier record) ------
+  const [suppliers, setSuppliers] = useState<AdminSupplier[]>([]);
+  useEffect(() => {
+    if (typeof adminApi.listSuppliers !== "function") return;
+    let active = true;
+    adminApi
+      .listSuppliers()
+      .then((list) => {
+        if (active) setSuppliers(list);
+      })
+      .catch(() => {
+        // The procurement block still works without the picker list.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const procurementRows = useMemo<ProcurementSkuRow[]>(() => {
+    if (typed && graphDraft) {
+      return graphDraft.variants.flatMap((variant) => {
+        if (!variant.sku) return [];
+        return [{
+          key: entityRowKey(variant),
+          skuCode: variant.sku.skuCode,
+          label: variantDisplayName(graphDraft, variant),
+          supplierId: variant.sku.supplierId ?? "",
+          supplierCost: variant.sku.supplierCost,
+          landedCost: variant.sku.landedCost,
+          costCurrency: variant.sku.costCurrency ?? "",
+        }];
+      });
+    }
+    return value.variants.flatMap((variant, index) => {
+      if (!variant.sku) return [];
+      const sku = variant.sku;
+      return [{
+        key: variant.id ?? variant.clientKey ?? `legacy-${index}`,
+        skuCode: sku.skuCode,
+        label: variant.name,
+        supplierId: sku.supplierId,
+        supplierCost: previewNumber(sku.supplierCost),
+        landedCost: previewNumber(sku.landedCost),
+        costCurrency: sku.costCurrency,
+      }];
+    });
+  }, [typed, graphDraft, value.variants]);
+
+  const patchProcurementSku = (
+    key: string,
+    patch: Partial<
+      Pick<
+        ProcurementSkuRow,
+        "supplierId" | "supplierCost" | "landedCost" | "costCurrency"
+      >
+    >,
+  ): void => {
+    if (typed && graphDraft) {
+      updateGraph((draft) => {
+        const variant = draft.variants.find((row) => entityRowKey(row) === key);
+        if (!variant?.sku) return;
+        if (patch.supplierId !== undefined) {
+          variant.sku.supplierId = patch.supplierId || null;
+        }
+        if (patch.supplierCost !== undefined) {
+          variant.sku.supplierCost = patch.supplierCost;
+        }
+        if (patch.landedCost !== undefined) {
+          variant.sku.landedCost = patch.landedCost;
+        }
+        if (patch.costCurrency !== undefined) {
+          variant.sku.costCurrency = patch.costCurrency.trim() || null;
+        }
+      });
+      return;
+    }
+    const index = value.variants.findIndex(
+      (variant, i) =>
+        (variant.id ?? variant.clientKey ?? `legacy-${i}`) === key,
+    );
+    if (index < 0 || !value.variants[index]?.sku) return;
+    const skuPatch: Partial<SkuFormValue> = {};
+    if (patch.supplierId !== undefined) skuPatch.supplierId = patch.supplierId;
+    if (patch.supplierCost !== undefined) {
+      skuPatch.supplierCost =
+        patch.supplierCost === null ? "" : String(patch.supplierCost);
+    }
+    if (patch.landedCost !== undefined) {
+      skuPatch.landedCost =
+        patch.landedCost === null ? "" : String(patch.landedCost);
+    }
+    if (patch.costCurrency !== undefined) {
+      skuPatch.costCurrency = patch.costCurrency;
+    }
+    setSku(index, skuPatch);
   };
   const addVariant = (): void => {
     setValue((prev) => {
@@ -2574,24 +2682,7 @@ export function ProductForm({
                                 autoComplete="off"
                               />
                             </Field>
-                            <Field
-                              label={t("product_variant_currency_label")}
-                              htmlFor={`pf-variants-${i}-cost-currency`}
-                              error={err(`variants.${i}.sku.costCurrency`)}
-                              hint={t("product_variant_currency_hint")}
-                            >
-                              <TextInput
-                                id={`pf-variants-${i}-cost-currency`}
-                                value={vr.sku.costCurrency}
-                                placeholder="CNY"
-                                onChange={(e) =>
-                                  setSku(i, { costCurrency: e.target.value })
-                                }
-                                autoComplete="off"
-                              />
-                            </Field>
-                            {renderSkuField(i, "supplierCost")}
-                            {renderSkuField(i, "landedCost")}
+                            {/* Cost fields live once in the 采购与成本 block below. */}
                           </div>
                         </details>
                       </div>
@@ -2612,6 +2703,21 @@ export function ProductForm({
             </Button>
           </Section>
         )}
+
+        {activeTab === "variants" && !graphLocked ? (
+          <Section
+            title={t("product_procurement_title")}
+            hint={t("product_procurement_hint")}
+          >
+            <ProductProcurementPanel
+              rows={procurementRows}
+              suppliers={suppliers}
+              disabled={pending || batchUpload.uploading}
+              onSuppliersChange={setSuppliers}
+              onPatchSku={patchProcurementSku}
+            />
+          </Section>
+        ) : null}
 
         {activeTab === "shipping" && typed && graphDraft ? (
           <Section title={t("product_shipping_title")} hint={t("physical_group_hint")}>

@@ -172,6 +172,9 @@ function createService(
     productFaq: {
       findMany: vi.fn(async () => [] as unknown[]),
     },
+    inventory: {
+      findMany: vi.fn(async () => [] as unknown[]),
+    },
   };
   const service = new ProductsService(
     prisma as never,
@@ -278,6 +281,9 @@ describe('ProductsService.update typed graph presentation', () => {
         findUniqueOrThrow: vi.fn(async () => row),
       },
       productFaq: {
+        findMany: vi.fn(async () => [] as unknown[]),
+      },
+      inventory: {
         findMany: vi.fn(async () => [] as unknown[]),
       },
       $transaction: vi.fn(

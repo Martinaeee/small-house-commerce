@@ -9,16 +9,30 @@ import {
   SellingPointsVisibility,
   SkuStatus,
   Solution,
+  TestDataTag,
 } from '../../../generated/prisma/client.js';
 import { slugSchema } from './category.dto.js';
 import { catalogGraphPatchSchema } from './catalog-graph.dto.js';
 import { ATTENTION_FILTERS } from '../admin-product-attention.js';
 import { FAQ_MODES, MAX_FAQ_ITEMS, faqItemSchema } from '../faq/faq-content.js';
 
+/**
+ * Row identity as the database holds it. Legacy catalog-graph projection ids
+ * were minted with `md5(...)::uuid`, which keeps Postgres happy but leaves the
+ * RFC 4122 version/variant bits at whatever the digest produced, so
+ * `z.string().uuid()` rejected rows the system itself created.
+ */
+const persistedUuidSchema = z
+  .string()
+  .regex(
+    /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/,
+  );
+
 const skuSchema = z.object({
   skuCode: z.string().min(1).max(64),
   status: z.nativeEnum(SkuStatus).default('ACTIVE'),
   isBundle: z.boolean().optional(),
+  supplierId: persistedUuidSchema.nullable().optional(),
   supplierSku: z.string().max(120).optional(),
   supplierCost: z.number().nonnegative().optional(),
   costCurrency: z.string().max(8).optional(),
@@ -57,18 +71,6 @@ const imageSchema = z.object({
     ctx.addIssue({ code: 'custom', message: 'Scene media must be an image.', path: ['isScene'] });
   }
 });
-
-/**
- * Row identity as the database holds it. Legacy catalog-graph projection ids
- * were minted with `md5(...)::uuid`, which keeps Postgres happy but leaves the
- * RFC 4122 version/variant bits at whatever the digest produced, so
- * `z.string().uuid()` rejected rows the system itself created.
- */
-const persistedUuidSchema = z
-  .string()
-  .regex(
-    /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/,
-  );
 
 /**
  * One block of the PDP description body. Mostly media; optional heading/intro
@@ -248,6 +250,13 @@ export const storefrontProductQuerySchema = z.object({
 });
 
 export type CreateProductInput = z.infer<typeof createProductSchema>;
+/** Dedicated inline edit for the admin list's "test data note" column. */
+export const productTestDataSchema = z.object({
+  tag: z.nativeEnum(TestDataTag).nullable(),
+  note: z.string().trim().max(500).nullable(),
+});
+export type ProductTestDataInput = z.infer<typeof productTestDataSchema>;
+
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 export type AdminProductQuery = z.infer<typeof adminProductQuerySchema>;
 export type StorefrontProductQuery = z.infer<typeof storefrontProductQuerySchema>;

@@ -11,6 +11,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import type {
   AdminProductQuery,
   CreateProductInput,
+  ProductTestDataInput,
   StorefrontProductQuery,
   UpdateProductInput,
 } from './dto/product.dto.js';
@@ -346,6 +347,42 @@ export class ProductsService {
       (variant) => variant.sku?.isBundle ? [variant.sku.id] : [],
     ));
     const bundleAvailability = await getBundleAvailabilityForSkus(this.prisma, bundleIds);
+    // Per-warehouse breakdown for the admin list's read-only stock columns.
+    // One query for the whole page; SKUs without rows stay empty.
+    const warehouseRows = skuIds.length
+      ? await this.prisma.inventory.findMany({
+          where: { skuId: { in: skuIds } },
+          select: {
+            skuId: true,
+            warehouseId: true,
+            onHand: true,
+            reserved: true,
+            warehouse: { select: { name: true } },
+          },
+          orderBy: [{ warehouse: { createdAt: 'asc' } }, { warehouseId: 'asc' }],
+        })
+      : [];
+    const warehousesBySku = new Map<
+      string,
+      Array<{
+        warehouseId: string;
+        warehouseName: string;
+        onHand: number;
+        reserved: number;
+        available: number;
+      }>
+    >();
+    for (const row of warehouseRows) {
+      const list = warehousesBySku.get(row.skuId) ?? [];
+      list.push({
+        warehouseId: row.warehouseId,
+        warehouseName: row.warehouse.name,
+        onHand: row.onHand,
+        reserved: row.reserved,
+        available: row.onHand - row.reserved,
+      });
+      warehousesBySku.set(row.skuId, list);
+    }
 
     return products.map((product) => ({
       ...product,
@@ -359,6 +396,7 @@ export class ProductsService {
             onHand: row?.onHand ?? 0,
             reserved: row?.reserved ?? 0,
             availableInventory: bundleAvailability.get(variant.sku.id) ?? row?.available ?? 0,
+            warehouses: warehousesBySku.get(variant.sku.id) ?? [],
           },
         };
       }),
@@ -383,16 +421,122 @@ export class ProductsService {
     const optionNames = await this.activeOptionNames(
       enriched.map((item) => item.id),
     );
+    const variantIds = enriched.flatMap((item) =>
+      item.variants.map((variant) => variant.id),
+    );
+    const optionValuesByVariant = await this.variantOptionValues(variantIds);
+    const supplierIds = [
+      ...new Set(
+        enriched.flatMap((item) =>
+          item.variants.flatMap((variant) =>
+            variant.sku?.supplierId ? [variant.sku.supplierId] : [],
+          ),
+        ),
+      ),
+    ];
+    const suppliers = supplierIds.length
+      ? await this.prisma.supplier.findMany({
+          where: { id: { in: supplierIds } },
+          select: { id: true, name: true, supplierUrl: true },
+        })
+      : [];
+    const supplierById = new Map(suppliers.map((supplier) => [supplier.id, supplier]));
 
     return {
       items: enriched.map((item) => ({
         ...item,
         activeOptionNames: optionNames.get(item.id) ?? [],
+        variants: item.variants.map((variant) => ({
+          ...variant,
+          optionLabels: optionValuesByVariant.get(variant.id) ?? [],
+          ...(variant.sku
+            ? {
+                sku: {
+                  ...variant.sku,
+                  supplier: variant.sku.supplierId
+                    ? supplierById.get(variant.sku.supplierId) ?? null
+                    : null,
+                },
+              }
+            : {}),
+        })),
       })),
       total,
       page: query.page,
       pageSize: query.pageSize,
     };
+  }
+
+  /** Per-variant option labels for the list's dynamic SKU sub-table columns. */
+  private async variantOptionValues(variantIds: string[]): Promise<
+    Map<
+      string,
+      Array<{
+        optionId: string;
+        optionName: string;
+        optionPosition: number;
+        valueLabel: string;
+        valuePosition: number;
+      }>
+    >
+  > {
+    const byVariant = new Map<
+      string,
+      Array<{
+        optionId: string;
+        optionName: string;
+        optionPosition: number;
+        valueLabel: string;
+        valuePosition: number;
+      }>
+    >();
+    if (variantIds.length === 0) return byVariant;
+
+    const rows = await this.prisma.productVariantOptionValue.findMany({
+      where: { variantId: { in: variantIds } },
+      select: {
+        variantId: true,
+        optionId: true,
+        option: { select: { name: true, position: true } },
+        optionValue: { select: { label: true, position: true } },
+      },
+    });
+    for (const row of rows) {
+      const list = byVariant.get(row.variantId) ?? [];
+      list.push({
+        optionId: row.optionId,
+        optionName: row.option.name,
+        optionPosition: row.option.position,
+        valueLabel: row.optionValue.label,
+        valuePosition: row.optionValue.position,
+      });
+      byVariant.set(row.variantId, list);
+    }
+    for (const list of byVariant.values()) {
+      list.sort(
+        (left, right) =>
+          left.optionPosition - right.optionPosition ||
+          left.optionName.localeCompare(right.optionName),
+      );
+    }
+    return byVariant;
+  }
+
+  /** Inline list edit: lifecycle tag + free-form test note (admin only). */
+  async updateTestData(id: string, input: ProductTestDataInput) {
+    const note = input.note === null ? null : input.note.trim() || null;
+    try {
+      return await this.prisma.product.update({
+        where: { id },
+        data: { testDataTag: input.tag, testDataNote: note },
+        select: { id: true, testDataTag: true, testDataNote: true },
+      });
+    } catch (error) {
+      if (this.isPrismaCode(error, 'P2025')) {
+        throw new NotFoundException('Product not found');
+      }
+      throw error;
+    }
   }
 
   async listFaqProducts(query: AdminFaqProductQuery) {

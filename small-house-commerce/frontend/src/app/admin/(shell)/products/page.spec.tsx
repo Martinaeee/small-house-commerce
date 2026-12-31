@@ -12,6 +12,11 @@ import { AdminApiError } from "@/lib/admin-auth";
 
 const navState = vi.hoisted(() => ({ searchParams: "" }));
 const permState = vi.hoisted(() => ({ canManage: true }));
+const routerState = vi.hoisted(() => ({
+  replace: vi.fn(),
+  push: vi.fn(),
+  refresh: vi.fn(),
+}));
 // Real useSearchParams returns a stable object until the URL changes; a fresh
 // URLSearchParams per render would retrigger the list effect forever and make
 // the async row assertions race the next fetch.
@@ -20,7 +25,7 @@ let cachedSearchParams = new URLSearchParams(navState.searchParams);
 vi.mock("next/navigation", () => {
   // Stable instances: the page lists these in effect deps, so a fresh object
   // per render would refetch in a loop and race the row assertions.
-  const router = { replace: vi.fn(), push: vi.fn(), refresh: vi.fn() };
+  const router = routerState;
   return {
     useRouter: () => router,
     usePathname: () => "/admin/products",
@@ -39,6 +44,7 @@ const productCounts = vi.fn();
 const deleteProduct = vi.fn();
 const bulkSetProductStatus = vi.fn();
 const bulkSetPdpBanner = vi.fn();
+const setProductTestData = vi.fn();
 
 vi.mock("@/lib/admin-api", () => ({
   ADMIN_PRODUCT_ATTENTION: [
@@ -57,6 +63,7 @@ vi.mock("@/lib/admin-api", () => ({
     deleteProduct: (...args: unknown[]) => deleteProduct(...args),
     bulkSetProductStatus: (...args: unknown[]) => bulkSetProductStatus(...args),
     bulkSetPdpBanner: (...args: unknown[]) => bulkSetPdpBanner(...args),
+    setProductTestData: (...args: unknown[]) => setProductTestData(...args),
   },
   formatAmount: (value: unknown) => (value === null || value === undefined ? "—" : `₱${value}`),
 }));
@@ -163,12 +170,26 @@ describe("AdminProductsPage localization", () => {
 
   afterEach(cleanup);
 
-  it("shows each variant's SKU code in the product row", async () => {
+  it("keeps SKUs collapsed by default and reveals them from the expand button", async () => {
+    const user = userEvent.setup();
     renderListPage();
-    expect(await screen.findByText(/SH-1/)).toBeInTheDocument();
+
+    expect(await screen.findAllByText("Chair")).not.toHaveLength(0);
+    // Collapsed: the row reads as one main product, no SKU code yet.
+    expect(screen.queryByText("SH-1")).toBeNull();
+    const toggle = screen.getByRole("button", { name: "查看 SKU（1）" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("SH-1")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "收起 SKU（1）" }));
+    expect(screen.queryByText("SH-1")).toBeNull();
   });
 
-  it("caps the SKU list at two codes and counts the rest", async () => {
+  it("lists every SKU code in the expanded sub-table with the 千易SKU column only when bound", async () => {
+    const user = userEvent.setup();
     const variant = ROW.variants[0]!;
     const sku = variant.sku!;
     listProducts.mockResolvedValueOnce({
@@ -176,9 +197,9 @@ describe("AdminProductsPage localization", () => {
         {
           ...ROW,
           variants: [
-            { ...variant, id: "v1", sku: { ...sku, id: "s1", skuCode: "SH-1" } },
-            { ...variant, id: "v2", sku: { ...sku, id: "s2", skuCode: "SH-2" } },
-            { ...variant, id: "v3", sku: { ...sku, id: "s3", skuCode: "SH-3" } },
+            { ...variant, id: "v1", sku: { ...sku, id: "s1", skuCode: "SH-1", qianyiSkuCode: "QY-001" } },
+            { ...variant, id: "v2", sku: { ...sku, id: "s2", skuCode: "SH-2", qianyiSkuCode: null } },
+            { ...variant, id: "v3", sku: { ...sku, id: "s3", skuCode: "SH-3", qianyiSkuCode: null } },
           ],
         },
       ],
@@ -187,7 +208,14 @@ describe("AdminProductsPage localization", () => {
       pageSize: 20,
     } as never);
     renderListPage();
-    expect(await screen.findByText("SH-1 · SH-2 +1")).toBeInTheDocument();
+
+    await user.click(await screen.findByRole("button", { name: "查看 SKU（3）" }));
+    expect(screen.getByText("SH-1")).toBeInTheDocument();
+    expect(screen.getByText("SH-2")).toBeInTheDocument();
+    expect(screen.getByText("SH-3")).toBeInTheDocument();
+    expect(screen.queryByText(/\+1/)).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "千易SKU" })).toBeInTheDocument();
+    expect(screen.getByText("QY-001")).toBeInTheDocument();
   });
 
   it("uses the default variant's cover when the product has no shared image", async () => {
@@ -220,7 +248,7 @@ describe("AdminProductsPage localization", () => {
     } as never);
     renderListPage();
 
-    await screen.findByText(/SH-1/);
+    await screen.findAllByText("Chair");
     expect(
       document.querySelector('img[src="/uploads/default-cover.webp"]'),
     ).not.toBeNull();
@@ -259,7 +287,7 @@ describe("AdminProductsPage localization", () => {
     } as never);
     renderListPage();
 
-    await screen.findByText(/SH-1/);
+    await screen.findAllByText("Chair");
     expect(
       document.querySelector('img[src="/uploads/fallback-cover.webp"]'),
     ).not.toBeNull();
@@ -306,17 +334,118 @@ describe("AdminProductsPage localization", () => {
     ).toBeInTheDocument();
   });
 
-  it("summarizes active option groups beside the SKU count", async () => {
+  it("gives each option group its own column in the expanded SKU sub-table", async () => {
+    const user = userEvent.setup();
+    const variant = ROW.variants[0]!;
+    const sku = variant.sku!;
     listProducts.mockResolvedValue({
-      items: [{ ...ROW, activeOptionNames: ["Color", "Size"] }],
+      items: [
+        {
+          ...ROW,
+          variants: [
+            {
+              ...variant,
+              id: "v1",
+              optionLabels: [
+                { optionId: "o1", optionName: "Color", optionPosition: 0, valueLabel: "Walnut", valuePosition: 0 },
+                { optionId: "o2", optionName: "Size", optionPosition: 1, valueLabel: "Queen", valuePosition: 0 },
+              ],
+              sku: {
+                ...sku,
+                id: "s1",
+                skuCode: "SH-1",
+                warehouses: [
+                  { warehouseId: "w1", warehouseName: "Manila Central", onHand: 5, reserved: 1, available: 4 },
+                ],
+                supplier: { id: "sup1", name: "Acme Factory", supplierUrl: "https://acme.example" },
+                supplierCost: "120.50",
+                landedCost: "150",
+                costCurrency: "PHP",
+              },
+            },
+          ],
+        },
+      ],
       total: 1,
       page: 1,
       pageSize: 20,
     } satisfies Paged<AdminProduct>);
     renderListPage();
 
-    expect(await screen.findByText("Color × Size")).toBeInTheDocument();
-    expect(screen.getAllByText("1 个 SKU").length).toBeGreaterThan(0);
+    await user.click(await screen.findByRole("button", { name: "查看 SKU（1）" }));
+    const panel = document.getElementById("product-skus-panel-p1")!;
+    expect(within(panel).getByRole("columnheader", { name: "Color" })).toBeInTheDocument();
+    expect(within(panel).getByRole("columnheader", { name: "Size" })).toBeInTheDocument();
+    expect(within(panel).getByText("Walnut")).toBeInTheDocument();
+    expect(within(panel).getByText("Queen")).toBeInTheDocument();
+    expect(within(panel).getByText("Manila Central（4）")).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Acme Factory" })).toHaveAttribute(
+      "href",
+      "https://acme.example",
+    );
+    expect(within(panel).getByText("PHP 120.50")).toBeInTheDocument();
+    expect(within(panel).getByText("PHP 150.00")).toBeInTheDocument();
+  });
+
+  it("defaults to ACTIVE products, keeps ALL last, and sends no status for ALL", async () => {
+    const user = userEvent.setup();
+    renderListPage();
+    await screen.findAllByText("Chair");
+
+    expect(listProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "ACTIVE" }),
+    );
+    const tabs = screen.getAllByRole("button", { pressed: true });
+    expect(tabs.some((tab) => tab.textContent?.includes("上架"))).toBe(true);
+    // 全部 sits after 下架, not first.
+    const summary = screen.getByRole("region", { name: "商品状态统计" });
+    const labels = within(summary)
+      .getAllByRole("button")
+      .map((button) => button.textContent ?? "");
+    expect(labels[0]).toContain("上架");
+    expect(labels[labels.length - 1]).toContain("全部");
+
+    routerState.replace.mockClear();
+    await user.click(within(summary).getByRole("button", { name: /全部/ }));
+    expect(routerState.replace).toHaveBeenCalledWith(
+      "/admin/products?status=ALL",
+      expect.anything(),
+    );
+
+    // With status=ALL in the URL the list request drops the status filter.
+    cleanup();
+    navState.searchParams = "status=ALL";
+    listProducts.mockClear();
+    renderListPage();
+    await screen.findAllByText("Chair");
+    expect(listProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: undefined }),
+    );
+  });
+
+  it("saves the test data tag and note from the list and updates the row", async () => {
+    const user = userEvent.setup();
+    setProductTestData.mockReset().mockResolvedValue({
+      id: "p1",
+      testDataTag: "TESTING",
+      testDataNote: "Week 2 ad test",
+    });
+    renderListPage();
+    await screen.findAllByText("Chair");
+
+    await user.click(screen.getByRole("button", { name: "编辑测试数据备注" }));
+    await user.selectOptions(screen.getByLabelText("阶段标签"), "TESTING");
+    await user.type(screen.getByLabelText("备注"), "Week 2 ad test");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() =>
+      expect(setProductTestData).toHaveBeenCalledWith("p1", {
+        tag: "TESTING",
+        note: "Week 2 ad test",
+      }),
+    );
+    expect(await screen.findByText("测试中")).toBeInTheDocument();
+    expect(screen.getByText("Week 2 ad test")).toBeInTheDocument();
   });
 
   it("collapses filters into a top-right popover button above the table", async () => {

@@ -54,6 +54,13 @@ function createPrismaMock(
     },
     inventory: {
       groupBy: vi.fn(async (): Promise<Array<{ skuId: string; _sum: { onHand: number; reserved: number } }>> => []),
+      findMany: vi.fn(async () => [] as unknown[]),
+    },
+    productVariantOptionValue: {
+      findMany: vi.fn(async () => [] as unknown[]),
+    },
+    supplier: {
+      findMany: vi.fn(async () => [] as unknown[]),
     },
     productFaq: {
       findMany: vi.fn(async () => [] as unknown[]),
@@ -794,7 +801,7 @@ function createLegacyWriteHarness(
           bundleComponents: structuredClone(bundleDefinitions[row.sku!.skuCode] ?? []),
         }))),
     },
-    inventory: { groupBy: vi.fn(async () => []) },
+    inventory: { groupBy: vi.fn(async () => []), findMany: vi.fn(async () => [] as unknown[]) },
     productFaq: {
       findMany: vi.fn(async () => [] as unknown[]),
     },
@@ -1177,6 +1184,64 @@ describe('ProductsService admin list filters and counters', () => {
     });
   });
 
+  it('attaches per-warehouse stock, supplier and option labels to list variants', async () => {
+    const supplierId = '11111111-1111-1111-1111-111111111111';
+    const prisma = createPrismaMock([{
+      id: 'p1',
+      variants: [{
+        id: 'v1',
+        sku: {
+          id: 'sku-1',
+          skuCode: 'SC-1',
+          isBundle: false,
+          supplierId,
+          price: '100',
+        },
+      }],
+    }]);
+    prisma.inventory.findMany.mockResolvedValue([
+      { skuId: 'sku-1', warehouseId: 'wh-1', onHand: 10, reserved: 3, warehouse: { name: 'Manila Central' } },
+    ] as never);
+    prisma.supplier.findMany.mockResolvedValue([
+      { id: supplierId, name: 'Acme Furniture', supplierUrl: 'https://example.com/p' },
+    ] as never);
+    prisma.productVariantOptionValue.findMany.mockResolvedValue([
+      { variantId: 'v1', optionId: 'o-size', option: { name: 'Size', position: 1 }, optionValue: { label: '80cm', position: 0 } },
+      { variantId: 'v1', optionId: 'o-color', option: { name: 'Color', position: 0 }, optionValue: { label: 'Black', position: 0 } },
+    ] as never);
+    const inventory = {
+      stockBySku: vi.fn(async () => new Map([
+        ['sku-1', { onHand: 10, reserved: 3, available: 7 }],
+      ])),
+    };
+    const service = new ProductsService(prisma as never, reviewsStub, inventory as never);
+
+    const page = await service.list({ page: 1, pageSize: 20 } as AdminProductQuery);
+    const variant = page.items[0]!.variants[0]!;
+
+    expect(variant.sku).toMatchObject({
+      availableInventory: 7,
+      warehouses: [{
+        warehouseId: 'wh-1',
+        warehouseName: 'Manila Central',
+        onHand: 10,
+        reserved: 3,
+        available: 7,
+      }],
+      supplier: {
+        id: supplierId,
+        name: 'Acme Furniture',
+        supplierUrl: 'https://example.com/p',
+      },
+    });
+    expect(variant.optionLabels).toEqual([
+      { optionId: 'o-color', optionName: 'Color', optionPosition: 0, valueLabel: 'Black', valuePosition: 0 },
+      { optionId: 'o-size', optionName: 'Size', optionPosition: 1, valueLabel: '80cm', valuePosition: 0 },
+    ]);
+    expect(prisma.productVariantOptionValue.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.supplier.findMany).toHaveBeenCalledTimes(1);
+  });
+
   it('aggregates the status totals and every attention preset in the database', async () => {
     const prisma = createPrismaMock([]);
     vi.mocked(prisma.product.groupBy).mockResolvedValue([
@@ -1416,5 +1481,58 @@ describe("ProductsService.bulkSetStatus", () => {
       response: { code: "PRODUCT_BUNDLE_DEFINITION_INCOMPLETE", products: [expect.objectContaining({ productId: "bundle-product" })] },
     });
     expect(rows).toEqual(before);
+  });
+});
+
+describe('ProductsService.updateTestData', () => {
+  it('writes the tag and a trimmed note', async () => {
+    const prisma = {
+      product: {
+        update: vi.fn(async () => ({
+          id: 'p1',
+          testDataTag: 'TESTING',
+          testDataNote: 'still testing',
+        })),
+      },
+    };
+    const service = new ProductsService(prisma as never, reviewsStub, inventoryStub);
+
+    const result = await service.updateTestData('p1', {
+      tag: 'TESTING',
+      note: '  still testing  ',
+    });
+
+    expect(prisma.product.update).toHaveBeenCalledWith({
+      where: { id: 'p1' },
+      data: { testDataTag: 'TESTING', testDataNote: 'still testing' },
+      select: { id: true, testDataTag: true, testDataNote: true },
+    });
+    expect(result).toEqual({
+      id: 'p1',
+      testDataTag: 'TESTING',
+      testDataNote: 'still testing',
+    });
+  });
+
+  it('stores a blank note as null and maps a missing product to 404', async () => {
+    const prisma = {
+      product: {
+        update: vi.fn()
+          .mockResolvedValueOnce({ id: 'p1', testDataTag: null, testDataNote: null })
+          .mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('missing', {
+            code: 'P2025',
+            clientVersion: '7.10.0',
+          })),
+      },
+    };
+    const service = new ProductsService(prisma as never, reviewsStub, inventoryStub);
+
+    await service.updateTestData('p1', { tag: null, note: '   ' });
+    expect(prisma.product.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: { testDataTag: null, testDataNote: null },
+    }));
+
+    await expect(service.updateTestData('missing', { tag: null, note: null }))
+      .rejects.toThrow('Product not found');
   });
 });

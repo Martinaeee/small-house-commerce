@@ -20,11 +20,13 @@ import {
   bulkPdpBannerSchema,
   bulkProductStatusSchema,
   createProductSchema,
+  productTestDataSchema,
   updateProductSchema,
   type AdminProductQuery,
   type BulkPdpBannerInput,
   type BulkProductStatusInput,
   type CreateProductInput,
+  type ProductTestDataInput,
   type UpdateProductInput,
 } from '../dto/product.dto.js';
 import {
@@ -106,6 +108,17 @@ export class AdminProductsController {
       return this.products.bulkClosePdpBannerCountdown(input.ids);
     }
     return this.products.bulkSetPdpBanner(input.ids, input.banner);
+  }
+
+  // Inline "test data note" edit from the products list. Dedicated route so a
+  // quick tag/remark save never touches the catalog-graph version guard.
+  @Patch(':id/test-data')
+  updateTestData(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(productTestDataSchema))
+    input: ProductTestDataInput,
+  ) {
+    return this.products.updateTestData(id, input);
   }
 
   @Patch(':id')

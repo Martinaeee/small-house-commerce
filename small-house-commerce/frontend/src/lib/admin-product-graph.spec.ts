@@ -1568,6 +1568,32 @@ describe("toWireCatalogGraphPatch", () => {
     const wire = toWireCatalogGraphPatch(patch, graph.catalogGraphVersion);
     expect(wire.catalogGraph.variants[0]!.sku).toBeNull();
   });
+
+  it("writes the SKU supplier onto the same variant upsert as its costs", () => {
+    const draft = draftFor();
+    const sku = draft.variants[0]!.sku!;
+    sku.supplierId = "sup-9";
+    sku.supplierCost = 120;
+
+    const patch = buildCatalogGraphPatch(serverGraph(), draft);
+    expect(patch.variantUpserts).toHaveLength(1);
+    expect(patch.variantUpserts[0]!.sku).toMatchObject({
+      supplierId: "sup-9",
+      supplierCost: 120,
+    });
+
+    // Clearing the supplier is also a change and must be sent as null.
+    const graph = serverGraph();
+    graph.variants[0] = {
+      ...graph.variants[0]!,
+      sku: { ...graph.variants[0]!.sku!, supplierId: "sup-9" },
+    };
+    const cleared = draftFor(graph);
+    cleared.variants[0]!.sku!.supplierId = null;
+    const clearedPatch = buildCatalogGraphPatch(graph, cleared);
+    expect(clearedPatch.variantUpserts).toHaveLength(1);
+    expect(clearedPatch.variantUpserts[0]!.sku!.supplierId).toBeNull();
+  });
 });
 
 describe("syncSharedMediaDraft", () => {

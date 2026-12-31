@@ -132,6 +132,9 @@ function createHarness(options: HarnessOptions = {}) {
     productFaq: {
       findMany: vi.fn(async () => [] as unknown[]),
     },
+    inventory: {
+      findMany: vi.fn(async () => [] as unknown[]),
+    },
     $transaction: vi.fn(async (arg: unknown) =>
       typeof arg === 'function'
         ? (arg as (t: unknown) => Promise<unknown>)(tx)
@@ -350,6 +353,37 @@ describe('ProductsService.update — stock enrichment', () => {
       reserved: 0,
       availableInventory: 0,
     });
+  });
+});
+
+describe('ProductsService.update — SKU supplier', () => {
+  it('persists supplierId from the legacy variant payload', async () => {
+    const supplierId = '11111111-1111-1111-1111-111111111111';
+    const { service, tx } = createHarness({
+      existingVariants: [
+        { id: 'v1', name: 'Default', position: 0, sku: { id: 'sku1', skuCode: 'CODE-1' } },
+      ],
+    });
+
+    await service.update('p1', {
+      variants: [{
+        name: 'Default',
+        position: 0,
+        sku: { skuCode: 'CODE-1', supplierId, supplierCost: 100, landedCost: 150, costCurrency: 'CNY' },
+      }],
+    } as never);
+
+    expect(tx.sku.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'sku1' },
+        data: expect.objectContaining({
+          supplierId,
+          supplierCost: 100,
+          landedCost: 150,
+          costCurrency: 'CNY',
+        }),
+      }),
+    );
   });
 });
 

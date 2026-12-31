@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  Fragment,
   Suspense,
   useCallback,
   useEffect,
@@ -22,6 +23,12 @@ import { Pagination } from "@/components/admin/Pagination";
 import { TableSkeleton } from "@/components/admin/Skeleton";
 import { PlaceholderImage } from "@/components/ui/PlaceholderImage";
 import { ProductQuickView } from "@/components/admin/ProductQuickView";
+import { ProductSkuTable } from "@/components/admin/ProductSkuTable";
+import {
+  TestDataNoteDialog,
+  TEST_DATA_TAG_LABEL_KEYS,
+  TEST_DATA_TAG_TONES,
+} from "@/components/admin/TestDataNoteDialog";
 import { BANNER_DEFAULT_BACKGROUND, BANNER_HEX_COLOR, PdpBannerFields, usePdpBannerHistory, type PdpBannerDraft } from "@/components/admin/product-form/PdpBannerFields";
 import { Button } from "@/components/ui/Button";
 import {
@@ -34,6 +41,7 @@ import {
   type AdminProductCounts,
   type Paged,
   type ProductStatus,
+  type TestDataTag,
 } from "@/lib/admin-api";
 import { useAdminI18n, type TKey } from "@/lib/admin-i18n";
 import { AdminApiError, errorStatus } from "@/lib/admin-auth";
@@ -54,6 +62,15 @@ const STATUS_LABEL_KEYS: Record<ProductStatus, TKey> = {
   DRAFT: "product_form_status_draft",
   ACTIVE: "product_form_status_active",
   DISABLED: "product_form_status_disabled",
+};
+
+// "ALL" is a list-only sentinel (no status filter sent to the API); it sits
+// last so the default ACTIVE scope is the first thing the operator sees.
+type StatusFilter = ProductStatus | "ALL";
+const STATUS_TAB_ORDER: StatusFilter[] = ["ACTIVE", "DRAFT", "DISABLED", "ALL"];
+const STATUS_FILTER_LABEL_KEYS: Record<StatusFilter, TKey> = {
+  ...STATUS_LABEL_KEYS,
+  ALL: "products_status_all_short",
 };
 
 // "Needs attention" preset labels; the wire values stay the API's snake_case.
@@ -210,9 +227,13 @@ function ProductsPageContent() {
 
   const search = searchParams.get("search")?.trim() ?? "";
   const rawStatus = searchParams.get("status");
-  const status = PRODUCT_STATUSES.includes(rawStatus as ProductStatus)
-    ? (rawStatus as ProductStatus)
-    : "";
+  // Default scope is 上架 (ACTIVE); 全部 is the explicit ALL sentinel.
+  const status: StatusFilter =
+    rawStatus === "ALL"
+      ? "ALL"
+      : PRODUCT_STATUSES.includes(rawStatus as ProductStatus)
+        ? (rawStatus as ProductStatus)
+        : "ACTIVE";
   const categoryId = searchParams.get("categoryId") ?? "";
   const rawAttention = searchParams.get("attention");
   const attention = ADMIN_PRODUCT_ATTENTION.includes(
@@ -223,10 +244,15 @@ function ProductsPageContent() {
   const page =
     Math.max(1, Number.parseInt(searchParams.get("page") ?? "", 10)) || 1;
 
-  const filtersActive = Boolean(search || status || categoryId || attention);
-  const activeFilterCount = [search, status, categoryId, attention].filter(
-    Boolean,
-  ).length;
+  const filtersActive = Boolean(
+    search || status !== "ACTIVE" || categoryId || attention,
+  );
+  const activeFilterCount = [
+    search,
+    status !== "ACTIVE" ? status : "",
+    categoryId,
+    attention,
+  ].filter(Boolean).length;
 
   // Blocked-delete page alert (kept across refetch); declared before the
   // URL-filter callbacks so they can clear it when filters change.
@@ -250,6 +276,20 @@ function ProductsPageContent() {
   const [bannerError, setBannerError] = useState<string | null>(null);
   // Read-only peek at one product; never a second editing surface.
   const [quickView, setQuickView] = useState<AdminProduct | null>(null);
+  // Expanded SKU sub-tables, keyed by product id. Collapsed by default so
+  // each row reads as one main product.
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const toggleExpanded = useCallback((id: string) => {
+    setExpandedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const [testNoteTarget, setTestNoteTarget] = useState<AdminProduct | null>(
+    null,
+  );
   // Filters live in a compact popover from the header's top-right corner;
   // closed by default so the list stays the first thing on the page.
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -398,7 +438,7 @@ function ProductsPageContent() {
     let active = true;
     adminApi
       .listProducts({
-        status: status || undefined,
+        status: status === "ALL" ? undefined : status,
         search: search || undefined,
         categoryId: categoryId || undefined,
         attention: attention || undefined,
@@ -815,15 +855,21 @@ function ProductsPageContent() {
                           value={status}
                           onChange={(e) =>
                             patchParams({
-                              status: e.target.value || null,
+                              status:
+                                e.target.value === "ACTIVE"
+                                  ? null
+                                  : e.target.value || null,
                               page: null,
                             })
                           }
                         >
-                          <option value="">{t("products_status_all")}</option>
-                          {PRODUCT_STATUSES.map((value) => (
+                          {STATUS_TAB_ORDER.map((value) => (
                             <option key={value} value={value}>
-                              {t(STATUS_LABEL_KEYS[value])}
+                              {t(
+                                value === "ALL"
+                                  ? "products_status_all"
+                                  : STATUS_LABEL_KEYS[value],
+                              )}
                             </option>
                           ))}
                         </Select>
@@ -905,20 +951,23 @@ function ProductsPageContent() {
           <div className="flex min-w-max items-end gap-1">
             {(
               [
-                { value: "", labelKey: "products_status_all", count: counts.status.all },
                 { value: "ACTIVE", labelKey: "product_form_status_active", count: counts.status.active },
                 { value: "DRAFT", labelKey: "product_form_status_draft", count: counts.status.draft },
                 { value: "DISABLED", labelKey: "product_form_status_disabled", count: counts.status.disabled },
-              ] as const satisfies readonly { value: string; labelKey: TKey; count: number }[]
+                { value: "ALL", labelKey: "products_status_all_short", count: counts.status.all },
+              ] as const satisfies readonly { value: StatusFilter; labelKey: TKey; count: number }[]
             ).map((item) => {
               const selected = status === item.value;
               return (
                 <button
-                  key={item.value || "all"}
+                  key={item.value}
                   type="button"
                   aria-pressed={selected}
                   onClick={() =>
-                    patchParams({ status: item.value || null, page: null })
+                    patchParams({
+                      status: item.value === "ACTIVE" ? null : item.value,
+                      page: null,
+                    })
                   }
                   className={`flex min-w-[8.5rem] items-center justify-between gap-3 border-b-2 px-4 py-2.5 text-left text-sm font-semibold transition-colors ${
                     selected
@@ -985,7 +1034,7 @@ function ProductsPageContent() {
 
       {/* Active filters stay visible with a one-click clear, so a filtered list
           can never look like "the catalogue only has these rows". */}
-      {attention || status || categoryId ? (
+      {attention || status !== "ACTIVE" || categoryId ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
           <span className="text-ink-secondary">{t("products_filter_active")}</span>
           {attention ? (
@@ -997,11 +1046,11 @@ function ProductsPageContent() {
               onClear={() => patchParams({ attention: null, page: null })}
             />
           ) : null}
-          {status ? (
+          {status !== "ACTIVE" ? (
             <FilterTag
-              label={t(STATUS_LABEL_KEYS[status])}
+              label={t(STATUS_FILTER_LABEL_KEYS[status])}
               clearLabel={t("products_filter_clear_one", {
-                label: t(STATUS_LABEL_KEYS[status]),
+                label: t(STATUS_FILTER_LABEL_KEYS[status]),
               })}
               onClear={() => patchParams({ status: null, page: null })}
             />
@@ -1230,7 +1279,7 @@ function ProductsPageContent() {
           )
         ) : (
           <div className="overflow-x-auto rounded-xl border border-border bg-card">
-            <table className="w-full min-w-[1080px] table-fixed text-sm">
+            <table className="w-full min-w-[1360px] table-fixed text-sm">
               <caption className="sr-only">{t("products_title")}</caption>
               <colgroup>
                 {canManage ? <col className="w-[3rem]" /> : null}
@@ -1238,6 +1287,7 @@ function ProductsPageContent() {
                 <col className="w-[17.25rem]" />
                 <col className="w-[5.5rem]" />
                 <col className="w-[6.5rem]" />
+                <col className="w-[9rem]" />
                 <col className="w-[4.5rem]" />
                 <col className="w-[12rem]" />
                 <col className="w-[5.5rem]" />
@@ -1261,6 +1311,7 @@ function ProductsPageContent() {
                   <th scope="col" className="px-3 py-3">{t("products_col_product")}</th>
                   <th scope="col" className="px-3 py-3">{t("products_col_category")}</th>
                   <th scope="col" className="whitespace-nowrap px-3 py-3">{t("products_col_skus")}</th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-3">{t("products_col_test_note")}</th>
                   <th scope="col" className="whitespace-nowrap px-3 py-3">{t("products_col_status")}</th>
                   <th scope="col" className="whitespace-nowrap px-3 py-3">{t("products_col_price")}</th>
                   <th scope="col" className="whitespace-nowrap px-3 py-3">{t("products_col_storefront")}</th>
@@ -1273,9 +1324,11 @@ function ProductsPageContent() {
                   const rowBusy =
                     deletePending && deleteTarget?.id === row.id;
                   const thumbnail = rowThumbnail(row);
+                  const expanded = expandedIds.has(row.id);
+                  const testTag: TestDataTag | null = row.testDataTag ?? null;
                   return (
+                    <Fragment key={row.id}>
                     <tr
-                      key={row.id}
                       className="border-b border-border transition-colors last:border-0 hover:bg-primary-light/60"
                     >
                       {canManage ? (
@@ -1331,23 +1384,53 @@ function ProductsPageContent() {
                         {categoryNames.get(row.categoryId) ?? "—"}
                       </td>
                       <td className="px-3 py-3 text-ink-secondary">
-                        {row.activeOptionNames &&
-                        row.activeOptionNames.length > 0 ? (
-                          <span className="block text-ink">
-                            {row.activeOptionNames.join(" × ")}
-                          </span>
-                        ) : null}
-                        <span
-                          className="mt-1 block break-all font-mono text-xs text-ink"
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          aria-controls={`product-skus-panel-${row.id}`}
+                          onClick={() => toggleExpanded(row.id)}
                           data-testid={`product-skus-${row.id}`}
+                          className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-xs font-semibold text-cta hover:bg-primary-light/40"
                         >
-                          {skuSummary(row.variants)}
-                        </span>
-                        <span className="block text-xs text-ink-muted">
-                          {t("products_skus_count", {
-                            count: row.variants.length,
-                          })}
-                        </span>
+                          <span
+                            aria-hidden
+                            className={`inline-block transition-transform ${expanded ? "rotate-90" : ""}`}
+                          >
+                            ▸
+                          </span>
+                          <span>
+                            {t(
+                              expanded
+                                ? "products_skus_collapse"
+                                : "products_skus_expand",
+                              { count: row.variants.length },
+                            )}
+                          </span>
+                        </button>
+                      </td>
+                      <td className="px-3 py-3">
+                        <button
+                          type="button"
+                          onClick={() => setTestNoteTarget(row)}
+                          aria-label={t("products_test_note_edit")}
+                          title={row.testDataNote ?? undefined}
+                          className="flex max-w-full flex-col items-start gap-1 rounded-lg px-1.5 py-1 text-left hover:bg-primary-light/40"
+                        >
+                          {testTag ? (
+                            <Badge
+                              value={t(TEST_DATA_TAG_LABEL_KEYS[testTag])}
+                              tone={TEST_DATA_TAG_TONES[testTag]}
+                            />
+                          ) : null}
+                          {row.testDataNote ? (
+                            <span className="block max-w-[8rem] truncate text-xs text-ink-secondary">
+                              {row.testDataNote}
+                            </span>
+                          ) : null}
+                          {!testTag && !row.testDataNote ? (
+                            <span className="text-xs text-ink-muted">—</span>
+                          ) : null}
+                        </button>
                       </td>
                       <td className="px-3 py-3">
                         <Badge
@@ -1457,6 +1540,17 @@ function ProductsPageContent() {
                         )}
                       </td>
                     </tr>
+                    {expanded ? (
+                      <tr className="border-b border-border last:border-0 bg-background/40">
+                        <td
+                          colSpan={canManage ? 11 : 10}
+                          className="px-4 py-3"
+                        >
+                          <ProductSkuTable product={row} />
+                        </td>
+                      </tr>
+                    ) : null}
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -1684,20 +1778,32 @@ function ProductsPageContent() {
         }
         onClose={() => setQuickView(null)}
       />
+
+      <TestDataNoteDialog
+        product={testNoteTarget}
+        onClose={() => setTestNoteTarget(null)}
+        onSaved={(patch) => {
+          setData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  items: prev.items.map((item) =>
+                    item.id === patch.id
+                      ? {
+                          ...item,
+                          testDataTag: patch.testDataTag,
+                          testDataNote: patch.testDataNote,
+                        }
+                      : item,
+                  ),
+                }
+              : prev,
+          );
+          setTestNoteTarget(null);
+        }}
+      />
     </div>
   );
-}
-
-/**
- * The list column is narrow: show the first two codes and count the rest so a
- * product with a dozen SKUs does not stretch the row to five lines.
- */
-function skuSummary(variants: AdminProduct["variants"]): string {
-  const codes = variants
-    .map((variant) => variant.sku?.skuCode)
-    .filter((code): code is string => Boolean(code));
-  if (codes.length <= 2) return codes.join(" · ");
-  return `${codes.slice(0, 2).join(" · ")} +${codes.length - 2}`;
 }
 
 export default function AdminProductsPage() {

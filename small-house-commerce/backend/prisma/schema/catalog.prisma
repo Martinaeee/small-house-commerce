@@ -79,6 +79,15 @@ enum InternalProductRole {
   PRE_ORDER
 }
 
+/// Operator-facing test/ad lifecycle stage shown on the admin product list.
+/// Purely internal: never rendered on the storefront.
+enum TestDataTag {
+  TESTING
+  STABLE_SALES
+  PAUSED_ADS
+  ELIMINATED
+}
+
 /// Product review source. ADMIN = merchant-entered for cold start;
 /// CUSTOMER = post-order (submission/moderation ships in V1.5).
 enum ReviewSource {
@@ -167,6 +176,9 @@ model Product {
   pdpBannerText           String?                 @map("pdp_banner_text")
   pdpBannerBackground     String?                 @map("pdp_banner_background")
   pdpBannerTextColor      String?                 @map("pdp_banner_text_color")
+  /// Internal test/ad lifecycle tag + free-form operator note. Admin only.
+  testDataTag             TestDataTag?            @map("test_data_tag")
+  testDataNote            String?                 @map("test_data_note") @db.VarChar(500)
   catalogGraphVersion     Int                     @default(0) @map("catalog_graph_version")
   defaultDisplayVariantId String?                 @map("default_display_variant_id") @db.Uuid
   createdAt               DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
