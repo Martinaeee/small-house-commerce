@@ -22,7 +22,10 @@ import { expandCategoryIds } from './category-tree.js';
 import { buildTrgmSearch, tokenizeSearch } from './product-search.js';
 import {
   ATTENTION_FILTERS,
+  LOW_STOCK_UNITS,
   attentionWhere,
+  countLowStockProducts,
+  lowStockProductIds,
   type AdminProductCounts,
   type AttentionFilter,
 } from './admin-product-attention.js';
@@ -404,7 +407,7 @@ export class ProductsService {
   }
 
   async list(query: AdminProductQuery) {
-    const where = this.adminWhere(query);
+    const where = await this.adminWhere(query);
 
     const [items, total] = await this.prisma.$transaction([
       this.prisma.product.findMany({
@@ -445,6 +448,26 @@ export class ProductsService {
     return {
       items: enriched.map((item) => ({
         ...item,
+        // Same rule as the low_stock attention preset: ACTIVE product with an
+        // ACTIVE non-bundle SKU whose available units (summed across the
+        // warehouses withStock attached) are at or below 3.
+        lowStock:
+          item.status === 'ACTIVE' &&
+          item.variants.some((variant) => {
+            const sku = variant.sku as
+              | {
+                  status: string;
+                  isBundle: boolean;
+                  warehouses?: Array<{ available: number }>;
+                }
+              | null;
+            if (!sku || sku.status !== 'ACTIVE' || sku.isBundle) return false;
+            const available = (sku.warehouses ?? []).reduce(
+              (sum, warehouse) => sum + warehouse.available,
+              0,
+            );
+            return available <= LOW_STOCK_UNITS;
+          }),
         activeOptionNames: optionNames.get(item.id) ?? [],
         variants: item.variants.map((variant) => ({
           ...variant,
@@ -2101,7 +2124,7 @@ export class ProductsService {
 
   // --- helpers -------------------------------------------------------------
 
-  private adminWhere(query: AdminProductQuery): Prisma.ProductWhereInput {
+  private async adminWhere(query: AdminProductQuery): Promise<Prisma.ProductWhereInput> {
     const where: Prisma.ProductWhereInput = {};
 
     if (query.search) {
@@ -2121,7 +2144,11 @@ export class ProductsService {
     }
     if (query.status) where.status = query.status;
     if (query.categoryId) where.categoryId = query.categoryId;
-    if (query.attention) {
+    if (query.attention === 'low_stock') {
+      // Low stock needs a SUM across inventory rows, so resolve matching ids
+      // first and AND them in like any other preset.
+      where.AND = [{ id: { in: await lowStockProductIds(this.prisma) } }];
+    } else if (query.attention) {
       // ANDed so a preset that pins `status` cannot fight an explicit filter.
       where.AND = [attentionWhere(query.attention)];
     }
@@ -2140,7 +2167,9 @@ export class ProductsService {
       this.prisma.product.groupBy({ by: ['status'], _count: { _all: true } }),
       Promise.all(
         ATTENTION_FILTERS.map((filter) =>
-          this.prisma.product.count({ where: attentionWhere(filter, now) }),
+          filter === 'low_stock'
+            ? countLowStockProducts(this.prisma)
+            : this.prisma.product.count({ where: attentionWhere(filter, now) }),
         ),
       ),
     ]);

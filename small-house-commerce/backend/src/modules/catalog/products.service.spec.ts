@@ -35,6 +35,7 @@ function createPrismaMock(
   }));
 
   return {
+    $queryRaw: vi.fn(async () => [{ count: 0 }]),
     product: {
       // The query forces ACTIVE + id-in; echo rows in the (deliberately
       // shuffled) order the mock holds, so the service must re-sort itself.
@@ -1242,6 +1243,65 @@ describe('ProductsService admin list filters and counters', () => {
     expect(prisma.supplier.findMany).toHaveBeenCalledTimes(1);
   });
 
+  it('flags ACTIVE products whose active SKU has 3 or fewer available units', async () => {
+    const prisma = createPrismaMock([
+      {
+        id: 'low',
+        status: 'ACTIVE',
+        variants: [{ id: 'v1', sku: { id: 'sku-low', skuCode: 'LOW-1', status: 'ACTIVE', isBundle: false, price: '100' } }],
+      },
+      {
+        id: 'ok',
+        status: 'ACTIVE',
+        variants: [{ id: 'v2', sku: { id: 'sku-ok', skuCode: 'OK-1', status: 'ACTIVE', isBundle: false, price: '100' } }],
+      },
+      {
+        id: 'draft',
+        status: 'DRAFT',
+        variants: [{ id: 'v3', sku: { id: 'sku-draft', skuCode: 'DR-1', status: 'ACTIVE', isBundle: false, price: '100' } }],
+      },
+      {
+        id: 'bundle',
+        status: 'ACTIVE',
+        variants: [{ id: 'v4', sku: { id: 'sku-bundle', skuCode: 'BN-1', status: 'ACTIVE', isBundle: true, price: '100' } }],
+      },
+    ]);
+    prisma.inventory.findMany.mockResolvedValue([
+      { skuId: 'sku-low', warehouseId: 'wh-1', onHand: 3, reserved: 0, warehouse: { name: 'Manila Central' } },
+      { skuId: 'sku-ok', warehouseId: 'wh-1', onHand: 10, reserved: 4, warehouse: { name: 'Manila Central' } },
+      { skuId: 'sku-draft', warehouseId: 'wh-1', onHand: 0, reserved: 0, warehouse: { name: 'Manila Central' } },
+    ] as never);
+    const inventory = {
+      stockBySku: vi.fn(async () => new Map([
+        ['sku-low', { onHand: 3, reserved: 0, available: 3 }],
+        ['sku-ok', { onHand: 10, reserved: 4, available: 6 }],
+        ['sku-draft', { onHand: 0, reserved: 0, available: 0 }],
+      ])),
+    };
+    const service = new ProductsService(prisma as never, reviewsStub, inventory as never);
+
+    const page = await service.list({ page: 1, pageSize: 20 } as AdminProductQuery);
+    const lowStockById = new Map(page.items.map((item) => [item.id, item.lowStock]));
+
+    expect(lowStockById.get('low')).toBe(true);
+    expect(lowStockById.get('ok')).toBe(false);
+    expect(lowStockById.get('draft')).toBe(false);
+    expect(lowStockById.get('bundle')).toBe(false);
+  });
+
+  it('resolves the low_stock attention filter through the inventory sum query', async () => {
+    const prisma = createPrismaMock([{ id: 'low', status: 'ACTIVE' }]);
+    prisma.$queryRaw.mockResolvedValue([{ id: 'low' }] as never);
+    const service = createService(prisma);
+
+    await service.list({ page: 1, pageSize: 20, attention: 'low_stock' } as AdminProductQuery);
+
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.product.findMany.mock.calls[0]![0].where).toMatchObject({
+      AND: [{ id: { in: ['low'] } }],
+    });
+  });
+
   it('aggregates the status totals and every attention preset in the database', async () => {
     const prisma = createPrismaMock([]);
     vi.mocked(prisma.product.groupBy).mockResolvedValue([
@@ -1250,6 +1310,7 @@ describe('ProductsService admin list filters and counters', () => {
       { status: 'DISABLED', _count: { _all: 1 } },
     ] as never);
     vi.mocked(prisma.product.count).mockResolvedValue(2 as never);
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ count: 4 }] as never);
     const service = createService(prisma);
 
     const counts = await service.counts();
@@ -1265,9 +1326,12 @@ describe('ProductsService admin list filters and counters', () => {
       no_priced_sku: 2,
       incomplete_shipping: 2,
       stale_draft: 2,
+      low_stock: 4,
     });
-    // One query per preset — never a count over the visible page.
+    // One query per Prisma preset plus the low-stock raw aggregate — never a
+    // count over the visible page.
     expect(prisma.product.count).toHaveBeenCalledTimes(4);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
   });
 });
 

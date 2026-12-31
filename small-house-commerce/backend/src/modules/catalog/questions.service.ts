@@ -50,12 +50,24 @@ export class QuestionsService {
     });
     if (!product) throw new NotFoundException('Product not found');
 
-    await this.prisma.productQuestion.create({
+    const questionText = input.question.trim();
+    const question = await this.prisma.productQuestion.create({
       data: {
         productId: product.id,
-        question: input.question.trim(),
+        question: questionText,
         askerName: input.name?.trim() || null,
         askerEmail: input.email?.trim() || null,
+      },
+      select: { id: true },
+    });
+    // One unread alert for the bell; the question stays pending until an
+    // operator converts or dismisses it.
+    await this.prisma.adminActivity.create({
+      data: {
+        kind: 'PRODUCT_QUESTION',
+        productId: product.id,
+        questionId: question.id,
+        summary: questionText.slice(0, 500),
       },
     });
     return { ok: true };

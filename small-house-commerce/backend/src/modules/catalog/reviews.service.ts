@@ -16,6 +16,16 @@ import { CACHE_TAGS, revalidateCache } from '../../common/revalidation.js';
 
 const STOREFRONT_REVIEW_TAKE = 10;
 
+/** Short label for an admin activity row (author + title or comment). */
+function reviewActivitySummary(review: {
+  authorName: string;
+  title: string | null;
+  comment: string;
+}): string {
+  const body = review.title?.trim() || review.comment.trim();
+  return `${review.authorName}: ${body}`.slice(0, 500);
+}
+
 @Injectable()
 export class ReviewsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -205,15 +215,25 @@ export class ReviewsService {
   /**
    * One helpful vote per shopper (cookie-derived hash). Idempotent: a repeat
    * click keeps the single row and returns the unchanged count. Hidden/missing
-   * reviews 404 so the endpoint cannot probe isVisible state.
+   * reviews 404 so the endpoint cannot probe isVisible state. A brand-new vote
+   * raises one unread admin notification.
    */
   async addHelpfulVote(reviewId: string, visitorHash: string) {
-    await this.ensureVisibleReview(reviewId);
-    await this.prisma.reviewHelpfulVote.upsert({
-      where: { reviewId_visitorHash: { reviewId, visitorHash } },
-      create: { reviewId, visitorHash },
-      update: {},
+    const review = await this.ensureVisibleReview(reviewId);
+    const inserted = await this.prisma.reviewHelpfulVote.createMany({
+      data: [{ reviewId, visitorHash }],
+      skipDuplicates: true,
     });
+    if (inserted.count > 0) {
+      await this.prisma.adminActivity.create({
+        data: {
+          kind: 'REVIEW_HELPFUL',
+          productId: review.productId,
+          reviewId,
+          summary: reviewActivitySummary(review),
+        },
+      });
+    }
     const aggregate = await this.prisma.reviewHelpfulVote.aggregate({
       where: { reviewId },
       _count: { _all: true },
@@ -221,24 +241,56 @@ export class ReviewsService {
     return { helpfulCount: aggregate._count._all, voted: true };
   }
 
-  /** One open report per shopper; a repeat report refreshes reason/time. */
+  /**
+   * One open report per shopper; a repeat report refreshes reason/time without
+   * raising a second notification. The first report raises one unread alert.
+   */
   async addReport(reviewId: string, reason: string | null, visitorHash: string) {
-    await this.ensureVisibleReview(reviewId);
+    const review = await this.ensureVisibleReview(reviewId);
+    const existing = await this.prisma.reviewReport.findUnique({
+      where: { reviewId_visitorHash: { reviewId, visitorHash } },
+      select: { id: true },
+    });
     await this.prisma.reviewReport.upsert({
       where: { reviewId_visitorHash: { reviewId, visitorHash } },
       create: { reviewId, reason, visitorHash },
       update: { reason, createdAt: new Date() },
     });
+    if (!existing) {
+      await this.prisma.adminActivity.create({
+        data: {
+          kind: 'REVIEW_REPORT',
+          productId: review.productId,
+          reviewId,
+          summary: reason
+            ? `${reviewActivitySummary(review)} — ${reason}`
+            : reviewActivitySummary(review),
+        },
+      });
+    }
   }
 
   // --- internal ------------------------------------------------------------
 
-  private async ensureVisibleReview(reviewId: string): Promise<void> {
+  private async ensureVisibleReview(reviewId: string): Promise<{
+    id: string;
+    productId: string;
+    authorName: string;
+    title: string | null;
+    comment: string;
+  }> {
     const review = await this.prisma.productReview.findFirst({
       where: { id: reviewId, isVisible: true },
-      select: { id: true },
+      select: {
+        id: true,
+        productId: true,
+        authorName: true,
+        title: true,
+        comment: true,
+      },
     });
     if (!review) throw new NotFoundException('Review not found');
+    return review;
   }
 
   private async ensureProduct(productId: string): Promise<void> {

@@ -52,6 +52,7 @@ vi.mock("@/lib/admin-api", () => ({
     "no_priced_sku",
     "incomplete_shipping",
     "stale_draft",
+    "low_stock",
   ],
   adminApi: {
     listProducts: (...args: unknown[]) => listProducts(...args),
@@ -164,6 +165,7 @@ describe("AdminProductsPage localization", () => {
         no_priced_sku: 0,
         incomplete_shipping: 0,
         stale_draft: 0,
+        low_stock: 0,
       },
     });
   });
@@ -323,6 +325,32 @@ describe("AdminProductsPage localization", () => {
     expect(
       document.querySelector('img[src="/uploads/fallback-cover.webp"]'),
     ).not.toBeNull();
+  });
+
+  it("tags low-stock products on the row and exposes the low_stock attention filter", async () => {
+    listProducts.mockResolvedValueOnce({
+      items: [{ ...ROW, lowStock: true }],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    } as never);
+    productCounts.mockResolvedValueOnce({
+      status: { all: 1, active: 1, draft: 0, disabled: 0 },
+      attention: {
+        missing_media: 0,
+        no_priced_sku: 0,
+        incomplete_shipping: 0,
+        stale_draft: 0,
+        low_stock: 1,
+      },
+    });
+    renderListPage();
+
+    const name = await screen.findByTitle("Chair");
+    expect(within(name.parentElement!).getByText("库存不足")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^库存不足/ }),
+    ).toBeInTheDocument();
   });
 
   it("renders translated status badges and filter options while the values stay wire enums", async () => {
@@ -529,6 +557,7 @@ describe("AdminProductsPage localization", () => {
         no_priced_sku: 0,
         incomplete_shipping: 1,
         stale_draft: 0,
+        low_stock: 0,
       },
     });
     renderListPage();
@@ -620,6 +649,7 @@ describe("AdminProductsPage bulk delete", () => {
         no_priced_sku: 0,
         incomplete_shipping: 0,
         stale_draft: 0,
+        low_stock: 0,
       },
     });
     deleteProduct.mockReset().mockResolvedValue({ ok: true });

@@ -79,6 +79,7 @@ const ATTENTION_LABEL_KEYS: Record<AdminProductAttention, TKey> = {
   no_priced_sku: "products_attention_no_priced_sku",
   incomplete_shipping: "products_attention_incomplete_shipping",
   stale_draft: "products_attention_stale_draft",
+  low_stock: "products_attention_low_stock",
 };
 
 // The storefront column reports the SAVED status — the only thing a shopper can
@@ -1365,12 +1366,20 @@ function ProductsPageContent() {
                             />
                           )}
                           <div className="min-w-0">
-                            <span
-                              className="block max-w-[16rem] truncate font-semibold leading-tight text-ink"
-                              title={row.name}
-                            >
-                              {row.name}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="block max-w-[16rem] truncate font-semibold leading-tight text-ink"
+                                title={row.name}
+                              >
+                                {row.name}
+                              </span>
+                              {row.lowStock ? (
+                                <Badge
+                                  value={t("products_low_stock_badge")}
+                                  tone="red"
+                                />
+                              ) : null}
+                            </div>
                             <span
                               className="mt-1 block max-w-[16rem] truncate text-xs text-ink-muted"
                               title={row.slug}

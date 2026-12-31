@@ -13,17 +13,33 @@ function createPrismaMock() {
     product: { findUnique: vi.fn(async (): Promise<{ id: string } | null> => ({ id: 'p1' })) },
     productReview: {
       create: vi.fn(async (args: { data: Record<string, unknown> }) => ({ id: 'r1', ...args.data })),
-      findFirst: vi.fn(async (): Promise<{ id: string } | null> => ({ id: 'r1' })),
+      findFirst: vi.fn(async (): Promise<{
+        id: string;
+        productId: string;
+        authorName: string;
+        title: string | null;
+        comment: string;
+      } | null> => ({
+        id: 'r1',
+        productId: 'p1',
+        authorName: 'Maria',
+        title: 'Great',
+        comment: 'Maganda ang quality.',
+      })),
       findUnique: vi.fn(async (): Promise<{ id: string } | null> => ({ id: 'r1' })),
     },
     reviewHelpfulVote: {
-      upsert: vi.fn(async (_args: unknown) => ({ id: 'v1' })),
+      createMany: vi.fn(async (_args: unknown) => ({ count: 1 })),
       aggregate: vi.fn(async () => ({ _count: { _all: 1 } })),
     },
     reviewReport: {
+      findUnique: vi.fn(async (): Promise<{ id: string } | null> => null),
       upsert: vi.fn(async (args: { create: Record<string, unknown> }) => ({ id: 'f1', ...args.create })),
       findMany: vi.fn(async (): Promise<Array<{ id: string }>> => []),
       deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
+    adminActivity: {
+      create: vi.fn(async (args: { data: Record<string, unknown> }) => ({ id: 'a1', ...args.data })),
     },
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   };
@@ -187,11 +203,28 @@ describe('ReviewsService review feedback', () => {
     const result = await service.addHelpfulVote('r1', 'hash-a');
 
     expect(result).toEqual({ helpfulCount: 3, voted: true });
-    expect(prisma.reviewHelpfulVote.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { reviewId_visitorHash: { reviewId: 'r1', visitorHash: 'hash-a' } },
-      }),
-    );
+    expect(prisma.reviewHelpfulVote.createMany).toHaveBeenCalledWith({
+      data: [{ reviewId: 'r1', visitorHash: 'hash-a' }],
+      skipDuplicates: true,
+    });
+    expect(prisma.adminActivity.create).toHaveBeenCalledWith({
+      data: {
+        kind: 'REVIEW_HELPFUL',
+        productId: 'p1',
+        reviewId: 'r1',
+        summary: 'Maria: Great',
+      },
+    });
+  });
+
+  it('does not raise a second alert for a repeat helpful vote', async () => {
+    const prisma = createPrismaMock();
+    prisma.reviewHelpfulVote.createMany.mockResolvedValueOnce({ count: 0 });
+    const service = new ReviewsService(prisma as never);
+
+    await service.addHelpfulVote('r1', 'hash-a');
+
+    expect(prisma.adminActivity.create).not.toHaveBeenCalled();
   });
 
   it('404s a helpful vote on a hidden or missing review', async () => {
@@ -201,7 +234,8 @@ describe('ReviewsService review feedback', () => {
     await expect(service.addHelpfulVote('gone', 'h')).rejects.toBeInstanceOf(
       NotFoundException,
     );
-    expect(prisma.reviewHelpfulVote.upsert).not.toHaveBeenCalled();
+    expect(prisma.reviewHelpfulVote.createMany).not.toHaveBeenCalled();
+    expect(prisma.adminActivity.create).not.toHaveBeenCalled();
   });
 
   it('stores a report reason and turns empty input into null', async () => {
@@ -218,6 +252,24 @@ describe('ReviewsService review feedback', () => {
     expect(prisma.reviewReport.upsert.mock.calls[1][0].create).toMatchObject({
       reason: null,
     });
+    expect(prisma.adminActivity.create).toHaveBeenCalledTimes(2);
+    expect(prisma.adminActivity.create.mock.calls[0][0].data).toMatchObject({
+      kind: 'REVIEW_REPORT',
+      productId: 'p1',
+      reviewId: 'r1',
+      summary: 'Maria: Great — spam content',
+    });
+  });
+
+  it('does not raise a second alert when the same visitor reports again', async () => {
+    const prisma = createPrismaMock();
+    prisma.reviewReport.findUnique.mockResolvedValueOnce({ id: 'f1' });
+    const service = new ReviewsService(prisma as never);
+
+    await service.addReport('r1', 'still spam', 'hash-a');
+
+    expect(prisma.reviewReport.upsert).toHaveBeenCalledTimes(1);
+    expect(prisma.adminActivity.create).not.toHaveBeenCalled();
   });
 
   it('lists and clears reports for admin', async () => {

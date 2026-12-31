@@ -1,0 +1,27 @@
+// Storefront interaction alerts for the admin notification bell.
+//
+// Rows are written when a shopper interacts with storefront content (marks a
+// review helpful, reports a review, asks a product question, or submits a
+// customer review). They carry no personal data beyond the short summary an
+// operator needs to recognise the event; read_at marks them handled.
+
+enum AdminActivityKind {
+  REVIEW_HELPFUL
+  REVIEW_REPORT
+  PRODUCT_QUESTION
+  CUSTOMER_REVIEW
+}
+
+model AdminActivity {
+  id         String            @id @default(uuid(7)) @db.Uuid
+  kind       AdminActivityKind
+  productId  String?           @map("product_id") @db.Uuid
+  reviewId   String?           @map("review_id") @db.Uuid
+  questionId String?           @map("question_id") @db.Uuid
+  summary    String?           @db.VarChar(500)
+  readAt     DateTime?         @map("read_at") @db.Timestamptz(3)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([readAt, createdAt])
+  @@map("admin_activities")
+}

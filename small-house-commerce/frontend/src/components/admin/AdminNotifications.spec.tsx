@@ -11,6 +11,11 @@ const hook = vi.hoisted(() => ({
   retry: vi.fn(),
   refresh: vi.fn(),
 }));
+const markNotificationsRead = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/admin-api", () => ({
+  adminApi: { markNotificationsRead },
+}));
 
 vi.mock("./useAdminNotifications", () => ({
   useAdminNotifications: () => hook.current,
@@ -80,6 +85,7 @@ describe("AdminNotifications", () => {
     setAdminLang("zh");
     hook.retry.mockReset();
     hook.refresh.mockReset();
+    markNotificationsRead.mockReset().mockResolvedValue({ marked: 1 });
     setHookState("loading", null);
   });
 
@@ -229,6 +235,44 @@ describe("AdminNotifications", () => {
         { name: "查看全部通知" },
       ),
     ).toHaveAttribute("href", "/admin/notifications");
+  });
+
+  it("shows low-stock and unread storefront activity counts and marks them read", async () => {
+    const user = userEvent.setup();
+    setHookState("ready", {
+      totalCount: 6,
+      items: [
+        {
+          kind: "PRODUCT_LOW_STOCK",
+          count: 2,
+          href: "/admin/products?attention=low_stock",
+        },
+        {
+          kind: "REVIEW_HELPFUL_UNREAD",
+          count: 3,
+          href: "/admin/notifications",
+        },
+        {
+          kind: "PRODUCT_QUESTION_UNREAD",
+          count: 1,
+          href: "/admin/notifications",
+        },
+      ],
+    });
+    renderNotifications();
+
+    await user.click(
+      screen.getByRole("button", { name: "通知，6 个待处理问题" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "通知中心" });
+    expect(panel).toHaveTextContent("商品库存不足");
+    expect(panel).toHaveTextContent("评论收到点赞");
+    expect(panel).toHaveTextContent("商品提问待回答");
+
+    hook.refresh.mockClear();
+    await user.click(within(panel).getByRole("button", { name: "全部标为已读" }));
+    expect(markNotificationsRead).toHaveBeenCalledWith({ all: true });
+    expect(hook.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("counts active issues rather than unique entities", async () => {

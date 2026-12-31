@@ -26,6 +26,40 @@ describe('AdminNotificationsController', () => {
     expect(notifications).toHaveBeenCalledWith(USER_ID);
   });
 
+  it('delegates activity listing and mark-read with the current admin user id', async () => {
+    const activities = vi.fn().mockResolvedValue({ unreadCount: 0, items: [] });
+    const markActivitiesRead = vi.fn().mockResolvedValue({ marked: 2 });
+    const controller = new AdminNotificationsController({
+      activities,
+      markActivitiesRead,
+    } as never);
+
+    await expect(
+      controller.activities({ userId: USER_ID, email: 'admin@test' }),
+    ).resolves.toEqual({ unreadCount: 0, items: [] });
+    expect(activities).toHaveBeenCalledWith(USER_ID);
+
+    await expect(
+      controller.markActivitiesRead(
+        { userId: USER_ID, email: 'admin@test' },
+        { all: true },
+      ),
+    ).resolves.toEqual({ marked: 2 });
+    expect(markActivitiesRead).toHaveBeenCalledWith(USER_ID, { all: true });
+    expect(
+      Reflect.getMetadata(
+        METHOD_METADATA,
+        AdminNotificationsController.prototype.activities,
+      ),
+    ).toBe(RequestMethod.GET);
+    expect(
+      Reflect.getMetadata(
+        METHOD_METADATA,
+        AdminNotificationsController.prototype.markActivitiesRead,
+      ),
+    ).toBe(RequestMethod.POST);
+  });
+
   it('exposes the exact authenticated GET route without all-required permissions', () => {
     expect(Reflect.getMetadata(PATH_METADATA, AdminNotificationsController)).toBe(
       'admin/notifications',

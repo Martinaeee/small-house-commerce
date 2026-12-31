@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminI18nProvider, setAdminLang } from "@/lib/admin-i18n";
 import type { AdminNotificationsResponse } from "@/lib/admin-notifications";
 import type { UseAdminNotificationsResult } from "@/components/admin/useAdminNotifications";
+import type { UseAdminActivitiesResult } from "@/components/admin/useAdminActivities";
+import type { AdminActivitiesResponse } from "@/lib/admin-notifications";
 import AdminNotificationsPage from "./page";
 
 const hook = vi.hoisted(() => ({
@@ -12,8 +14,19 @@ const hook = vi.hoisted(() => ({
   refresh: vi.fn(),
 }));
 
+const activitiesHook = vi.hoisted(() => ({
+  current: null as UseAdminActivitiesResult | null,
+  retry: vi.fn(),
+  refresh: vi.fn(),
+  markAllRead: vi.fn(),
+}));
+
 vi.mock("@/components/admin/useAdminNotifications", () => ({
   useAdminNotifications: () => hook.current,
+}));
+
+vi.mock("@/components/admin/useAdminActivities", () => ({
+  useAdminActivities: () => activitiesHook.current,
 }));
 
 const populated: AdminNotificationsResponse = {
@@ -64,6 +77,21 @@ function setHookState(
   };
 }
 
+function setActivitiesState(
+  status: UseAdminActivitiesResult["status"],
+  response: AdminActivitiesResponse | null,
+): void {
+  activitiesHook.current = {
+    status,
+    response,
+    retry: activitiesHook.retry,
+    refresh: activitiesHook.refresh,
+    markAllRead: activitiesHook.markAllRead,
+  };
+}
+
+const emptyActivities: AdminActivitiesResponse = { unreadCount: 0, items: [] };
+
 function pageTree() {
   return (
     <AdminI18nProvider>
@@ -77,6 +105,10 @@ describe("AdminNotificationsPage", () => {
     setAdminLang("en");
     hook.retry.mockReset();
     hook.refresh.mockReset();
+    activitiesHook.retry.mockReset();
+    activitiesHook.refresh.mockReset();
+    activitiesHook.markAllRead.mockReset().mockResolvedValue(true);
+    setActivitiesState("empty", emptyActivities);
     setHookState("loading", null);
   });
 
@@ -91,9 +123,11 @@ describe("AdminNotificationsPage", () => {
         "Counts reflect current business state and may change after refresh.",
       ),
     ).toBeVisible();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Loading notifications",
-    );
+    expect(
+      screen.getAllByRole("status").some((node) =>
+        node.textContent?.includes("Loading notifications"),
+      ),
+    ).toBe(true);
   });
 
   it("reuses the shared list for every exact allowlisted deep link", () => {
@@ -124,13 +158,67 @@ describe("AdminNotificationsPage", () => {
     expect(workspace).not.toHaveTextContent(/low inventory|campaign|schedule/i);
   });
 
+  it("lists unread customer activity with product links and marks all read", async () => {
+    const user = userEvent.setup();
+    setHookState("ready", populated);
+    setActivitiesState("ready", {
+      unreadCount: 2,
+      items: [
+        {
+          id: "a1",
+          kind: "REVIEW_HELPFUL",
+          productId: "p1",
+          productName: "Chair",
+          productSlug: "chair",
+          summary: "Maria: Great",
+          createdAt: "2026-12-31T01:00:00.000Z",
+          href: "/admin/products/p1/reviews",
+        },
+        {
+          id: "a2",
+          kind: "PRODUCT_QUESTION",
+          productId: "p1",
+          productName: "Chair",
+          productSlug: "chair",
+          summary: "Is it solid wood?",
+          createdAt: "2026-12-31T00:00:00.000Z",
+          href: "/admin/faq?view=product&product=p1",
+        },
+      ],
+    });
+    render(pageTree());
+
+    expect(screen.getByText("2 unread interactions")).toBeVisible();
+    const region = screen.getByRole("region", { name: "Customer activity" });
+    expect(region).toHaveTextContent("Review helpful votes");
+    expect(region).toHaveTextContent("Maria: Great");
+    expect(region).toHaveTextContent("Unanswered product questions");
+    expect(
+      within(region)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([
+      "/admin/products/p1/reviews",
+      "/admin/faq?view=product&product=p1",
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Mark all as read" }));
+    expect(activitiesHook.markAllRead).toHaveBeenCalledTimes(1);
+  });
+
   it("renders the permission-filtered empty response honestly", () => {
     setHookState("empty", { totalCount: 0, items: [] });
     render(pageTree());
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "There are no notifications requiring attention.",
-    );
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((node) =>
+          node.textContent?.includes(
+            "There are no notifications requiring attention.",
+          ),
+        ),
+    ).toBe(true);
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 

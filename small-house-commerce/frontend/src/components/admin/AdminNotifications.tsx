@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { adminApi } from "@/lib/admin-api";
 import { useAdminI18n } from "@/lib/admin-i18n";
+import {
+  ACTIVITY_NOTIFICATION_KINDS,
+  parseMarkReadResponse,
+} from "@/lib/admin-notifications";
 import { AdminNotificationList } from "./AdminNotificationList";
 import { useAdminNotifications } from "./useAdminNotifications";
 
@@ -15,10 +20,31 @@ export function AdminNotifications({
   const { t } = useAdminI18n();
   const { status, response, retry, refresh } = useAdminNotifications();
   const [open, setOpen] = useState(false);
+  const [markingRead, setMarkingRead] = useState(false);
+  const [readError, setReadError] = useState(false);
   const panelId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const totalCount = response?.totalCount ?? 0;
+  const hasUnreadActivities = Boolean(
+    response?.items.some((item) =>
+      ACTIVITY_NOTIFICATION_KINDS.includes(item.kind),
+    ),
+  );
+
+  const markAllRead = async () => {
+    if (markingRead) return;
+    setMarkingRead(true);
+    setReadError(false);
+    try {
+      parseMarkReadResponse(await adminApi.markNotificationsRead({ all: true }));
+      refresh();
+    } catch {
+      setReadError(true);
+    } finally {
+      setMarkingRead(false);
+    }
+  };
   const triggerLabel =
     totalCount > 0
       ? t("admin_notifications_trigger_count", { count: totalCount })
@@ -139,6 +165,26 @@ export function AdminNotifications({
               />
             ) : null}
           </div>
+
+          {hasUnreadActivities ? (
+            <div className="border-t border-border p-2">
+              <button
+                type="button"
+                disabled={markingRead}
+                onClick={() => void markAllRead()}
+                className="flex h-9 w-full items-center justify-center rounded-lg text-xs font-semibold text-ink-secondary hover:bg-admin-surface-secondary hover:text-cta disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                {markingRead
+                  ? t("admin_notifications_marking_read")
+                  : t("admin_notifications_mark_read")}
+              </button>
+              {readError ? (
+                <p role="alert" className="px-2 pb-1 text-center text-xs text-error">
+                  {t("admin_notifications_mark_read_error")}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {/* The full page needs its own permission; without it the link would
               land on the shell's "no modules" boundary. The panel itself is

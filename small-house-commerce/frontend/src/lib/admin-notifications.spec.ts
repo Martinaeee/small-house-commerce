@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   ADMIN_NOTIFICATION_HREFS,
   adminNotificationHref,
+  parseAdminActivitiesResponse,
   parseAdminNotificationsResponse,
+  parseMarkReadResponse,
   type AdminNotificationItem,
 } from "./admin-notifications";
 
@@ -36,6 +38,31 @@ const validItems = [
     kind: "PRODUCT_STALE_DRAFT",
     count: 0,
     href: "/admin/products?attention=stale_draft",
+  },
+  {
+    kind: "PRODUCT_LOW_STOCK",
+    count: 0,
+    href: "/admin/products?attention=low_stock",
+  },
+  {
+    kind: "REVIEW_HELPFUL_UNREAD",
+    count: 0,
+    href: "/admin/notifications",
+  },
+  {
+    kind: "REVIEW_REPORT_UNREAD",
+    count: 0,
+    href: "/admin/notifications",
+  },
+  {
+    kind: "PRODUCT_QUESTION_UNREAD",
+    count: 0,
+    href: "/admin/notifications",
+  },
+  {
+    kind: "CUSTOMER_REVIEW_UNREAD",
+    count: 0,
+    href: "/admin/notifications",
   },
 ] as const;
 
@@ -128,5 +155,40 @@ describe("adminNotificationHref", () => {
         href: "/admin/inventory",
       } as unknown as AdminNotificationItem),
     ).toBeNull();
+  });
+});
+
+describe("parseAdminActivitiesResponse", () => {
+  const item = {
+    id: "a1",
+    kind: "REVIEW_HELPFUL",
+    productId: "p1",
+    productName: "Chair",
+    productSlug: "chair",
+    summary: "Maria: Great",
+    createdAt: "2026-12-31T01:00:00.000Z",
+    href: "/admin/products/p1/reviews",
+  };
+
+  it("accepts unread activity rows and rejects malformed shapes", () => {
+    expect(
+      parseAdminActivitiesResponse({ unreadCount: 1, items: [item] }),
+    ).toEqual({ unreadCount: 1, items: [item] });
+    expect(() =>
+      parseAdminActivitiesResponse({
+        unreadCount: 0,
+        items: [{ ...item, kind: "UNKNOWN" }],
+      }),
+    ).toThrow("Invalid admin notifications response");
+    expect(() =>
+      parseAdminActivitiesResponse({ unreadCount: 1, items: "x" }),
+    ).toThrow("Invalid admin notifications response");
+  });
+
+  it("parses the mark-read acknowledgement", () => {
+    expect(parseMarkReadResponse({ marked: 2 })).toEqual({ marked: 2 });
+    expect(() => parseMarkReadResponse({ marked: -1 })).toThrow(
+      "Invalid admin notifications response",
+    );
   });
 });

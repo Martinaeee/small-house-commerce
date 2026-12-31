@@ -28,7 +28,15 @@ function harness(permissions: string[]) {
     },
     product: {
       count: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
     },
+    adminActivity: {
+      groupBy: vi.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    $queryRaw: vi.fn().mockResolvedValue([{ count: 0 }]),
   };
   return {
     prisma,
@@ -239,5 +247,134 @@ describe('NotificationsService', () => {
     expect(prisma.product.count).toHaveBeenNthCalledWith(4, {
       where: attentionWhere('stale_draft', NOW),
     });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds low-stock product count and unread storefront activity counts', async () => {
+    const { service, prisma } = harness(['PRODUCT_MANAGE']);
+    prisma.product.count.mockResolvedValue(0);
+    prisma.$queryRaw.mockResolvedValue([{ count: 2 }] as never);
+    prisma.adminActivity.groupBy.mockResolvedValue([
+      { kind: 'REVIEW_HELPFUL', _count: { _all: 3 } },
+      { kind: 'PRODUCT_QUESTION', _count: { _all: 1 } },
+    ] as never);
+
+    const result = await service.notifications(USER_ID);
+
+    expect(result).toEqual({
+      totalCount: 6,
+      items: [
+        {
+          kind: 'PRODUCT_LOW_STOCK',
+          count: 2,
+          href: '/admin/products?attention=low_stock',
+        },
+        {
+          kind: 'REVIEW_HELPFUL_UNREAD',
+          count: 3,
+          href: '/admin/notifications',
+        },
+        {
+          kind: 'PRODUCT_QUESTION_UNREAD',
+          count: 1,
+          href: '/admin/notifications',
+        },
+      ],
+    });
+    expect(prisma.adminActivity.groupBy).toHaveBeenCalledWith({
+      by: ['kind'],
+      where: { readAt: null },
+      _count: { _all: true },
+    });
+  });
+
+  it('lists unread activities with product names and deep links', async () => {
+    const { service, prisma } = harness(['PRODUCT_MANAGE']);
+    prisma.adminActivity.findMany.mockResolvedValue([
+      {
+        id: 'a1',
+        kind: 'REVIEW_HELPFUL',
+        productId: 'p1',
+        reviewId: 'r1',
+        questionId: null,
+        summary: 'Maria: Great',
+        readAt: null,
+        createdAt: new Date('2026-12-31T01:00:00.000Z'),
+      },
+      {
+        id: 'a2',
+        kind: 'PRODUCT_QUESTION',
+        productId: 'p1',
+        reviewId: null,
+        questionId: 'q1',
+        summary: 'Is it solid wood?',
+        readAt: null,
+        createdAt: new Date('2026-12-31T00:00:00.000Z'),
+      },
+    ] as never);
+    prisma.adminActivity.count.mockResolvedValue(2);
+    prisma.product.findMany.mockResolvedValue([
+      { id: 'p1', name: 'Chair', slug: 'chair' },
+    ]);
+
+    const result = await service.activities(USER_ID);
+
+    expect(result.unreadCount).toBe(2);
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        id: 'a1',
+        kind: 'REVIEW_HELPFUL',
+        productName: 'Chair',
+        summary: 'Maria: Great',
+        href: '/admin/products/p1/reviews',
+      }),
+      expect.objectContaining({
+        id: 'a2',
+        kind: 'PRODUCT_QUESTION',
+        href: '/admin/faq?view=product&product=p1',
+      }),
+    ]);
+    expect(prisma.adminActivity.findMany).toHaveBeenCalledWith({
+      where: { readAt: null },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+  });
+
+  it('marks unread activities as read by all, kinds or ids', async () => {
+    const { service, prisma } = harness(['PRODUCT_MANAGE']);
+    prisma.adminActivity.updateMany.mockResolvedValue({ count: 3 });
+
+    await expect(service.markActivitiesRead(USER_ID, { all: true })).resolves.toEqual({
+      marked: 3,
+    });
+    expect(prisma.adminActivity.updateMany).toHaveBeenLastCalledWith({
+      where: { readAt: null },
+      data: { readAt: expect.any(Date) },
+    });
+
+    await service.markActivitiesRead(USER_ID, { kinds: ['REVIEW_HELPFUL'] });
+    expect(prisma.adminActivity.updateMany).toHaveBeenLastCalledWith({
+      where: { readAt: null, kind: { in: ['REVIEW_HELPFUL'] } },
+      data: { readAt: expect.any(Date) },
+    });
+
+    await service.markActivitiesRead(USER_ID, { ids: ['a1'] });
+    expect(prisma.adminActivity.updateMany).toHaveBeenLastCalledWith({
+      where: { readAt: null, id: { in: ['a1'] } },
+      data: { readAt: expect.any(Date) },
+    });
+
+    await expect(service.markActivitiesRead(USER_ID, {})).resolves.toEqual({ marked: 0 });
+  });
+
+  it('refuses activity endpoints without PRODUCT_MANAGE', async () => {
+    const { service, prisma } = harness(['ORDER_CONFIRM']);
+
+    await expect(service.activities(USER_ID)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.markActivitiesRead(USER_ID, { all: true }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.adminActivity.updateMany).not.toHaveBeenCalled();
   });
 });

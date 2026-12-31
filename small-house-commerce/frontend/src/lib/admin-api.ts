@@ -1490,6 +1490,7 @@ export const ADMIN_PRODUCT_ATTENTION = [
   "no_priced_sku",
   "incomplete_shipping",
   "stale_draft",
+  "low_stock",
 ] as const;
 export type AdminProductAttention = (typeof ADMIN_PRODUCT_ATTENTION)[number];
 
@@ -1588,6 +1589,8 @@ export interface AdminProduct {
   pdpBannerTextColor?: string | null;
   testDataTag?: TestDataTag | null;
   testDataNote?: string | null;
+  /** List responses only: ACTIVE product with an ACTIVE SKU at ≤3 available. */
+  lowStock?: boolean;
   createdAt: string;
   updatedAt: string;
   // Product scalar columns are always returned (findUnique/include), even
@@ -2621,6 +2624,21 @@ export const adminApi = {
 
   notifications: (signal?: AbortSignal): Promise<unknown> =>
     adminAuthedFetch<unknown>("/api/v1/admin/notifications", { signal }),
+
+  notificationActivities: (signal?: AbortSignal): Promise<unknown> =>
+    adminAuthedFetch<unknown>("/api/v1/admin/notifications/activities", {
+      signal,
+    }),
+
+  markNotificationsRead: (input: {
+    all?: boolean;
+    ids?: string[];
+    kinds?: string[];
+  }): Promise<unknown> =>
+    adminAuthedFetch<unknown>("/api/v1/admin/notifications/activities/read", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
 
   searchAdmin: ({
     q,

@@ -743,6 +743,20 @@ export const en: Record<ZhKey, string> = {
   admin_notifications_PRODUCT_INCOMPLETE_SHIPPING:
     "Products with incomplete shipping details",
   admin_notifications_PRODUCT_STALE_DRAFT: "Stale draft products",
+  admin_notifications_PRODUCT_LOW_STOCK: "Products low on stock",
+  admin_notifications_REVIEW_HELPFUL_UNREAD: "Review helpful votes",
+  admin_notifications_REVIEW_REPORT_UNREAD: "Reported reviews",
+  admin_notifications_PRODUCT_QUESTION_UNREAD: "Unanswered product questions",
+  admin_notifications_CUSTOMER_REVIEW_UNREAD: "New customer reviews",
+  admin_notifications_mark_read: "Mark all as read",
+  admin_notifications_marking_read: "Marking…",
+  admin_notifications_mark_read_error: "Could not mark as read. Try again.",
+  admin_notifications_activities_title: "Customer activity",
+  admin_notifications_activities_explanation:
+    "Storefront likes, reports and questions on products appear here.",
+  admin_notifications_activities_count: "{count} unread interactions",
+  admin_notifications_activities_region: "Customer activity",
+  admin_notifications_activities_empty: "No unread customer activity.",
   admin_notifications_page_subtitle:
     "Review current order and product work that needs attention.",
   admin_notifications_page_explanation:
@@ -2703,6 +2717,8 @@ export const en: Record<ZhKey, string> = {
   products_attention_no_priced_sku: "Active without a priced SKU",
   products_attention_incomplete_shipping: "Incomplete shipping data",
   products_attention_stale_draft: "Draft untouched for 30+ days",
+  products_attention_low_stock: "Low stock",
+  products_low_stock_badge: "Low stock",
   products_col_code: "Product no.",
   products_col_skus: "SKUs",
   products_status_all_short: "All",

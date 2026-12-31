@@ -16,6 +16,11 @@ const LABEL_KEYS: Record<AdminNotificationKind, TKey> = {
   PRODUCT_INCOMPLETE_SHIPPING:
     "admin_notifications_PRODUCT_INCOMPLETE_SHIPPING",
   PRODUCT_STALE_DRAFT: "admin_notifications_PRODUCT_STALE_DRAFT",
+  PRODUCT_LOW_STOCK: "admin_notifications_PRODUCT_LOW_STOCK",
+  REVIEW_HELPFUL_UNREAD: "admin_notifications_REVIEW_HELPFUL_UNREAD",
+  REVIEW_REPORT_UNREAD: "admin_notifications_REVIEW_REPORT_UNREAD",
+  PRODUCT_QUESTION_UNREAD: "admin_notifications_PRODUCT_QUESTION_UNREAD",
+  CUSTOMER_REVIEW_UNREAD: "admin_notifications_CUSTOMER_REVIEW_UNREAD",
 };
 
 export interface AdminNotificationListProps {

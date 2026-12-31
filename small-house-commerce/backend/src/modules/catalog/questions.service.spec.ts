@@ -71,6 +71,7 @@ function harness(options: {
       findMany: vi.fn(async () => [] as unknown[]),
       count: vi.fn(async () => 0),
     },
+    adminActivity: { create: vi.fn(async () => ({ id: 'activity-1' })) },
     $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
   };
 
@@ -102,6 +103,15 @@ describe('QuestionsService.create', () => {
         askerName: null,
         askerEmail: null,
       },
+      select: { id: true },
+    });
+    expect(prisma.adminActivity.create).toHaveBeenCalledWith({
+      data: {
+        kind: 'PRODUCT_QUESTION',
+        productId: PRODUCT_ID,
+        questionId: QUESTION_ID,
+        summary: 'Is the desk solid wood?',
+      },
     });
   });
 
@@ -116,6 +126,7 @@ describe('QuestionsService.create', () => {
 
     expect(prisma.productQuestion.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ askerName: 'Ana', askerEmail: 'ana@example.com' }),
+      select: { id: true },
     });
   });
 
