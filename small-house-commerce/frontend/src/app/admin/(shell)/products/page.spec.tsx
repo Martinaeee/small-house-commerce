@@ -347,7 +347,10 @@ describe("AdminProductsPage localization", () => {
     renderListPage();
 
     const name = await screen.findByTitle("Chair");
-    expect(within(name.parentElement!).getByText("库存不足")).toBeInTheDocument();
+    // The low-stock tag sits under the SKU column, not squeezed beside the name.
+    expect(within(name.parentElement!).queryByText("库存不足")).not.toBeInTheDocument();
+    const skuCell = screen.getByTestId("product-skus-p1").closest("td")!;
+    expect(within(skuCell).getByText("库存不足")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /^库存不足/ }),
     ).toBeInTheDocument();

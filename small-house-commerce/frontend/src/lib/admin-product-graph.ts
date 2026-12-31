@@ -128,6 +128,11 @@ export function deserializeProduct(p: AdminProduct): ProductFormValue {
             sellable: toFormNumber(
               variant.sku.sellableInventory ?? variant.sku.availableInventory,
             ),
+            trialOrderLimit: variant.sku.trialOrderLimit ?? null,
+            expectedArrivalDate: variant.sku.expectedArrivalDate ?? null,
+            qianyiSkuCode: variant.sku.qianyiSkuCode ?? null,
+            activeQuotaRemaining: variant.sku.activeQuotaRemaining ?? 0,
+            openPlanQuantity: variant.sku.openPlanQuantity ?? 0,
           }
         : null,
     })),
@@ -211,9 +216,14 @@ export interface AdminSkuDraft extends EntityRef {
   onHand: number;
   /** Read-only reserved stock surfaced by the graph snapshot. */
   reserved?: number;
-  /** Sales-authority summary (read-only; managed on the inventory page). */
+  /** Sales-authority summary (read-only; managed via the stage dialog). */
   salesStage?: "TRIAL" | "PROCURING" | "ON_SALE" | "RESTOCKING";
   sellableInventory?: number;
+  trialOrderLimit?: number | null;
+  expectedArrivalDate?: string | null;
+  qianyiSkuCode?: string | null;
+  activeQuotaRemaining?: number;
+  openPlanQuantity?: number;
 }
 
 export interface AdminVariantDraft extends EntityRef {
@@ -365,6 +375,11 @@ function skuDraftFromGraph(sku: {
   salesStage?: "TRIAL" | "PROCURING" | "ON_SALE" | "RESTOCKING";
   sellableInventory?: number;
   availableInventory?: number;
+  trialOrderLimit?: number | null;
+  expectedArrivalDate?: string | null;
+  qianyiSkuCode?: string | null;
+  activeQuotaRemaining?: number;
+  openPlanQuantity?: number;
 }): AdminSkuDraft {
   return {
     id: sku.id,
@@ -392,6 +407,11 @@ function skuDraftFromGraph(sku: {
     reserved: sku.reserved ?? 0,
     salesStage: sku.salesStage,
     sellableInventory: sku.sellableInventory ?? sku.availableInventory,
+    trialOrderLimit: sku.trialOrderLimit ?? null,
+    expectedArrivalDate: sku.expectedArrivalDate ?? null,
+    qianyiSkuCode: sku.qianyiSkuCode ?? null,
+    activeQuotaRemaining: sku.activeQuotaRemaining ?? 0,
+    openPlanQuantity: sku.openPlanQuantity ?? 0,
   };
 }
 
@@ -549,6 +569,11 @@ export function deserializeAdminProduct(
               salesStage: variant.sku.salesStage,
               sellableInventory:
                 variant.sku.sellableInventory ?? variant.sku.availableInventory,
+              trialOrderLimit: variant.sku.trialOrderLimit ?? null,
+              expectedArrivalDate: variant.sku.expectedArrivalDate ?? null,
+              qianyiSkuCode: variant.sku.qianyiSkuCode ?? null,
+              activeQuotaRemaining: variant.sku.activeQuotaRemaining ?? 0,
+              openPlanQuantity: variant.sku.openPlanQuantity ?? 0,
             }
           : null,
       };

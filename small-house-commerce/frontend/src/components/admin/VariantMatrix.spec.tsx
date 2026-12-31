@@ -11,6 +11,7 @@ import type {
 import type { VariantCandidate } from "@/lib/admin-product-graph";
 import { buildVariantCandidates } from "@/lib/admin-product-graph";
 import { VariantMatrix } from "@/components/admin/VariantMatrix";
+import { adminApi } from "@/lib/admin-api";
 import { PhysicalSpecificationGroups } from "@/components/admin/product-form/PhysicalSpecificationGroups";
 
 /**
@@ -852,6 +853,66 @@ describe("VariantMatrix", () => {
     await user.click(screen.getByRole("button", { name: "Apply stock to page" }));
     expect(draftVariants()[0]).toEqual(virtual);
     expect(draftVariants()[1].sku!.onHand).toBe(12);
+  });
+
+  it("opens the stage dialog from a trial SKU row and reports the saved stage", async () => {
+    const user = userEvent.setup();
+    const initial = dimensionGraph(1);
+    initial.variants[0]!.sku = {
+      ...initial.variants[0]!.sku!,
+      id: "sku-1",
+      salesStage: "TRIAL",
+      trialOrderLimit: 100,
+      sellableInventory: 100,
+      activeQuotaRemaining: 0,
+      openPlanQuantity: 0,
+      qianyiSkuCode: null,
+    };
+    const update = vi.spyOn(adminApi, "updateSkuStage").mockResolvedValue({
+      skuId: "sku-1",
+      salesStage: "PROCURING",
+      trialOrderLimit: 100,
+      expectedArrivalDate: null,
+    });
+    const onSkuStageSaved = vi.fn();
+    render(
+      withProvider(
+        <GraphDraftHarness
+          initial={initial}
+          render={(current, onChange) => (
+            <VariantMatrix
+              candidates={buildVariantCandidates(current)}
+              draft={current}
+              onChange={onChange}
+              onSkuStageSaved={onSkuStageSaved}
+            />
+          )}
+        />,
+      ),
+    );
+
+    expect(screen.getByText(/测品（额度） · 可售 100/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "到库存管理页管理" }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "设置阶段" }));
+    const dialog = screen.getByRole("dialog");
+    await user.selectOptions(
+      within(dialog).getByLabelText("销售阶段"),
+      "PROCURING",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "保存阶段" }));
+
+    expect(update).toHaveBeenCalledWith("sku-1", {
+      salesStage: "PROCURING",
+      trialOrderLimit: 100,
+      expectedArrivalDate: null,
+    });
+    expect(onSkuStageSaved).toHaveBeenCalledWith("sku-1", {
+      salesStage: "PROCURING",
+      trialOrderLimit: 100,
+      expectedArrivalDate: null,
+    });
   });
 
   it("renders a coherent English matrix through the same provider", () => {

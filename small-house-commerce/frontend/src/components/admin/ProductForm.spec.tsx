@@ -412,6 +412,65 @@ async function openVariantsTab(): Promise<void> {
   await user.click(screen.getByRole("tab", { name: "选项、价格与库存" }));
 }
 
+describe("ProductForm SKU stage dialog", () => {
+  beforeEach(() => setAdminLang("zh"));
+  afterEach(() => vi.restoreAllMocks());
+
+  it("sets the stage from the product form without leaving for the inventory page", async () => {
+    const user = userEvent.setup();
+    const update = vi.spyOn(adminApi, "updateSkuStage").mockResolvedValue({
+      skuId: "sku-1",
+      salesStage: "TRIAL",
+      trialOrderLimit: 20,
+      expectedArrivalDate: null,
+    });
+    const initial = baseValue({
+      variants: [{
+        name: "Default",
+        position: "0",
+        sku: {
+          ...emptySkuFormValue(),
+          id: "sku-1",
+          skuCode: "EL001",
+          salesStage: "TRIAL",
+          sellable: "100",
+          trialOrderLimit: 100,
+          expectedArrivalDate: null,
+          qianyiSkuCode: null,
+          activeQuotaRemaining: 0,
+          openPlanQuantity: 0,
+        },
+      }],
+    });
+    renderForm(initial);
+    await openVariantsTab();
+
+    expect(
+      screen.queryByRole("link", { name: /到库存管理页/ }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "设置阶段" }));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByRole("option", { name: /正式销售/ }),
+    ).toBeDisabled();
+    const limit = within(dialog).getByLabelText("测品接单额度");
+    await user.clear(limit);
+    await user.type(limit, "20");
+    await user.click(within(dialog).getByRole("button", { name: "保存阶段" }));
+
+    expect(update).toHaveBeenCalledWith("sku-1", {
+      salesStage: "TRIAL",
+      trialOrderLimit: 20,
+      expectedArrivalDate: null,
+    });
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(
+      "销售阶段已更新",
+    );
+    // Both the legacy row summary and the typed graph draft take the new sellable figure.
+    expect(screen.getByText(/可售 20/)).toBeVisible();
+  });
+});
+
 describe("ProductForm confirmation-assist integration", () => {
   beforeEach(() => setAdminLang("zh"));
 

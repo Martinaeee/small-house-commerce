@@ -7,6 +7,7 @@ import { DecimalInput } from "@/components/admin/DecimalInput";
 import { ImageUrlInput } from "@/components/admin/ImageUrlInput";
 import { inheritNewColorPhysicalSpecifications } from "@/lib/admin-physical-specs";
 import { Dialog } from "@/components/admin/Dialog";
+import { SkuStageDialog, type SkuStageDialogSaved, type SkuStageDialogTarget } from "@/components/admin/SkuStageDialog";
 import { BundleComponentsEditor } from "@/components/admin/BundleComponentsEditor";
 import { useAdminI18n } from "@/lib/admin-i18n";
 import {
@@ -133,11 +134,13 @@ export function VariantMatrix({
   productId = null,
   onBundleSavingChange,
   onOpenSpecifications,
+  onSkuStageSaved,
 }: {
   candidates: readonly VariantCandidate[];
   onOpenSpecifications?: () => void;
   productId?: string | null;
   onBundleSavingChange?: (skuKey: string, saving: boolean) => void;
+  onSkuStageSaved?: (skuId: string, saved: SkuStageDialogSaved) => void;
   draft?: AdminCatalogGraphDraft | null;
   onChange?: (mutate: (draft: AdminCatalogGraphDraft) => void) => void;
   pending?: boolean;
@@ -196,6 +199,18 @@ export function VariantMatrix({
   // list or the bulk operations.
   const leftovers = draft ? findSupersededVariantRows(draft) : [];
   const [confirmRemoval, setConfirmRemoval] = useState<AdminVariantDraft | null>(null);
+  const [stageTarget, setStageTarget] = useState<SkuStageDialogTarget | null>(null);
+  const openStageDialog = (sku: AdminSkuDraft): void => {
+    if (!sku.id) return;
+    setStageTarget({
+      skuId: sku.id,
+      skuCode: sku.skuCode,
+      salesStage: sku.salesStage ?? "ON_SALE",
+      trialOrderLimit: sku.trialOrderLimit ?? null,
+      expectedArrivalDate: sku.expectedArrivalDate ?? null,
+      qianyiSkuCode: sku.qianyiSkuCode ?? null,
+    });
+  };
 
   useLayoutEffect(() => {
     if (
@@ -583,38 +598,52 @@ export function VariantMatrix({
                               {STAGE_LABELS[sku.salesStage] ?? sku.salesStage}
                               {sku.salesStage === "TRIAL" ? "（额度）" : ""} · 可售 {sku.sellableInventory ?? sku.onHand}
                             </p>
-                            <a
-                              href={`/admin/inventory?search=${encodeURIComponent(sku.skuCode)}`}
-                              className="font-semibold text-cta hover:underline"
-                            >
-                              到库存管理页管理
-                            </a>
+                            {sku.id ? (
+                              <button
+                                type="button"
+                                onClick={() => openStageDialog(sku)}
+                                className="font-semibold text-cta hover:underline"
+                              >
+                                设置阶段
+                              </button>
+                            ) : null}
                           </div>
-                        ) : <input
-                          aria-label={t("product_matrix_stock_aria", {
-                            name: candidate.name,
-                          })}
-                          className={`${inputClsCompact} w-24`}
-                          inputMode="numeric"
-                          value={sku === null ? "" : String(sku.onHand)}
-                          onChange={(e) => {
-                            const raw = e.target.value.trim();
-                            if (raw === "") {
-                              editSku(candidate, { onHand: 0 });
-                              setWarning(candidate.combinationKey, null);
-                            } else if (NUM_RE.test(raw)) {
-                              editSku(candidate, { onHand: Number(raw) });
-                              setWarning(candidate.combinationKey, null);
-                            } else {
-                              setWarning(
-                                candidate.combinationKey,
-                                t("product_matrix_warning_stock"),
-                              );
-                            }
-                          }}
-                          disabled={!editable}
-                          autoComplete="off"
-                        />}
+                        ) : <>
+                          <input
+                            aria-label={t("product_matrix_stock_aria", {
+                              name: candidate.name,
+                            })}
+                            className={`${inputClsCompact} w-24`}
+                            inputMode="numeric"
+                            value={sku === null ? "" : String(sku.onHand)}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              if (raw === "") {
+                                editSku(candidate, { onHand: 0 });
+                                setWarning(candidate.combinationKey, null);
+                              } else if (NUM_RE.test(raw)) {
+                                editSku(candidate, { onHand: Number(raw) });
+                                setWarning(candidate.combinationKey, null);
+                              } else {
+                                setWarning(
+                                  candidate.combinationKey,
+                                  t("product_matrix_warning_stock"),
+                                );
+                              }
+                            }}
+                            disabled={!editable}
+                            autoComplete="off"
+                          />
+                          {sku?.id ? (
+                            <button
+                              type="button"
+                              onClick={() => openStageDialog(sku)}
+                              className="mt-1 block text-xs font-semibold text-cta hover:underline"
+                            >
+                              设置阶段
+                            </button>
+                          ) : null}
+                        </>}
                       </td>
                       <td className="py-2 pr-3">
                         {sku ? (
@@ -838,6 +867,13 @@ export function VariantMatrix({
           </button>
         </div>
       </Dialog>
+      <SkuStageDialog
+        target={stageTarget}
+        onClose={() => setStageTarget(null)}
+        onSaved={(skuId, saved) => {
+          onSkuStageSaved?.(skuId, saved);
+        }}
+      />
     </div>
   );
 }

@@ -1366,20 +1366,12 @@ function ProductsPageContent() {
                             />
                           )}
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className="block max-w-[16rem] truncate font-semibold leading-tight text-ink"
-                                title={row.name}
-                              >
-                                {row.name}
-                              </span>
-                              {row.lowStock ? (
-                                <Badge
-                                  value={t("products_low_stock_badge")}
-                                  tone="red"
-                                />
-                              ) : null}
-                            </div>
+                            <span
+                              className="block max-w-[16rem] truncate font-semibold leading-tight text-ink"
+                              title={row.name}
+                            >
+                              {row.name}
+                            </span>
                             <span
                               className="mt-1 block max-w-[16rem] truncate text-xs text-ink-muted"
                               title={row.slug}
@@ -1417,6 +1409,14 @@ function ProductsPageContent() {
                             {productSkuLabel(row.variants)}
                           </span>
                         </button>
+                        {row.lowStock ? (
+                          <div className="mt-1 pl-1.5">
+                            <Badge
+                              value={t("products_low_stock_badge")}
+                              tone="red"
+                            />
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-3 py-3">
                         <button

@@ -74,6 +74,8 @@ import {
 import { ProductOptionsEditor } from "./ProductOptionsEditor";
 import { ProductFaqPanel } from "./ProductFaqPanel";
 import { VariantMatrix } from "./VariantMatrix";
+import { SkuStageDialog, type SkuStageDialogTarget } from "./SkuStageDialog";
+import { computeSellableAfterStage } from "@/lib/sku-stage";
 import { ProductDimensionsAssist } from "./ProductDimensionsAssist";
 import { ProductDimensionTable } from "./product-form/ProductDimensionTable";
 import { buildProductDimensionTargets } from "@/lib/admin-dimension-import";
@@ -186,9 +188,14 @@ export interface ProductFormValue {
       id: string;
       stock: string;
       reserved: string;
-      /** Sales-authority summary (read-only; managed on the inventory page). */
+      /** Sales-authority summary (read-only; edited through the stage dialog). */
       salesStage?: "TRIAL" | "PROCURING" | "ON_SALE" | "RESTOCKING";
       sellable?: string;
+      trialOrderLimit?: number | null;
+      expectedArrivalDate?: string | null;
+      qianyiSkuCode?: string | null;
+      activeQuotaRemaining?: number;
+      openPlanQuantity?: number;
     } | null;
   }[];
   /**
@@ -386,7 +393,7 @@ const DIMENSION_FIELDS: {
   { key: "foldedHeight", labelKey: "product_dim_folded_height", hintKey: "product_dim_folded_height_hint" },
 ];
 
-const SKU_NUM_FIELDS: { key: Exclude<keyof SkuFormValue, "isBundle" | "bundleVersion" | "salesStage" | "sellable">; labelKey: TKey }[] = [
+const SKU_NUM_FIELDS: { key: Exclude<keyof SkuFormValue, "isBundle" | "bundleVersion" | "salesStage" | "sellable" | "trialOrderLimit" | "expectedArrivalDate" | "qianyiSkuCode" | "activeQuotaRemaining" | "openPlanQuantity">; labelKey: TKey }[] = [
   { key: "price", labelKey: "product_sku_price" },
   { key: "compareAtPrice", labelKey: "product_sku_compare_at" },
   { key: "supplierCost", labelKey: "product_sku_supplier_cost" },
@@ -1541,6 +1548,77 @@ export function ProductForm({
     clearValidation();
   };
 
+  // --- SKU sales stage dialog (same endpoint as the inventory page) --------
+  const [stageTarget, setStageTarget] = useState<SkuStageDialogTarget | null>(null);
+  const openStageDialog = (sku: SkuFormValue): void => {
+    if (!sku.id) return;
+    setStageTarget({
+      skuId: sku.id,
+      skuCode: sku.skuCode,
+      salesStage: sku.salesStage ?? "ON_SALE",
+      trialOrderLimit: sku.trialOrderLimit ?? null,
+      expectedArrivalDate: sku.expectedArrivalDate ?? null,
+      qianyiSkuCode: sku.qianyiSkuCode ?? null,
+    });
+  };
+  const applyStageSaved = (
+    skuId: string,
+    saved: { salesStage: SkuStageDialogTarget["salesStage"]; trialOrderLimit: number | null; expectedArrivalDate: string | null },
+  ): void => {
+    setValue((prev) => {
+      const variants = prev.variants.map((vr) => {
+        if (!vr.sku || vr.sku.id !== skuId) return vr;
+        const sellable = computeSellableAfterStage({
+          salesStage: saved.salesStage,
+          trialOrderLimit: saved.trialOrderLimit,
+          onHand: Number(vr.sku.stock) || 0,
+          reserved: Number(vr.sku.reserved) || 0,
+          openPlanQuantity: vr.sku.openPlanQuantity ?? 0,
+          activeQuotaRemaining: vr.sku.activeQuotaRemaining ?? 0,
+        });
+        return {
+          ...vr,
+          sku: {
+            ...vr.sku,
+            salesStage: saved.salesStage,
+            trialOrderLimit: saved.trialOrderLimit,
+            expectedArrivalDate: saved.expectedArrivalDate,
+            sellable: String(sellable),
+          },
+        };
+      });
+      let graph = prev.graph;
+      if (graph) {
+        graph = {
+          ...graph,
+          variants: graph.variants.map((variant) => {
+            if (!variant.sku || variant.sku.id !== skuId) return variant;
+            const sellable = computeSellableAfterStage({
+              salesStage: saved.salesStage,
+              trialOrderLimit: saved.trialOrderLimit,
+              onHand: variant.sku.onHand,
+              reserved: variant.sku.reserved ?? 0,
+              openPlanQuantity: variant.sku.openPlanQuantity ?? 0,
+              activeQuotaRemaining: variant.sku.activeQuotaRemaining ?? 0,
+            });
+            return {
+              ...variant,
+              sku: {
+                ...variant.sku,
+                salesStage: saved.salesStage,
+                trialOrderLimit: saved.trialOrderLimit,
+                expectedArrivalDate: saved.expectedArrivalDate,
+                sellableInventory: sellable,
+              },
+            };
+          }),
+        };
+      }
+      return { ...prev, variants, graph };
+    });
+    clearValidation();
+  };
+
   // --- procurement & cost (single source: SKU rows + Supplier record) ------
   const [suppliers, setSuppliers] = useState<AdminSupplier[]>([]);
   useEffect(() => {
@@ -1682,7 +1760,7 @@ export function ProductForm({
   // group) with its localized operator hint.
   const renderSkuField = (
     variantIndex: number,
-    key: Exclude<keyof SkuFormValue, "isBundle" | "bundleVersion">,
+    key: Exclude<keyof SkuFormValue, "isBundle" | "bundleVersion" | "salesStage" | "sellable" | "trialOrderLimit" | "expectedArrivalDate" | "qianyiSkuCode" | "activeQuotaRemaining" | "openPlanQuantity">,
   ): ReactNode => {
     const sku = value.variants[variantIndex]?.sku ?? null;
     const labelKey = SKU_LABEL_KEYS[key];
@@ -1867,6 +1945,7 @@ export function ProductForm({
   ) as Record<TabKey, { blocking: number; warning: number }>;
 
   return (
+    <>
     <form onSubmit={handleSubmit} noValidate>
       <ProductFormHeader
         currentStatus={value.status}
@@ -2439,6 +2518,7 @@ export function ProductForm({
                 highlightKey={highlight?.key ?? null}
                 requestedSkuCode={requestedSkuCode}
                 productId={productId}
+                onSkuStageSaved={applyStageSaved}
                 onBundleSavingChange={(skuKey, saving) => setSavingBundles(current => {
                   const next = new Set(current);
                   if (saving) next.add(skuKey);
@@ -2639,12 +2719,15 @@ export function ProductForm({
                                   销售阶段：<span className="font-semibold text-ink">{!vr.sku.id && !vr.sku.salesStage ? "测品（新 SKU 默认）" : stageLabel}</span>
                                 </span>
                                 <span>· 可售 {vr.sku.sellable ?? vr.sku.stock}</span>
-                                <a
-                                  href={`/admin/inventory?search=${encodeURIComponent(vr.sku.skuCode.trim())}`}
-                                  className="font-semibold text-cta hover:underline"
-                                >
-                                  到库存管理页设置阶段 / 采购 / 补货
-                                </a>
+                                {vr.sku.id ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openStageDialog(vr.sku!)}
+                                    className="font-semibold text-cta hover:underline"
+                                  >
+                                    设置阶段
+                                  </button>
+                                ) : null}
                               </div>
                             );
                           })()}
@@ -2672,7 +2755,7 @@ export function ProductForm({
                             </div>
                           ) : (
                             <p className="mt-2 rounded-lg border border-border bg-admin-surface-secondary px-3 py-2 text-xs text-ink-secondary">
-                              当前处于非正式销售阶段，库存与接单额度由库存管理页统一管理；前台只显示购买权限与预计到货时间。
+                              当前处于非正式销售阶段，可点上方「设置阶段」调整阶段与接单额度；前台只显示购买权限与预计到货时间。
                             </p>
                           )}
                           {!vr.sku.id && !vr.sku.salesStage ? (
@@ -2986,5 +3069,11 @@ export function ProductForm({
         </aside>
       </div>
     </form>
+    <SkuStageDialog
+      target={stageTarget}
+      onClose={() => setStageTarget(null)}
+      onSaved={applyStageSaved}
+    />
+    </>
   );
 }
