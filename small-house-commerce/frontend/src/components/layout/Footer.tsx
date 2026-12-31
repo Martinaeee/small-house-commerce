@@ -282,10 +282,16 @@ export function Footer({
 }: FooterProps) {
   const footer =
     shell?.footer ?? legacyFooter(collections, supportEmail, supportHours);
-  const onCheckout = usePathname()?.startsWith("/checkout") ?? false;
+  const pathname = usePathname();
+  const onCheckout = pathname?.startsWith("/checkout") ?? false;
+  // The payment return page is a focused GCash QR flow: keep the footer and
+  // subscribe band out of it, same as the header/tab bar/chat.
+  const onPaymentReturn = pathname?.startsWith("/payment-return") ?? false;
   const gridClass =
     GRID_BY_COLUMN_COUNT[footer.columns.length] ?? GRID_BY_COLUMN_COUNT[5];
   const [openColumn, setOpenColumn] = useState<string | null>(null);
+
+  if (mode === "live" && onPaymentReturn) return null;
 
   return (
     <footer className="mt-8 bg-footer-background text-footer-foreground">

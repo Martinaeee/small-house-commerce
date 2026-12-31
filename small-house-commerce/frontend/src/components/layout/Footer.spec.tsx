@@ -145,6 +145,14 @@ describe("Footer subscribe integration", () => {
     expect(screen.queryByTestId("newsletter-band")).toBeNull();
   });
 
+  it("hides both the footer and the subscribe band on the payment return page", () => {
+    navigationMock.pathname = "/payment-return/PH100105";
+    renderFooter();
+
+    expect(document.querySelector("footer")).toBeNull();
+    expect(screen.queryByTestId("newsletter-band")).toBeNull();
+  });
+
   it("puts the subscribe band in its own sage strip above the footer surface", () => {
     renderFooter();
 
