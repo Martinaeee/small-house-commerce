@@ -207,6 +207,8 @@ export const bulkPdpBannerSchema = z
         text: z.string().trim().min(1).max(60),
         background: hexColorSchema,
         textColor: hexColorSchema.nullable().optional(),
+        /** When present, saves the daily countdown switch with the banner. */
+        countdownEnabled: z.boolean().optional(),
       })
       .nullable()
       .optional(),

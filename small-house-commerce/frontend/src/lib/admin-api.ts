@@ -3315,19 +3315,16 @@ export const adminApi = {
 
   bulkSetPdpBanner: (
     ids: string[],
-    banner: { text: string; background: string; textColor?: string | null } | null,
+    banner: {
+      text: string;
+      background: string;
+      textColor?: string | null;
+      countdownEnabled?: boolean;
+    } | null,
   ): Promise<{ updated: number; notFound: number }> =>
     adminAuthedFetch<{ updated: number; notFound: number }>(
       "/api/v1/admin/products/bulk-pdp-banner",
       { method: "POST", body: JSON.stringify({ ids, banner }) },
-    ),
-
-  bulkClosePdpBannerCountdown: (
-    ids: string[],
-  ): Promise<{ updated: number; notFound: number }> =>
-    adminAuthedFetch<{ updated: number; notFound: number }>(
-      "/api/v1/admin/products/bulk-pdp-banner",
-      { method: "POST", body: JSON.stringify({ ids, closeCountdown: true }) },
     ),
 
   // --- product reviews (cold-start admin moderation) ----------------------

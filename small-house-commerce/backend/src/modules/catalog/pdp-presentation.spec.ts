@@ -52,6 +52,10 @@ describe('PDP presentation validation', () => {
       expect(bulkPdpBannerSchema.safeParse({ ids: [id], banner: { text, background: '#123456' } }).success).toBe(false);
     }
     expect(bulkPdpBannerSchema.parse({ ids: [id], banner: null }).banner).toBeNull();
+    expect(bulkPdpBannerSchema.parse({
+      ids: [id],
+      banner: { text: 'Offer', background: '#123456', countdownEnabled: true },
+    }).banner).toMatchObject({ countdownEnabled: true });
     expect(bulkPdpBannerSchema.parse({ ids: [id], closeCountdown: true }))
       .toEqual({ ids: [id], closeCountdown: true });
     expect(bulkPdpBannerSchema.safeParse({ ids: [id] }).success).toBe(false);
@@ -78,6 +82,29 @@ describe('bulk PDP banner writes', () => {
     } });
     expect(updateMany.mock.calls[0][0].data).not.toHaveProperty('pdpBannerCountdownEnabled');
     expect(revalidateCache).toHaveBeenCalledWith(['storefront']);
+  });
+
+  it('saves the countdown switch together with the applied banner when provided', async () => {
+    const { service, updateMany } = harness(1);
+    await service.bulkSetPdpBanner([id], {
+      text: 'Offer',
+      background: '#123456',
+      countdownEnabled: true,
+    });
+    expect(updateMany.mock.calls[0][0].data).toMatchObject({
+      pdpBannerEnabled: true,
+      pdpBannerCountdownEnabled: true,
+    });
+
+    await service.bulkSetPdpBanner([id], {
+      text: 'Offer',
+      background: '#123456',
+      countdownEnabled: false,
+    });
+    expect(updateMany.mock.calls[1][0].data).toMatchObject({
+      pdpBannerEnabled: true,
+      pdpBannerCountdownEnabled: false,
+    });
   });
 
   it('clears every presentation field without touching product status or tags', async () => {

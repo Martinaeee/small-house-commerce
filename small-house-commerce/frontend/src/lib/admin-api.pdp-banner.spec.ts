@@ -16,14 +16,29 @@ describe("PDP banner history transport", () => {
     expect(transport.fetch).toHaveBeenCalledWith("/api/v1/admin/products/pdp-banner-history");
   });
 
-  it("closes promo countdowns through the same bulk banner route without a banner payload", async () => {
+  it("sends the daily countdown switch with the banner apply payload", async () => {
     transport.fetch.mockReset().mockResolvedValue({ updated: 2, notFound: 0 });
 
-    await expect(adminApi.bulkClosePdpBannerCountdown(["p1", "p2"]))
-      .resolves.toEqual({ updated: 2, notFound: 0 });
+    await expect(adminApi.bulkSetPdpBanner(["p1", "p2"], {
+      text: "Weekend offer",
+      background: "#a85238",
+      textColor: null,
+      countdownEnabled: true,
+    })).resolves.toEqual({ updated: 2, notFound: 0 });
     expect(transport.fetch).toHaveBeenCalledWith(
       "/api/v1/admin/products/bulk-pdp-banner",
-      { method: "POST", body: JSON.stringify({ ids: ["p1", "p2"], closeCountdown: true }) },
+      {
+        method: "POST",
+        body: JSON.stringify({
+          ids: ["p1", "p2"],
+          banner: {
+            text: "Weekend offer",
+            background: "#a85238",
+            textColor: null,
+            countdownEnabled: true,
+          },
+        }),
+      },
     );
   });
 });

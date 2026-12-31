@@ -39,7 +39,6 @@ const productCounts = vi.fn();
 const deleteProduct = vi.fn();
 const bulkSetProductStatus = vi.fn();
 const bulkSetPdpBanner = vi.fn();
-const bulkClosePdpBannerCountdown = vi.fn();
 
 vi.mock("@/lib/admin-api", () => ({
   ADMIN_PRODUCT_ATTENTION: [
@@ -58,8 +57,6 @@ vi.mock("@/lib/admin-api", () => ({
     deleteProduct: (...args: unknown[]) => deleteProduct(...args),
     bulkSetProductStatus: (...args: unknown[]) => bulkSetProductStatus(...args),
     bulkSetPdpBanner: (...args: unknown[]) => bulkSetPdpBanner(...args),
-    bulkClosePdpBannerCountdown: (...args: unknown[]) =>
-      bulkClosePdpBannerCountdown(...args),
   },
   formatAmount: (value: unknown) => (value === null || value === undefined ? "—" : `₱${value}`),
 }));
@@ -427,6 +424,7 @@ describe("AdminProductsPage bulk delete", () => {
     permState.canManage = true;
     deleteProduct.mockReset().mockResolvedValue({ ok: true });
     bulkSetProductStatus.mockReset().mockResolvedValue({ updated: 0, notFound: 0 });
+    bulkSetPdpBanner.mockReset();
     listProducts.mockReset().mockResolvedValue({
       items: [ROW, ROW2],
       total: 2,
@@ -456,27 +454,103 @@ describe("AdminProductsPage bulk delete", () => {
     await user.click(screen.getByRole("checkbox", { name: "选择 Chair" }));
     await user.click(screen.getByRole("button", { name: "活动横幅" }));
     const dialog = screen.getByRole("dialog", { name: "批量配置活动横幅" });
+    expect(within(dialog).getByText("当前：全部关闭")).toBeInTheDocument();
     await user.type(within(dialog).getByRole("textbox", { name: "横幅文案" }), "Weekend offer");
     await user.click(within(dialog).getByRole("button", { name: "应用横幅" }));
     await waitFor(() => expect(bulkSetPdpBanner).toHaveBeenCalledWith(["p1"], {
       text: "Weekend offer", background: "#a85238", textColor: null,
+      countdownEnabled: false,
     }));
     expect(await screen.findByText("已更新 1 个商品的活动横幅")).toBeVisible();
   });
 
-  it("closes promo countdowns on selected products without clearing their banners", async () => {
-    bulkSetPdpBanner.mockClear();
-    bulkClosePdpBannerCountdown.mockReset().mockResolvedValue({ updated: 1, notFound: 0 });
+  it("shows the all-off countdown state and switches it on with the applied banner", async () => {
+    bulkSetPdpBanner.mockResolvedValue({ updated: 1, notFound: 0 });
     const user = userEvent.setup();
     renderListPage();
     await screen.findAllByText("Chair");
     await user.click(screen.getByRole("checkbox", { name: "选择 Chair" }));
     await user.click(screen.getByRole("button", { name: "活动横幅" }));
     const dialog = screen.getByRole("dialog", { name: "批量配置活动横幅" });
-    await user.click(within(dialog).getByRole("button", { name: "关闭倒计时" }));
-    await waitFor(() => expect(bulkClosePdpBannerCountdown).toHaveBeenCalledWith(["p1"]));
-    expect(bulkSetPdpBanner).not.toHaveBeenCalled();
-    expect(await screen.findByText("已关闭 1 个商品的优惠倒计时")).toBeVisible();
+    const countdownSwitch = within(dialog).getByRole("switch", {
+      name: "每日倒计时（每天 23:59 截止）",
+    });
+    expect(countdownSwitch).toHaveAttribute("aria-checked", "false");
+    expect(within(dialog).getByText("当前：全部关闭")).toBeInTheDocument();
+
+    await user.type(within(dialog).getByRole("textbox", { name: "横幅文案" }), "Weekend offer");
+    await user.click(countdownSwitch);
+    expect(countdownSwitch).toHaveAttribute("aria-checked", "true");
+    expect(within(dialog).getByText(/Ends in 23:59:59/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "应用横幅" }));
+
+    await waitFor(() => expect(bulkSetPdpBanner).toHaveBeenCalledWith(["p1"], {
+      text: "Weekend offer", background: "#a85238", textColor: null,
+      countdownEnabled: true,
+    }));
+  });
+
+  it("shows a mixed countdown state and preserves it when the switch is untouched", async () => {
+    listProducts.mockResolvedValueOnce({
+      items: [
+        { ...ROW, pdpBannerCountdownEnabled: false },
+        { ...ROW2, pdpBannerCountdownEnabled: true },
+      ],
+      total: 2,
+      page: 1,
+      pageSize: 20,
+    } satisfies Paged<AdminProduct>);
+    bulkSetPdpBanner.mockResolvedValue({ updated: 2, notFound: 0 });
+    const user = userEvent.setup();
+    renderListPage();
+    await screen.findAllByText("Chair");
+    await user.click(screen.getByRole("checkbox", { name: "全选本页" }));
+    await user.click(screen.getByRole("button", { name: "活动横幅" }));
+    const dialog = screen.getByRole("dialog", { name: "批量配置活动横幅" });
+    expect(within(dialog).getByText("当前：部分开启（1/2）")).toBeInTheDocument();
+    expect(within(dialog).getByRole("switch", {
+      name: "每日倒计时（每天 23:59 截止）",
+    })).toHaveAttribute("aria-checked", "mixed");
+
+    await user.type(within(dialog).getByRole("textbox", { name: "横幅文案" }), "Weekend offer");
+    await user.click(within(dialog).getByRole("button", { name: "应用横幅" }));
+    await waitFor(() => expect(bulkSetPdpBanner).toHaveBeenCalledWith(["p1", "p2"], {
+      text: "Weekend offer", background: "#a85238", textColor: null,
+    }));
+  });
+
+  it("toggles a mixed countdown to all on first and all off on the second click", async () => {
+    listProducts.mockResolvedValueOnce({
+      items: [
+        { ...ROW, pdpBannerCountdownEnabled: false },
+        { ...ROW2, pdpBannerCountdownEnabled: true },
+      ],
+      total: 2,
+      page: 1,
+      pageSize: 20,
+    } satisfies Paged<AdminProduct>);
+    bulkSetPdpBanner.mockResolvedValue({ updated: 2, notFound: 0 });
+    const user = userEvent.setup();
+    renderListPage();
+    await screen.findAllByText("Chair");
+    await user.click(screen.getByRole("checkbox", { name: "全选本页" }));
+    await user.click(screen.getByRole("button", { name: "活动横幅" }));
+    const dialog = screen.getByRole("dialog", { name: "批量配置活动横幅" });
+    const countdownSwitch = within(dialog).getByRole("switch", {
+      name: "每日倒计时（每天 23:59 截止）",
+    });
+    expect(countdownSwitch).toHaveAttribute("aria-checked", "mixed");
+    await user.click(countdownSwitch);
+    expect(countdownSwitch).toHaveAttribute("aria-checked", "true");
+    await user.click(countdownSwitch);
+    expect(countdownSwitch).toHaveAttribute("aria-checked", "false");
+
+    await user.type(within(dialog).getByRole("textbox", { name: "横幅文案" }), "Weekend offer");
+    await user.click(within(dialog).getByRole("button", { name: "应用横幅" }));
+    await waitFor(() => expect(bulkSetPdpBanner).toHaveBeenCalledWith(["p1", "p2"], {
+      text: "Weekend offer", background: "#a85238", textColor: null,
+      countdownEnabled: false,
+    }));
   });
 
   it("clears banners without requiring copy and keeps API failures visible for retry", async () => {

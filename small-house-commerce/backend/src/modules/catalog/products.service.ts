@@ -1343,7 +1343,12 @@ export class ProductsService {
    */
   async bulkSetPdpBanner(
     ids: string[],
-    banner: { text: string; background: string; textColor?: string | null } | null,
+    banner: {
+      text: string;
+      background: string;
+      textColor?: string | null;
+      countdownEnabled?: boolean;
+    } | null,
   ) {
     const uniqueIds = [...new Set(ids)];
     const result = await this.prisma.product.updateMany({
@@ -1354,6 +1359,9 @@ export class ProductsService {
             pdpBannerText: banner.text,
             pdpBannerBackground: banner.background,
             pdpBannerTextColor: banner.textColor ?? null,
+            ...(banner.countdownEnabled !== undefined
+              ? { pdpBannerCountdownEnabled: banner.countdownEnabled }
+              : {}),
           }
         : {
             pdpBannerEnabled: false,

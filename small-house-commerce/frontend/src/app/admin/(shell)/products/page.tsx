@@ -171,12 +171,12 @@ type BulkOutcome =
       kind: "banner";
       /** True when the batch cleared the banner instead of setting one. */
       cleared: boolean;
-      /** True when the batch only switched off the daily countdown. */
-      countdownClosed: boolean;
       updated: number;
       notFound: number;
       error: string | null;
     };
+
+type BannerCountdownState = "on" | "off" | "mixed";
 
 type FlatCategory = { id: string; name: string; depth: number };
 
@@ -243,6 +243,7 @@ function ProductsPageContent() {
   const [bannerOpen, setBannerOpen] = useState(false);
   const [bannerPending, setBannerPending] = useState(false);
   const [banner, setBanner] = useState<PdpBannerDraft>({ text: "", background: "", textColor: "" });
+  const [bannerCountdown, setBannerCountdown] = useState<BannerCountdownState>("off");
   const [bannerError, setBannerError] = useState<string | null>(null);
   // Read-only peek at one product; never a second editing surface.
   const [quickView, setQuickView] = useState<AdminProduct | null>(null);
@@ -492,6 +493,15 @@ function ProductsPageContent() {
     () => (data ? data.items.filter((product) => selectedIds.has(product.id)) : []),
     [data, selectedIds],
   );
+  const selectedCountdownOn = selectedOnPage.filter(
+    (product) => product.pdpBannerCountdownEnabled === true,
+  ).length;
+  const currentCountdownStatusKey =
+    selectedCountdownOn === 0
+      ? "products_banner_countdown_status_off"
+      : selectedCountdownOn === selectedOnPage.length
+        ? "products_banner_countdown_status_on"
+        : "products_banner_countdown_status_mixed";
   const allOnPageSelected =
     pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
   const someOnPageSelected = pageIds.some((id) => selectedIds.has(id));
@@ -632,7 +642,26 @@ function ProductsPageContent() {
     }
   }, [statusAction, selectedOnPage, t]);
 
-  async function submitBanner(mode: "apply" | "clear" | "closeCountdown") {
+  function openBannerDialog() {
+    setBulkResult(null);
+    setBannerError(null);
+    setBanner({ text: "", background: "", textColor: "" });
+    setBannerCountdown(
+      selectedCountdownOn === 0
+        ? "off"
+        : selectedCountdownOn === selectedOnPage.length
+          ? "on"
+          : "mixed",
+    );
+    setBannerOpen(true);
+  }
+
+  function toggleBannerCountdown() {
+    setBannerError(null);
+    setBannerCountdown((state) => (state === "on" ? "off" : "on"));
+  }
+
+  async function submitBanner(mode: "apply" | "clear") {
     if (bannerPending || !selectedOnPage.length) return;
     const text = banner.text.trim();
     const background = banner.background.trim() || BANNER_DEFAULT_BACKGROUND;
@@ -651,16 +680,22 @@ function ProductsPageContent() {
     setBannerError(null);
     try {
       const ids = selectedOnPage.map((row) => row.id);
-      const result = mode === "closeCountdown"
-        ? await adminApi.bulkClosePdpBannerCountdown(ids)
-        : await adminApi.bulkSetPdpBanner(
-            ids,
-            mode === "clear" ? null : { text, background, textColor },
-          );
+      const countdownEnabled =
+        bannerCountdown === "mixed" ? undefined : bannerCountdown === "on";
+      const result = await adminApi.bulkSetPdpBanner(
+        ids,
+        mode === "clear"
+          ? null
+          : {
+              text,
+              background,
+              textColor,
+              ...(countdownEnabled !== undefined ? { countdownEnabled } : {}),
+            },
+      );
       setBulkResult({
         kind: "banner",
         cleared: mode === "clear",
-        countdownClosed: mode === "closeCountdown",
         ...result,
         error: null,
       });
@@ -963,12 +998,7 @@ function ProductsPageContent() {
           >
             {t("products_bulk_unpublish")}
           </Button>
-          <Button variant="secondary" size="md" onClick={() => {
-            setBulkResult(null);
-            setBannerError(null);
-            setBanner({ text: "", background: "", textColor: "" });
-            setBannerOpen(true);
-          }}>
+          <Button variant="secondary" size="md" onClick={openBannerDialog}>
             {t("products_banner_action")}
           </Button>
           <Button
@@ -1000,7 +1030,7 @@ function ProductsPageContent() {
             <div>
               {bulkResult.kind === "banner" ? (
                 <>
-                  <p className="font-semibold">{t(bulkResult.countdownClosed ? "products_banner_countdown_closed" : bulkResult.cleared ? "products_banner_cleared" : "products_banner_updated", { count: bulkResult.updated })}</p>
+                  <p className="font-semibold">{t(bulkResult.cleared ? "products_banner_cleared" : "products_banner_updated", { count: bulkResult.updated })}</p>
                   {bulkResult.notFound > 0 && <p className="mt-1">{t("products_banner_not_found", { count: bulkResult.notFound })}</p>}
                 </>
               ) : bulkResult.kind === "delete" ? (
@@ -1507,22 +1537,64 @@ function ProductsPageContent() {
         title={t("products_banner_title")} width="md">
         <form onSubmit={(event) => { event.preventDefault(); void submitBanner("apply"); }}>
           <p className="text-sm text-ink-secondary">{t("products_banner_body", { count: selectedOnPage.length })}</p>
+          <div className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-border bg-background px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-ink">
+                {t("products_banner_countdown_label")}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-secondary">
+                {t(currentCountdownStatusKey, {
+                  on: selectedCountdownOn,
+                  count: selectedOnPage.length,
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={
+                bannerCountdown === "mixed" ? "mixed" : bannerCountdown === "on"
+              }
+              aria-label={t("products_banner_countdown_label")}
+              disabled={bannerPending}
+              onClick={toggleBannerCountdown}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                bannerCountdown === "on"
+                  ? "border-cta bg-cta"
+                  : bannerCountdown === "mixed"
+                    ? "border-cta/50 bg-cta/40"
+                    : "border-border bg-border"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                  bannerCountdown === "on"
+                    ? "translate-x-[22px]"
+                    : bannerCountdown === "mixed"
+                      ? "translate-x-[12px]"
+                      : "translate-x-[2px]"
+                }`}
+              />
+            </button>
+          </div>
           <fieldset disabled={bannerPending}>
-            <PdpBannerFields id="bulk-pdp-banner" history={pdpBannerHistory} value={banner} onChange={(patch) => {
-              setBanner((current) => ({ ...current, ...patch }));
-              setBannerError(null);
-            }} />
+            <PdpBannerFields
+              id="bulk-pdp-banner"
+              history={pdpBannerHistory}
+              countdownEnabled={bannerCountdown === "on"}
+              value={banner}
+              onChange={(patch) => {
+                setBanner((current) => ({ ...current, ...patch }));
+                setBannerError(null);
+              }}
+            />
           </fieldset>
           {bannerError && <p role="alert" className="mt-3 text-sm text-admin-error">{bannerError}</p>}
           <div className="mt-6 flex flex-wrap items-center gap-3">
-            <div className="mr-auto flex flex-wrap items-center gap-2">
-              <Button type="button" variant="text" size="md" disabled={bannerPending} onClick={() => void submitBanner("clear")}>
-                {t("products_banner_clear")}
-              </Button>
-              <Button type="button" variant="text" size="md" disabled={bannerPending} onClick={() => void submitBanner("closeCountdown")}>
-                {t("products_banner_close_countdown")}
-              </Button>
-            </div>
+            <Button type="button" variant="text" size="md" disabled={bannerPending} onClick={() => void submitBanner("clear")} className="mr-auto">
+              {t("products_banner_clear")}
+            </Button>
             <Button type="button" variant="secondary" size="md" disabled={bannerPending} onClick={() => setBannerOpen(false)}>{t("common_back")}</Button>
             <Button type="submit" size="md" disabled={bannerPending} aria-busy={bannerPending}>
               {bannerPending ? t("products_working") : t("products_banner_apply")}
