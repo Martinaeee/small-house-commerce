@@ -1,0 +1,6 @@
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Hourly image-optimizer observation for the 24-72h window after capping the
+# optimizer disk cache (200MB) and adding the container-start cache warm-up.
+# One JSON line per run: cache size, HIT/MISS, 499/5xx, Meta webindexer fetches.
+5 * * * * root /usr/local/sbin/luwag-image-cache-watch.py >> /var/log/luwag-image-cache-watch.log 2>&1
