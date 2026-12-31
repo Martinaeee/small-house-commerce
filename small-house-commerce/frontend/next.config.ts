@@ -38,6 +38,17 @@ const nextConfig: NextConfig = {
     // stops returning visitors from re-downloading galleries after four hours.
     // Replacing an image uploads a new file under a new URL.
     minimumCacheTTL: 2592000,
+    // Cap the optimizer's on-disk cache. On every fresh frontend process the
+    // first /_next/image request triggers ImageOptimizerCache's disk-LRU
+    // rebuild, which sequentially reads EVERY cached file before answering —
+    // and every other image request waits on it. Uncapped (Next defaults to
+    // 50% of free disk) the volume grew to ~8700 files / ~880MB, so on a cold
+    // page cache right after a container rebuild the scan took 12-14s. Meta's
+    // link-preview crawler gives up at ~7.5s (499s after deploys); real
+    // visitors' images stalled for the same window. 200MB keeps the recent
+    // working set (~48h of real traffic is ~150-170MB) and bounds the scan to
+    // roughly 3s; Next evicts the oldest entries once the cache is over cap.
+    maximumDiskCacheSize: 200 * 1024 * 1024,
     // The optimizer rejects any width outside these allowlists; storefront
     // components request 96 (thumbnails), 640 (cards), 1280 (gallery) and
     // 1440/2560/3200 (heroes/content). The 2560/3200 rungs exist for Retina

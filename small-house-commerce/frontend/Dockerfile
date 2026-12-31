@@ -66,8 +66,15 @@ COPY --chown=node:node --from=build /app/.next/static ./.next/static
 # the prerender fetch-cache and the image optimizer writable, and a fresh
 # named volume mounted over images/ inherits node as its owner.
 RUN mkdir -p .next/cache && chown node:node .next/cache
+# Startup image-cache warm-up. The entrypoint runs the standalone server and,
+# in the background, triggers the image optimizer's one-time disk-cache scan
+# the moment it listens — so the first real image request after a rebuild
+# doesn't wait for the scan (see scripts/warm-image-optimizer.cjs).
+COPY --chown=node:node --from=build /app/scripts/warm-image-optimizer.cjs ./scripts/warm-image-optimizer.cjs
+COPY --chown=node:node --from=build /app/docker-entrypoint.sh ./docker-entrypoint.sh
+RUN chmod +x ./docker-entrypoint.sh
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=6 \
   CMD node -e "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
-CMD ["node", "server.js"]
+CMD ["/app/docker-entrypoint.sh"]
