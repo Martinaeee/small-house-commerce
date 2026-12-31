@@ -464,7 +464,9 @@ model Sku {
   // Sales-authority lifecycle (see SalesStage). TRIAL sells against
   // trialOrderLimit; the other stages derive sellable quantity from real
   // stock plus confirmed incoming plans.
-  salesStage          SalesStage @default(ON_SALE) @map("sales_stage")
+  // New SKUs start in TRIAL until an operator sets an order quota and binds
+  // the Qianyi SKU before moving to ON_SALE.
+  salesStage          SalesStage @default(TRIAL) @map("sales_stage")
   trialOrderLimit     Int?       @map("trial_order_limit")
   expectedArrivalDate DateTime?  @map("expected_arrival_date") @db.Date
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

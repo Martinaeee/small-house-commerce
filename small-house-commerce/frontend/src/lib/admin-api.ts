@@ -1703,6 +1703,16 @@ export type AdminStockBatchResult =
   | { skuId: string; ok: true; onHand: number; reserved: number; available: number }
   | { skuId: string; ok: false; error: string };
 
+export type AdminStockStageBatchResult =
+  | {
+      skuId: string;
+      ok: true;
+      salesStage: SalesStage;
+      trialOrderLimit: number | null;
+      expectedArrivalDate: string | null;
+    }
+  | { skuId: string; ok: false; error: string };
+
 /**
  * The typed option graph embedded in graph-aware admin product payloads.
  * Mirrors the backend's CatalogGraphService snapshot (options/values include
@@ -3627,6 +3637,19 @@ export const adminApi = {
       `/api/v1/admin/inventory/skus/${encodeURIComponent(skuId)}/stage`,
       { method: "PATCH", body: JSON.stringify(input) },
     ),
+
+  updateSkuStageBatch: (
+    skuIds: string[],
+    input: {
+      salesStage: SalesStage;
+      trialOrderLimit?: number | null;
+      expectedArrivalDate?: string | null;
+    },
+  ): Promise<AdminStockStageBatchResult[]> =>
+    adminAuthedFetch("/api/v1/admin/inventory/skus/stage/batch", {
+      method: "POST",
+      body: JSON.stringify({ skuIds, ...input }),
+    }),
 
   createStockPlan: (
     skuId: string,

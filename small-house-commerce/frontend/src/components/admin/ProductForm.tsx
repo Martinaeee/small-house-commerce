@@ -2624,7 +2624,7 @@ export function ProductForm({
                             <AdminHelpTip text={t("product_stock_hint")} />
                           </div>
                           {(() => {
-                            const skuStage = vr.sku.salesStage ?? "ON_SALE";
+                            const skuStage = vr.sku.salesStage ?? (vr.sku.id ? "ON_SALE" : "TRIAL");
                             const stageLabel =
                               skuStage === "TRIAL"
                                 ? "测品"
@@ -2636,7 +2636,7 @@ export function ProductForm({
                             return (
                               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-secondary">
                                 <span>
-                                  销售阶段：<span className="font-semibold text-ink">{stageLabel}</span>
+                                  销售阶段：<span className="font-semibold text-ink">{!vr.sku.id && !vr.sku.salesStage ? "测品（新 SKU 默认）" : stageLabel}</span>
                                 </span>
                                 <span>· 可售 {vr.sku.sellable ?? vr.sku.stock}</span>
                                 <a
@@ -2675,6 +2675,11 @@ export function ProductForm({
                               当前处于非正式销售阶段，库存与接单额度由库存管理页统一管理；前台只显示购买权限与预计到货时间。
                             </p>
                           )}
+                          {!vr.sku.id && !vr.sku.salesStage ? (
+                            <p className="mt-2 text-xs text-ink-muted">
+                              新 SKU 默认进入测品阶段：保存后请到库存管理页设置测品接单额度，或绑定千易 SKU 后切换为正式销售。
+                            </p>
+                          ) : null}
                         </div>
 
                         {/* Advanced: position, supplier refs, internal costs.

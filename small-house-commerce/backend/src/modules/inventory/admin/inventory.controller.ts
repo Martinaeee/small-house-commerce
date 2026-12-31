@@ -12,12 +12,14 @@ import {
   inventoryReceivePlanSchema,
   inventorySetStockSchema,
   inventoryStageSchema,
+  inventoryStageBatchSchema,
   inventoryUpdatePlanSchema,
   type InventoryAdjustInput,
   type InventoryBatchSetStockInput,
   type InventoryCreatePlanInput,
   type InventoryReceivePlanInput,
   type InventorySetStockInput,
+  type InventoryStageBatchInput,
   type InventoryStageInput,
   type InventoryUpdatePlanInput,
 } from '../dto/inventory.dto.js';
@@ -72,6 +74,22 @@ export class AdminInventoryController {
     @Body(new ZodValidationPipe(inventoryStageSchema)) body: InventoryStageInput,
   ) {
     return this.inventoryService.updateStage(skuId, body);
+  }
+
+  /**
+   * Bounded batch stage change (max 100 SKUs). Per-SKU settled results: a
+   * failing SKU (e.g. ON_SALE without a qianyi SKU bound) never rolls back
+   * the SKUs that already settled.
+   */
+  @Post('skus/stage/batch')
+  @HttpCode(200)
+  @Permissions('INVENTORY_ADJUST')
+  updateStageBatch(
+    @Body(new ZodValidationPipe(inventoryStageBatchSchema))
+    body: InventoryStageBatchInput,
+  ) {
+    const { skuIds, ...stage } = body;
+    return this.inventoryService.updateStageBatch(skuIds, stage);
   }
 
   /** Register a confirmed purchase or replenishment plan. */

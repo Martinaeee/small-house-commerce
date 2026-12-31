@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   listProducts: vi.fn(),
   adjustStock: vi.fn(),
   updateSkuStage: vi.fn(),
+  updateSkuStageBatch: vi.fn(),
   createStockPlan: vi.fn(),
   updateStockPlan: vi.fn(),
   cancelStockPlan: vi.fn(),
@@ -141,6 +142,7 @@ describe("Grouped inventory", () => {
       trialOrderLimit: 20,
       expectedArrivalDate: "2027-01-10",
     });
+    api.updateSkuStageBatch.mockReset().mockResolvedValue([]);
     api.createStockPlan.mockReset().mockResolvedValue({ id: "plan-new" });
     api.updateStockPlan.mockReset().mockResolvedValue({ id: "plan-1" });
     api.cancelStockPlan.mockReset().mockResolvedValue({ id: "plan-1" });
@@ -472,5 +474,82 @@ describe("Grouped inventory", () => {
       expectedArrivalDate: "2027-02-01",
       note: "new batch",
     });
+  });
+
+  it("blocks switching an unbound SKU to ON_SALE in the stage dialog", async () => {
+    const user = userEvent.setup();
+    showProducts([{
+      ...singleProduct,
+      variants: [{
+        ...singleProduct.variants[0],
+        sku: {
+          ...sku("table-sku", false),
+          skuCode: "TABLE-1",
+          salesStage: "TRIAL",
+          trialOrderLimit: 100,
+        },
+      }],
+    }]);
+    renderPage();
+    const row = (await screen.findByRole("cell", { name: "TABLE-1" })).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "阶段" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("option", { name: /正式销售/ })).toBeDisabled();
+    expect(within(dialog).getByTestId("stage-qianyi-hint")).toBeVisible();
+  });
+
+  it("selects non-bundle SKUs and applies a batch stage change", async () => {
+    const user = userEvent.setup();
+    showProducts([product]);
+    api.updateSkuStageBatch.mockResolvedValue([
+      { skuId: "chair-sku", ok: true, salesStage: "TRIAL", trialOrderLimit: 100, expectedArrivalDate: null },
+    ]);
+    renderPage();
+    await expandProduct(user);
+
+    // Product header checkbox selects every SKU of the product that can be adjusted.
+    const productCheckbox = screen.getByTestId("select-product-p1");
+    await user.click(productCheckbox);
+    expect(screen.getByTestId("inventory-batch-bar")).toHaveTextContent("已选 1 个 SKU");
+    expect(screen.getByTestId("select-sku-bundle-sku")).toBeDisabled();
+    expect(screen.getByTestId("select-sku-chair-sku")).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "批量调整阶段" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("测品接单额度"), "100");
+    await user.click(within(dialog).getByRole("button", { name: "应用到 1 个 SKU" }));
+    expect(api.updateSkuStageBatch).toHaveBeenCalledWith(["chair-sku"], {
+      salesStage: "TRIAL",
+      trialOrderLimit: 100,
+      expectedArrivalDate: null,
+    });
+    expect(await within(dialog).findByTestId("batch-stage-result")).toHaveTextContent("成功 1 个");
+  });
+
+  it("select-all picks only the adjustable SKUs on the page and reports batch failures", async () => {
+    const user = userEvent.setup();
+    showProducts([product]);
+    api.updateSkuStageBatch.mockResolvedValue([
+      { skuId: "chair-sku", ok: false, error: "请先绑定千易 SKU 后再调整为正式销售阶段" },
+    ]);
+    renderPage();
+    await expandProduct(user);
+    await user.click(screen.getByTestId("select-all-skus"));
+    expect(screen.getByTestId("inventory-batch-bar")).toHaveTextContent("已选 1 个 SKU");
+
+    await user.click(screen.getByRole("button", { name: "批量调整阶段" }));
+    const dialog = screen.getByRole("dialog");
+    await user.selectOptions(within(dialog).getByLabelText("销售阶段"), "ON_SALE");
+    expect(within(dialog).getByTestId("batch-on-sale-hint")).toHaveTextContent("1 个未绑定千易 SKU");
+    await user.click(within(dialog).getByRole("button", { name: "应用到 1 个 SKU" }));
+    expect(api.updateSkuStageBatch).toHaveBeenCalledWith(["chair-sku"], {
+      salesStage: "ON_SALE",
+      trialOrderLimit: null,
+      expectedArrivalDate: null,
+    });
+    const result = await within(dialog).findByTestId("batch-stage-result");
+    expect(result).toHaveTextContent("成功 0 个");
+    expect(result).toHaveTextContent("失败 1 个");
+    expect(result).toHaveTextContent("CHAIR-1");
   });
 });

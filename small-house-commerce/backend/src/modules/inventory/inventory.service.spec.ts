@@ -868,4 +868,72 @@ describe('InventoryService sales-stage and plan controls', () => {
       data: { orderId: 'order-1', skuId: 'sku-1', warehouseId: WH_ID, quantity: 2 },
     });
   });
+
+  it('refuses ON_SALE until a qianyi SKU is bound, and allows it once bound', async () => {
+    const { service, prisma } = createHarness();
+    prisma.sku.findUnique.mockResolvedValue({
+      id: 'sku-1',
+      isBundle: false,
+      salesStage: 'TRIAL',
+      trialOrderLimit: 100,
+      expectedArrivalDate: null,
+      qianyiSkuCode: null,
+    } as never);
+
+    await expect(
+      service.updateStage('sku-1', { salesStage: 'ON_SALE' }),
+    ).rejects.toThrow(/请先绑定千易 SKU/);
+    expect(prisma.sku.update).not.toHaveBeenCalled();
+
+    // Other non-ON_SALE stages stay available without a binding.
+    await expect(
+      service.updateStage('sku-1', { salesStage: 'PROCURING' }),
+    ).resolves.toMatchObject({ skuId: 'sku-1', salesStage: 'PROCURING' });
+
+    prisma.sku.findUnique.mockResolvedValue({
+      id: 'sku-1',
+      isBundle: false,
+      salesStage: 'TRIAL',
+      trialOrderLimit: 100,
+      expectedArrivalDate: null,
+      qianyiSkuCode: 'QY-001',
+    } as never);
+    await expect(
+      service.updateStage('sku-1', { salesStage: 'ON_SALE' }),
+    ).resolves.toMatchObject({ skuId: 'sku-1', salesStage: 'ON_SALE' });
+  });
+
+  it('applies a batch stage change per SKU and reports failures individually', async () => {
+    const { service, prisma } = createHarness();
+    prisma.sku.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => ({
+      id: where.id,
+      isBundle: where.id === 'bundle-sku',
+      salesStage: 'TRIAL',
+      trialOrderLimit: 100,
+      expectedArrivalDate: null,
+      qianyiSkuCode: where.id === 'bound-sku' ? 'QY-001' : null,
+    }) as never);
+
+    const results = await service.updateStageBatch(
+      ['unbound-sku', 'bound-sku', 'bundle-sku'],
+      { salesStage: 'ON_SALE' },
+    );
+
+    expect(results).toEqual([
+      { skuId: 'unbound-sku', ok: false, error: '请先绑定千易 SKU 后再调整为正式销售阶段' },
+      {
+        skuId: 'bound-sku',
+        ok: true,
+        salesStage: 'ON_SALE',
+        trialOrderLimit: 100,
+        expectedArrivalDate: null,
+      },
+      expect.objectContaining({ skuId: 'bundle-sku', ok: false }),
+    ]);
+    expect(prisma.sku.update).toHaveBeenCalledTimes(1);
+    expect(prisma.sku.update).toHaveBeenCalledWith({
+      where: { id: 'bound-sku' },
+      data: { salesStage: 'ON_SALE', trialOrderLimit: 100, expectedArrivalDate: null },
+    });
+  });
 });

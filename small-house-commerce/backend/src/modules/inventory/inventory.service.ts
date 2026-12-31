@@ -50,6 +50,16 @@ export interface UpdateStageInput {
   expectedArrivalDate?: string | null;
 }
 
+export type UpdateStageBatchResult =
+  | {
+      skuId: string;
+      ok: true;
+      salesStage: SalesStage;
+      trialOrderLimit: number | null;
+      expectedArrivalDate: string | null;
+    }
+  | { skuId: string; ok: false; error: string };
+
 export interface CreatePlanInput {
   kind: 'PURCHASE' | 'REPLENISHMENT';
   quantity: number;
@@ -792,12 +802,22 @@ export class InventoryService {
         salesStage: true,
         trialOrderLimit: true,
         expectedArrivalDate: true,
+        qianyiSkuCode: true,
       },
     });
     if (!sku) throw new NotFoundException('SKU not found');
     if (sku.isBundle) {
       throw new BadRequestException(
         'Virtual Bundle stock is derived from its components and cannot be managed directly',
+      );
+    }
+    if (
+      input.salesStage === 'ON_SALE' &&
+      sku.salesStage !== 'ON_SALE' &&
+      !sku.qianyiSkuCode?.trim()
+    ) {
+      throw new BadRequestException(
+        '请先绑定千易 SKU 后再调整为正式销售阶段',
       );
     }
 
@@ -842,6 +862,32 @@ export class InventoryService {
       trialOrderLimit: limit,
       expectedArrivalDate: toIsoDate(eta),
     };
+  }
+
+  /**
+   * Applies the same stage change to a bounded list of SKUs, one at a time.
+   * Each SKU goes through updateStage() so the per-SKU rules (bundle guard,
+   * qianyi binding required before ON_SALE, trial limit validation) stay in
+   * one place; a failing SKU never blocks the others and is reported per SKU.
+   */
+  async updateStageBatch(
+    skuIds: readonly string[],
+    input: UpdateStageInput,
+  ): Promise<UpdateStageBatchResult[]> {
+    const results: UpdateStageBatchResult[] = [];
+    for (const skuId of skuIds) {
+      try {
+        const result = await this.updateStage(skuId, input);
+        results.push({ ...result, ok: true });
+      } catch (error) {
+        results.push({
+          skuId,
+          ok: false,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+    return results;
   }
 
   async createPlan(

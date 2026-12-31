@@ -142,7 +142,7 @@ function flattenProducts(products: AdminProduct[]): SkuRow[] {
         reserved: variant.sku.reserved,
         available: variant.sku.availableInventory,
         qianyiSkuCode: variant.sku.qianyiSkuCode ?? null,
-        salesStage: variant.sku.salesStage ?? "ON_SALE",
+        salesStage: variant.sku.salesStage ?? "TRIAL",
         trialOrderLimit: variant.sku.trialOrderLimit ?? null,
         expectedArrivalDate: variant.sku.expectedArrivalDate ?? null,
         sellable: variant.sku.sellableInventory ?? variant.sku.availableInventory,
@@ -193,6 +193,9 @@ function InventorySkuRow({
   stock,
   canAdjust,
   busy,
+  selectable,
+  selected,
+  onToggleSelect,
   onAdjust,
   onStage,
   onPlan,
@@ -202,6 +205,9 @@ function InventorySkuRow({
   stock: SessionStock;
   canAdjust: boolean;
   busy: boolean;
+  selectable: boolean;
+  selected: boolean;
+  onToggleSelect: (skuId: string) => void;
   onAdjust: (row: SkuRow) => void;
   onStage: (row: SkuRow) => void;
   onPlan: (row: SkuRow) => void;
@@ -219,6 +225,24 @@ function InventorySkuRow({
 
   return (
     <tr className="border-b border-border last:border-0">
+      <td className="w-10 px-3 py-3 align-top">
+        <input
+          type="checkbox"
+          aria-label={`选择 SKU ${row.skuCode}`}
+          data-testid={`select-sku-${row.skuId}`}
+          checked={selected}
+          disabled={!selectable}
+          title={
+            row.isBundle
+              ? "虚拟组合库存由组件决定，不能批量调整阶段"
+              : !canAdjust
+                ? "没有库存调整权限"
+                : undefined
+          }
+          onChange={() => onToggleSelect(row.skuId)}
+          className="mt-1 h-4 w-4 rounded border-border accent-cta disabled:cursor-not-allowed disabled:opacity-40"
+        />
+      </td>
       <td className="px-4 py-3 text-ink">
         {product ? (
           <div className="flex items-center gap-3">
@@ -516,6 +540,77 @@ function InventoryPageContent() {
   }) ?? [], [data, rows]);
   const [expandedProducts, setExpandedProducts] = useState<Record<string, boolean>>({});
 
+  // --- batch selection (checkbox per SKU / per product / select-all) --------
+
+  const [selectedSkuIds, setSelectedSkuIds] = useState<Set<string>>(new Set());
+  // Selection belongs to one filtered/paged view: changing filters or page
+  // starts fresh instead of silently carrying hidden SKUs into a batch.
+  const selectionScopeKey = `${status}|${serverSearch}|${page}|${search}`;
+  const [selectionScope, setSelectionScope] = useState(selectionScopeKey);
+  if (selectionScope !== selectionScopeKey) {
+    setSelectionScope(selectionScopeKey);
+    if (selectedSkuIds.size > 0) setSelectedSkuIds(new Set());
+  }
+  const selectableRows = useMemo(
+    () => (canAdjust ? rows.filter((row) => !row.isBundle) : []),
+    [canAdjust, rows],
+  );
+  const selectedRows = useMemo(
+    () => selectableRows.filter((row) => selectedSkuIds.has(row.skuId)),
+    [selectableRows, selectedSkuIds],
+  );
+  const allSelectableSelected =
+    selectableRows.length > 0 &&
+    selectableRows.every((row) => selectedSkuIds.has(row.skuId));
+  const someSelectableSelected = selectableRows.some((row) =>
+    selectedSkuIds.has(row.skuId),
+  );
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate =
+        someSelectableSelected && !allSelectableSelected;
+    }
+  }, [someSelectableSelected, allSelectableSelected]);
+
+  const toggleSkuSelection = useCallback((skuId: string) => {
+    setSelectedSkuIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(skuId)) next.delete(skuId);
+      else next.add(skuId);
+      return next;
+    });
+  }, []);
+
+  const toggleGroupSelection = useCallback(
+    (skuIds: string[]) => {
+      setSelectedSkuIds((prev) => {
+        const next = new Set(prev);
+        const allOn = skuIds.length > 0 && skuIds.every((id) => next.has(id));
+        for (const id of skuIds) {
+          if (allOn) next.delete(id);
+          else next.add(id);
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const toggleAllSelection = useCallback(() => {
+    setSelectedSkuIds((prev) => {
+      const next = new Set(prev);
+      const allOn =
+        selectableRows.length > 0 &&
+        selectableRows.every((row) => next.has(row.skuId));
+      for (const row of selectableRows) {
+        if (allOn) next.delete(row.skuId);
+        else next.add(row.skuId);
+      }
+      return next;
+    });
+  }, [selectableRows]);
+
   // --- adjust dialog --------------------------------------------------------
 
   const [dialog, setDialog] = useState<AdjustTarget | null>(null);
@@ -681,6 +776,14 @@ function InventoryPageContent() {
         setStageError("测品阶段必须填写接单额度。");
         return;
       }
+      if (
+        stageInput === "ON_SALE" &&
+        stageRow.salesStage !== "ON_SALE" &&
+        !stageRow.qianyiSkuCode
+      ) {
+        setStageError("请先绑定千易 SKU 后再调整为正式销售阶段。");
+        return;
+      }
       setStagePending(true);
       try {
         await adminApi.updateSkuStage(stageRow.skuId, {
@@ -699,6 +802,100 @@ function InventoryPageContent() {
       }
     },
     [stageRow, stagePending, trialLimitInput, stageInput, stageEtaInput, reload],
+  );
+
+  // --- batch stage dialog ---------------------------------------------------
+
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchStage, setBatchStage] = useState<SalesStage>("TRIAL");
+  const [batchTrialLimitInput, setBatchTrialLimitInput] = useState("");
+  const [batchEtaInput, setBatchEtaInput] = useState("");
+  const [batchPending, setBatchPending] = useState(false);
+  const [batchError, setBatchError] = useState<string | null>(null);
+  const [batchResult, setBatchResult] = useState<{
+    okCount: number;
+    failures: { skuId: string; skuCode: string; error: string }[];
+  } | null>(null);
+
+  const batchOnSaleBlockedCount = selectedRows.filter(
+    (row) => row.salesStage !== "ON_SALE" && !row.qianyiSkuCode,
+  ).length;
+
+  const openBatchStage = useCallback(() => {
+    setBatchOpen(true);
+    setBatchStage("TRIAL");
+    setBatchTrialLimitInput("");
+    setBatchEtaInput("");
+    setBatchPending(false);
+    setBatchError(null);
+    setBatchResult(null);
+  }, []);
+
+  const closeBatchStage = useCallback(() => {
+    if (batchPending) return;
+    setBatchOpen(false);
+    setBatchError(null);
+    setBatchResult(null);
+  }, [batchPending]);
+
+  const submitBatchStage = useCallback(
+    async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      if (batchPending || selectedRows.length === 0) return;
+      setBatchError(null);
+      const rawLimit = batchTrialLimitInput.trim();
+      let trialOrderLimit: number | null = null;
+      if (rawLimit !== "") {
+        if (!INTEGER_RE.test(rawLimit)) {
+          setBatchError("接单额度必须是整数。");
+          return;
+        }
+        trialOrderLimit = Number(rawLimit);
+        if (trialOrderLimit < 0 || trialOrderLimit > MAX_QTY) {
+          setBatchError("接单额度必须在 0 到 1,000,000 之间。");
+          return;
+        }
+      }
+      if (batchStage === "TRIAL" && trialOrderLimit === null) {
+        setBatchError("测品阶段必须填写接单额度。");
+        return;
+      }
+      const skuIds = selectedRows.map((row) => row.skuId);
+      const codeById = new Map(selectedRows.map((row) => [row.skuId, row.skuCode]));
+      setBatchPending(true);
+      try {
+        const results = await adminApi.updateSkuStageBatch(skuIds, {
+          salesStage: batchStage,
+          trialOrderLimit,
+          expectedArrivalDate: batchEtaInput || null,
+        });
+        if (!mountedRef.current) return;
+        const failures = results
+          .filter((item): item is Extract<typeof item, { ok: false }> => !item.ok)
+          .map((item) => ({
+            skuId: item.skuId,
+            skuCode: codeById.get(item.skuId) ?? item.skuId,
+            error: item.error,
+          }));
+        const okCount = results.filter((item) => item.ok).length;
+        setBatchResult({ okCount, failures });
+        setSelectedSkuIds(new Set(failures.map((item) => item.skuId)));
+        if (okCount > 0) reload();
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setBatchError(err instanceof Error ? err.message : "批量调整失败");
+      } finally {
+        if (mountedRef.current) setBatchPending(false);
+      }
+    },
+    [
+      batchPending,
+      selectedRows,
+      batchTrialLimitInput,
+      batchStage,
+      batchEtaInput,
+      reload,
+    ],
   );
 
   // --- plan dialog ----------------------------------------------------------
@@ -836,7 +1033,7 @@ function InventoryPageContent() {
         <p className="text-sm font-semibold text-ink">库存与接单额度怎么管理（四阶段）</p>
         <ol className="mt-2 list-decimal space-y-1 pl-5">
           <li>
-            <span className="font-semibold">测品阶段</span>：点该行
+            <span className="font-semibold">测品阶段</span>（新 SKU 默认进入）：点该行
             <span className="font-semibold">「阶段」</span>选「测品」并填写接单额度；不绑定真实库存，下单只占额度。
           </li>
           <li>
@@ -845,12 +1042,15 @@ function InventoryPageContent() {
           </li>
           <li>
             <span className="font-semibold">正式销售阶段</span>：采购计划到货时在「计划」里点
-            <span className="font-semibold">「到货」</span>，系统优先把在库库存分配给待货订单，剩余恢复正常销售；千易 SKU 绑定入口在本页「千易SKU」列。
+            <span className="font-semibold">「到货」</span>，系统优先把在库库存分配给待货订单，剩余恢复正常销售；切换到正式销售前必须先绑定千易 SKU（绑定入口在本页「千易SKU」列）。
           </li>
           <li>
             <span className="font-semibold">缺货补货阶段</span>：可售 ≤ 3 自动预警；点「计划」登记补货数量与预计到货日，补货到货前可继续接受预订订单，到货后同样优先分配待货订单。
           </li>
         </ol>
+        <p className="mt-2">
+          勾选左侧复选框（表头全选本页，多款式产品行选中该产品全部 SKU），再点上方「批量调整阶段」可一次修改多个 SKU 的销售阶段、测品额度与预计到货日。
+        </p>
         <p className="mt-2">
           可售 = 真实可用（在库 − 占用）+ 在途计划 − 待货订单占用；测品阶段可售 = 接单额度 − 已占额度。
           前台只显示是否有货/可预订和预计到货时间，不显示具体库存数量和测品状态。
@@ -947,11 +1147,52 @@ function InventoryPageContent() {
             }
           />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <>
+            {canAdjust && selectedRows.length > 0 ? (
+              <div
+                data-testid="inventory-batch-bar"
+                className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-cta/30 bg-cta/5 px-4 py-3 text-sm"
+              >
+                <span className="font-semibold text-ink">
+                  已选 {selectedRows.length} 个 SKU
+                </span>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  onClick={openBatchStage}
+                >
+                  批量调整阶段
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  onClick={() => setSelectedSkuIds(new Set())}
+                >
+                  清除选择
+                </Button>
+              </div>
+            ) : null}
+            <div className="overflow-x-auto rounded-xl border border-border bg-card">
             <table className="w-full min-w-[1400px] text-sm">
               <caption className="sr-only">SKU inventory</caption>
               <thead>
                 <tr className="border-b border-border text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                  <th scope="col" className="w-10 px-3 py-3">
+                    {canAdjust ? (
+                      <input
+                        ref={selectAllRef}
+                        type="checkbox"
+                        aria-label="全选本页可调整的 SKU"
+                        data-testid="select-all-skus"
+                        checked={allSelectableSelected}
+                        disabled={selectableRows.length === 0}
+                        onChange={toggleAllSelection}
+                        className="h-4 w-4 rounded border-border accent-cta disabled:cursor-not-allowed disabled:opacity-40"
+                      />
+                    ) : null}
+                  </th>
                   <th scope="col" className="px-4 py-3">Product / Variant</th>
                   <th scope="col" className="px-4 py-3">SKU Code</th>
                   <th scope="col" className="px-4 py-3">Price</th>
@@ -970,12 +1211,41 @@ function InventoryPageContent() {
                 const expansionKey = `${queryKey}|${search}|${product.id}`;
                 const expanded = expandedProducts[expansionKey] ?? Boolean(search);
                 const variantsId = `inventory-variants-${product.id}`;
+                const groupSelectableIds = canAdjust
+                  ? group.rows.filter((row) => !row.isBundle).map((row) => row.skuId)
+                  : [];
+                const groupAllSelected =
+                  groupSelectableIds.length > 0 &&
+                  groupSelectableIds.every((id) => selectedSkuIds.has(id));
+                const groupSomeSelected = groupSelectableIds.some((id) =>
+                  selectedSkuIds.has(id),
+                );
 
                 return (
                   <Fragment key={product.id}>
                     {!singleVariant ? (
                       <tbody>
                         <tr className="border-b border-border bg-admin-surface-secondary/60">
+                          <td className="w-10 px-3 py-3">
+                            {canAdjust && groupSelectableIds.length > 0 ? (
+                              <input
+                                type="checkbox"
+                                aria-label={`选择 ${product.name} 的全部 SKU`}
+                                data-testid={`select-product-${product.id}`}
+                                checked={groupAllSelected}
+                                ref={(el) => {
+                                  if (el) {
+                                    el.indeterminate =
+                                      groupSomeSelected && !groupAllSelected;
+                                  }
+                                }}
+                                onChange={() =>
+                                  toggleGroupSelection(groupSelectableIds)
+                                }
+                                className="h-4 w-4 rounded border-border accent-cta"
+                              />
+                            ) : null}
+                          </td>
                           <td colSpan={10} className="p-0">
                             <button
                               type="button"
@@ -1012,6 +1282,9 @@ function InventoryPageContent() {
                           product={singleVariant ? product : undefined}
                           stock={sessionStock[row.skuId] ?? row}
                           canAdjust={canAdjust}
+                          selectable={canAdjust && !row.isBundle}
+                          selected={selectedSkuIds.has(row.skuId)}
+                          onToggleSelect={toggleSkuSelection}
                           busy={
                             (pending && dialog?.skuId === row.skuId) ||
                             (stagePending && stageDialogSkuId === row.skuId) ||
@@ -1027,7 +1300,8 @@ function InventoryPageContent() {
                 );
               })}
             </table>
-          </div>
+            </div>
+          </>
         )}
       </div>
 
@@ -1220,7 +1494,7 @@ function InventoryPageContent() {
                 <Field
                   label="销售阶段"
                   htmlFor="stage-select"
-                  hint="测品：按接单额度销售，不绑定真实库存；采购备货/缺货补货：登记计划后自动切换；正式销售：按真实库存销售。"
+                  hint="测品：按接单额度销售，不绑定真实库存；采购备货/缺货补货：登记计划后自动切换；正式销售：按真实库存销售，需先绑定千易 SKU。"
                 >
                   <Select
                     id="stage-select"
@@ -1228,13 +1502,32 @@ function InventoryPageContent() {
                     disabled={stagePending}
                     onChange={(e) => setStageInput(e.target.value as SalesStage)}
                   >
-                    {(Object.keys(STAGE_LABELS) as SalesStage[]).map((stage) => (
-                      <option key={stage} value={stage}>
-                        {STAGE_LABELS[stage]}
-                      </option>
-                    ))}
+                    {(Object.keys(STAGE_LABELS) as SalesStage[]).map((stage) => {
+                      const needsBinding =
+                        stage === "ON_SALE" &&
+                        stageRow.salesStage !== "ON_SALE" &&
+                        !stageRow.qianyiSkuCode;
+                      return (
+                        <option key={stage} value={stage} disabled={needsBinding}>
+                          {STAGE_LABELS[stage]}
+                          {needsBinding ? "（需先绑定千易 SKU）" : ""}
+                        </option>
+                      );
+                    })}
                   </Select>
                 </Field>
+                {stageRow.salesStage !== "ON_SALE" && !stageRow.qianyiSkuCode ? (
+                  <p
+                    data-testid="stage-qianyi-hint"
+                    className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                  >
+                    该 SKU 还没有绑定千易 SKU，暂时不能切换到「正式销售」。请先到{" "}
+                    <a href="/admin/settings/qianyi" className="font-semibold underline">
+                      千易设置
+                    </a>{" "}
+                    绑定千易 SKU。
+                  </p>
+                ) : null}
                 <Field
                   label="测品接单额度"
                   htmlFor="stage-trial-limit"
@@ -1279,6 +1572,129 @@ function InventoryPageContent() {
             </form>
           )
         ) : null}
+      </Dialog>
+
+      <Dialog
+        open={batchOpen}
+        onClose={closeBatchStage}
+        title="批量调整销售阶段"
+        width="md"
+      >
+        {batchResult ? (
+          <div data-testid="batch-stage-result">
+            <p role="status" className="rounded-lg bg-emerald-100 px-3 py-2 text-sm text-emerald-800">
+              成功 {batchResult.okCount} 个
+              {batchResult.failures.length > 0
+                ? `，失败 ${batchResult.failures.length} 个`
+                : ""}
+            </p>
+            {batchResult.failures.length > 0 ? (
+              <>
+                <p className="mt-3 text-xs text-ink-secondary">
+                  以下 SKU 未修改成功，已保留勾选，可处理后重试：
+                </p>
+                <ul className="mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto rounded-lg border border-border p-2 text-xs">
+                  {batchResult.failures.map((item) => (
+                    <li key={item.skuId} className="text-red-800">
+                      <span className="font-semibold">{item.skuCode}</span>：{item.error}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            <div className="mt-6 flex justify-end">
+              <Button type="button" variant="primary" size="md" onClick={closeBatchStage}>
+                完成
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={submitBatchStage} noValidate>
+            <p className="text-sm text-ink-secondary">
+              将给已选的 <span className="font-semibold text-ink">{selectedRows.length}</span>{" "}
+              个 SKU 应用同一个销售阶段。
+            </p>
+            <div className="mt-4 flex flex-col gap-4">
+              <Field
+                label="销售阶段"
+                htmlFor="batch-stage-select"
+                hint="测品：按接单额度销售，不绑定真实库存；采购备货/缺货补货：登记计划后自动切换；正式销售：按真实库存销售，需先绑定千易 SKU。"
+              >
+                <Select
+                  id="batch-stage-select"
+                  value={batchStage}
+                  disabled={batchPending}
+                  onChange={(e) => setBatchStage(e.target.value as SalesStage)}
+                >
+                  {(Object.keys(STAGE_LABELS) as SalesStage[]).map((stage) => (
+                    <option key={stage} value={stage}>
+                      {STAGE_LABELS[stage]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {batchStage === "ON_SALE" && batchOnSaleBlockedCount > 0 ? (
+                <p
+                  data-testid="batch-on-sale-hint"
+                  className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                >
+                  已选 SKU 中有 {batchOnSaleBlockedCount} 个未绑定千易 SKU，这些 SKU 切换到「正式销售」会失败（其余会成功）。
+                </p>
+              ) : null}
+              <Field
+                label="测品接单额度"
+                htmlFor="batch-stage-trial-limit"
+                hint="仅测品阶段使用：每个 SKU 最多可接受多少件订单（含已占用的待履约订单）。"
+              >
+                <TextInput
+                  id="batch-stage-trial-limit"
+                  inputMode="numeric"
+                  placeholder="例如 100"
+                  value={batchTrialLimitInput}
+                  disabled={batchPending}
+                  onChange={(e) => setBatchTrialLimitInput(e.target.value)}
+                />
+              </Field>
+              <Field
+                label="预计到货日期（可选）"
+                htmlFor="batch-stage-eta"
+                hint="测品阶段前台预计交付时间使用；留空则不修改为具体日期（会清空该字段）。"
+              >
+                <TextInput
+                  id="batch-stage-eta"
+                  type="date"
+                  value={batchEtaInput}
+                  disabled={batchPending}
+                  onChange={(e) => setBatchEtaInput(e.target.value)}
+                />
+              </Field>
+            </div>
+            {batchError ? (
+              <p role="alert" className="mt-3 rounded-lg bg-red-100 px-3 py-2 text-sm text-red-800">
+                {batchError}
+              </p>
+            ) : null}
+            <div className="mt-6 flex justify-end gap-3">
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={closeBatchStage}
+                disabled={batchPending}
+              >
+                返回
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                disabled={batchPending || selectedRows.length === 0}
+              >
+                {batchPending ? "保存中…" : `应用到 ${selectedRows.length} 个 SKU`}
+              </Button>
+            </div>
+          </form>
+        )}
       </Dialog>
 
       <Dialog

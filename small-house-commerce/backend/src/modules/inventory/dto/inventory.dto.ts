@@ -49,6 +49,15 @@ export const inventoryStageSchema = z.object({
 
 export type InventoryStageInput = z.infer<typeof inventoryStageSchema>;
 
+export const inventoryStageBatchSchema = inventoryStageSchema.extend({
+  skuIds: z
+    .array(z.string().uuid())
+    .min(1, 'At least one SKU is required')
+    .max(100, 'At most 100 SKUs can be updated in one batch'),
+});
+
+export type InventoryStageBatchInput = z.infer<typeof inventoryStageBatchSchema>;
+
 export const inventoryCreatePlanSchema = z.object({
   kind: z.enum(['PURCHASE', 'REPLENISHMENT']),
   quantity: z.number().int().min(1).max(1_000_000),
