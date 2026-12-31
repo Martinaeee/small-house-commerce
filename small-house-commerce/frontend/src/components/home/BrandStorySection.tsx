@@ -3,7 +3,12 @@ import { SectionPlaceholder } from "./SectionPlaceholder";
 import { SectionHeading, SectionShell, SmartLink } from "./sectionShell";
 import { poppinsMedium, storySerif } from "@/lib/fonts";
 import type { SectionProps } from "./sectionRegistry";
-import { optimizedUploadImage, optimizedUploadImageSrcSet, FULL_BLEED_IMAGE_WIDTHS } from "@/lib/image-url";
+import {
+  optimizedUploadImage,
+  optimizedUploadImageSrcSet,
+  FULL_BLEED_IMAGE_WIDTHS,
+  PHONE_IMAGE_WIDTHS,
+} from "@/lib/image-url";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -162,15 +167,21 @@ export function BrandStorySection({ section, previewDevice }: SectionProps) {
       <div data-brand-story-layout className={layoutClass}>
         <div data-brand-story-media data-homepage-role="brand-story-media" className={mediaClass}>
           {image ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={optimizedUploadImage(image, 1440)}
-              srcSet={optimizedUploadImageSrcSet(image, FULL_BLEED_IMAGE_WIDTHS)}
-              sizes="(min-width: 1024px) 50vw, 100vw"
-              alt={imageAlt || heading}
-              loading="lazy"
-              className="h-full w-full object-cover"
-            />
+            <picture className="contents">
+              <source
+                media="(max-width: 1023px)"
+                srcSet={optimizedUploadImageSrcSet(image, PHONE_IMAGE_WIDTHS)}
+                sizes="100vw"
+              />
+              <img
+                src={optimizedUploadImage(image, 1440)}
+                srcSet={optimizedUploadImageSrcSet(image, FULL_BLEED_IMAGE_WIDTHS)}
+                sizes="(min-width: 1024px) 50vw, 100vw"
+                alt={imageAlt || heading}
+                loading="lazy"
+                className="h-full w-full object-cover"
+              />
+            </picture>
           ) : (
             <PlaceholderImage label={heading} className="h-full w-full" />
           )}

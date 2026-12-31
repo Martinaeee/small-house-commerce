@@ -89,6 +89,20 @@ describe("BrandStorySection", () => {
     expect(screen.getByText(/Thoughtful furniture for everyday spaces\./)).toBeVisible();
   });
 
+  it("caps the phone rendition at 1080 instead of the 1440 master", () => {
+    render(<BrandStorySection section={section()} />);
+
+    const source = document.querySelector("[data-brand-story-media] picture source");
+    expect(source).not.toBeNull();
+    expect(source).toHaveAttribute("media", "(max-width: 1023px)");
+    expect(source).toHaveAttribute("sizes", "100vw");
+    expect(source!.getAttribute("srcset")).toContain("w=1080&q=75 1080w");
+    expect(source!.getAttribute("srcset")).not.toContain("w=1440");
+    expect(document.querySelector("[data-brand-story-media] img")!.getAttribute("srcset")).toContain(
+      "w=1440&q=75 1440w",
+    );
+  });
+
   it("sits in the storefront's content column instead of breaking the page grid", () => {
     render(<BrandStorySection section={section()} />);
 

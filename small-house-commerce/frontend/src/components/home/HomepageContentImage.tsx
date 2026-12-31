@@ -2,7 +2,7 @@
 
 import { useState, type CSSProperties } from "react";
 import { PlaceholderImage } from "@/components/ui/PlaceholderImage";
-import { optimizedUploadImage, optimizedUploadImageSrcSet } from "@/lib/image-url";
+import { optimizedUploadImage, optimizedUploadImageSrcSet, PHONE_IMAGE_WIDTHS } from "@/lib/image-url";
 
 const CONTENT_WIDTHS = [384, 640, 750, 1080, 1440] as const;
 
@@ -20,7 +20,8 @@ export function HomepageContentImage({
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   if (failedSrc === src) return <PlaceholderImage label="" className={className} />;
-  return (
+  const phoneSrcSet = optimizedUploadImageSrcSet(src, PHONE_IMAGE_WIDTHS);
+  const img = (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       key={src}
@@ -33,5 +34,14 @@ export function HomepageContentImage({
       style={style}
       onError={() => setFailedSrc(src)}
     />
+  );
+  if (!phoneSrcSet) return img;
+  return (
+    // `contents` keeps the picture box out of layout so className sizing on
+    // the img still resolves against the caller's container.
+    <picture className="contents">
+      <source media="(max-width: 1023px)" srcSet={phoneSrcSet} sizes={sizes} />
+      {img}
+    </picture>
   );
 }

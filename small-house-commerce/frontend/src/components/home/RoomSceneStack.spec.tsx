@@ -50,6 +50,23 @@ const scenes: HydratedRoomScene[] = [
 ];
 
 describe("RoomSceneStack", () => {
+  it("caps the phone scene image at 1080 instead of the 1440 master", () => {
+    const { container } = render(
+      <RoomSceneStack
+        section={{ id: "rooms", title: "Room Inspiration" }}
+        scenes={[{ ...scenes[0], imageUrl: "/uploads/catalog/2026/scene.png" }]}
+      />,
+    );
+
+    const source = container.querySelector("picture source");
+    expect(source).not.toBeNull();
+    expect(source).toHaveAttribute("media", "(max-width: 1023px)");
+    expect(source).toHaveAttribute("sizes", "100vw");
+    expect(source!.getAttribute("srcset")).toContain("w=1080&q=75 1080w");
+    expect(source!.getAttribute("srcset")).not.toContain("w=1440");
+    expect(container.querySelector("img")!.getAttribute("srcset")).toContain("w=1440&q=75 1440w");
+  });
+
   it("stacks every scene vertically with its own numbered markers", () => {
     render(
       <RoomSceneStack

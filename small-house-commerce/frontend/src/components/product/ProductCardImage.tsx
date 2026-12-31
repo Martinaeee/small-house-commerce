@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import type { ProductCardImage as CardImage, ProductCardMediaPair } from "@/lib/api";
 import { PlaceholderImage } from "@/components/ui/PlaceholderImage";
-import { optimizedUploadImage } from "@/lib/image-url";
+import { optimizedUploadImage, optimizedUploadImageSrcSet } from "@/lib/image-url";
 
 export interface ProductCardImageProps {
   productName: string;
@@ -49,7 +49,7 @@ export function ProductCardImage({ productName, media, href, navigationTrackAttr
   const content = <>
     {media.cover ? (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={optimizedUploadImage(media.cover.url, 640)} alt={media.cover.altText ?? productName} className="h-full w-full object-contain" loading="lazy" />
+      <img src={optimizedUploadImage(media.cover.url, 640)} srcSet={optimizedUploadImageSrcSet(media.cover.url, [384, 640])} sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 45vw" alt={media.cover.altText ?? productName} className="h-full w-full object-contain" loading="lazy" />
     ) : <PlaceholderImage label={productName} className="h-full w-full" />}
     {scene && (active || requestedUrl === scene.url) ? <ScenePreview key={scene.url} image={scene} active={active} productName={productName} /> : null}
     {children}

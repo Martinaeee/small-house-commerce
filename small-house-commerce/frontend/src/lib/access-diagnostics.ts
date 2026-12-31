@@ -1,4 +1,4 @@
-import type { AdminAccessReport } from "@/lib/admin-api";
+import type { AdminAccessErrorRow, AdminAccessReport } from "@/lib/admin-api";
 
 export type RequestKind = "image" | "api" | "page" | "static" | "other";
 
@@ -188,4 +188,54 @@ export function imageKind(kind: string | null): ImageKind | null {
     return kind;
   }
   return null;
+}
+
+/**
+ * What an error row actually means to the store operator:
+ * - `server`: a real 5xx failure to investigate.
+ * - `client_cancel`: 499 — the browser/visitor closed the connection before
+ *   the response finished (navigated away, closed the tab, or a preview
+ *   crawler gave up). Not a server fault.
+ * - `bot`: a crawler or scanner probed a path no shopper uses.
+ * - `noise`: browser housekeeping paths (favicon, touch icons, meta.json)
+ *   that some browsers request with a normal-looking visitor user agent.
+ * - `visitor`: a real visitor asking for something missing or forbidden.
+ */
+export type ErrorRowVerdict = "server" | "visitor" | "client_cancel" | "bot" | "noise";
+
+const NOISE_EXACT_PATHS = new Set(["/favicon.ico", "/meta.json", "/.ds_store"]);
+
+function isBrowserNoisePath(path: string): boolean {
+  const lowered = path.toLowerCase();
+  if (NOISE_EXACT_PATHS.has(lowered)) return true;
+  return lowered.startsWith("/apple-touch-icon");
+}
+
+export function errorRowVerdict(
+  row: Pick<AdminAccessErrorRow, "code" | "path" | "bot">,
+): ErrorRowVerdict {
+  if (row.code >= 500) return "server";
+  if (row.code === 499) return "client_cancel";
+  if (row.bot) return "bot";
+  if (isBrowserNoisePath(row.path)) return "noise";
+  return "visitor";
+}
+
+const VERDICT_ORDER: Record<ErrorRowVerdict, number> = {
+  server: 0,
+  visitor: 1,
+  client_cancel: 2,
+  bot: 3,
+  noise: 4,
+};
+
+/**
+ * Server failures stay on top; client cancellations, crawlers and browser
+ * noise sink below real visitor 4xx rows so the table reads as a triage list.
+ */
+export function sortErrorRows(rows: readonly AdminAccessErrorRow[]): AdminAccessErrorRow[] {
+  return [...rows].sort((a, b) => {
+    const order = VERDICT_ORDER[errorRowVerdict(a)] - VERDICT_ORDER[errorRowVerdict(b)];
+    return order !== 0 ? order : b.count - a.count;
+  });
 }

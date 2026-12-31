@@ -43,6 +43,27 @@ describe("ProductCardImage", () => {
     expect(screen.getByAltText("Cover")).toHaveClass("object-contain");
   });
 
+  it("offers a 384px cover rendition so small cards do not always download 640px", () => {
+    const media = { cover: { ...pair.cover!, url: "/uploads/catalog/2026/cover.webp" }, scene: null };
+    render(<ProductCardImage productName="Chair" media={media} href="/products/chair" />);
+    const image = screen.getByAltText("Cover");
+    expect(image).toHaveAttribute(
+      "src",
+      "/_next/image?url=%2Fuploads%2Fcatalog%2F2026%2Fcover.webp&w=640&q=75",
+    );
+    const srcset = image.getAttribute("srcset") ?? "";
+    expect(srcset).toContain("w=384&q=75 384w");
+    expect(srcset).toContain("w=640&q=75 640w");
+    expect(image).toHaveAttribute("sizes", "(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 45vw");
+  });
+
+  it("keeps non-upload covers untouched without a srcset", () => {
+    render(<ProductCardImage productName="Chair" media={{ cover: pair.cover, scene: null }} href="/products/chair" />);
+    const image = screen.getByAltText("Cover");
+    expect(image).toHaveAttribute("src", "/cover.webp");
+    expect(image.getAttribute("srcset")).toBeNull();
+  });
+
   it("never previews a hover image when the cover is missing", () => {
     const { container } = render(<ProductCardImage productName="Chair" media={{ cover: null, scene: pair.scene }} href="/products/chair" />);
     enter(screen.getByRole("link"));

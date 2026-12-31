@@ -8,6 +8,12 @@ const MEDIA_BASE = (process.env.NEXT_PUBLIC_MEDIA_BASE_URL ?? "").replace(/\/+$/
 
 /** Full-bleed media: hero banners, room scenes, brand story. */
 export const FULL_BLEED_IMAGE_WIDTHS = [384, 640, 750, 1080, 1440, 1920, 2560] as const;
+/**
+ * Phone-sized renditions: 1080 is already ~2.8x a 390px phone's CSS width, so
+ * a 3x screen no longer needs to pull the 1440 master. Desktop keeps the
+ * wider full-bleed list through a `<picture><source media="...">`.
+ */
+export const PHONE_IMAGE_WIDTHS = [384, 640, 750, 1080] as const;
 /** In-column media: product gallery, PDP detail blocks, about page. */
 export const COLUMN_IMAGE_WIDTHS = [384, 640, 750, 1080, 1280] as const;
 

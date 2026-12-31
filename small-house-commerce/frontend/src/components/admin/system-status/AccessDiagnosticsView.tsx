@@ -6,11 +6,14 @@ import type { AdminAccessErrorRow, AdminAccessReport, AdminAccessSlowRequest } f
 import type { TKey } from "@/lib/admin-i18n";
 import {
   cacheState,
+  errorRowVerdict,
   imageKind,
   overallStatus,
   parseRequest,
   refererPath,
+  sortErrorRows,
   type CacheState,
+  type ErrorRowVerdict,
   type RequestKind,
 } from "@/lib/access-diagnostics";
 
@@ -140,6 +143,27 @@ function trafficLabel(traffic: AdminAccessSlowRequest["traffic"], t: Translate):
   return t("access_diagnostics_traffic_human");
 }
 
+function errorVerdictLabel(verdict: ErrorRowVerdict, t: Translate): string {
+  switch (verdict) {
+    case "server":
+      return t("access_diagnostics_verdict_server");
+    case "client_cancel":
+      return t("access_diagnostics_verdict_client_cancel");
+    case "bot":
+      return t("access_diagnostics_error_bot");
+    case "noise":
+      return t("access_diagnostics_verdict_noise");
+    default:
+      return t("access_diagnostics_error_human");
+  }
+}
+
+function errorVerdictTone(verdict: ErrorRowVerdict): Tone {
+  if (verdict === "server") return "critical";
+  if (verdict === "visitor") return "warning";
+  return "unknown";
+}
+
 function StatusBanner({
   verdict,
   title,
@@ -265,6 +289,10 @@ export function AccessDiagnosticsView({
       })),
     [data],
   );
+
+  // Triage order: server failures first, then real visitors; client
+  // cancellations, crawlers and browser noise sink to the bottom.
+  const sortedErrors = useMemo(() => sortErrorRows(data?.errors ?? []), [data]);
 
   if (error) {
     return (
@@ -464,7 +492,7 @@ export function AccessDiagnosticsView({
             {t("access_diagnostics_errors_note")}
           </p>
         </header>
-        {data.errors.length === 0 ? (
+        {sortedErrors.length === 0 ? (
           <p className="mt-3 text-sm text-emerald-600">{t("access_diagnostics_errors_none")}</p>
         ) : (
           <>
@@ -490,9 +518,10 @@ export function AccessDiagnosticsView({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.errors.map((row, index) => {
+                  {sortedErrors.map((row, index) => {
                     const open = errorDetail === index;
-                    const tone: Tone = row.bot ? "unknown" : row.code >= 500 ? "critical" : "warning";
+                    const verdict = errorRowVerdict(row);
+                    const tone = errorVerdictTone(verdict);
                     return (
                       <Fragment key={`${row.code}-${row.path}-${index}`}>
                         <tr
@@ -510,11 +539,7 @@ export function AccessDiagnosticsView({
                             {formatTime(row.lastAt)}
                           </td>
                           <td className={`whitespace-nowrap py-2 text-xs font-medium ${toneText(tone)}`}>
-                            {row.bot
-                              ? t("access_diagnostics_error_bot")
-                              : row.code >= 500
-                                ? t("access_diagnostics_verdict_server")
-                                : t("access_diagnostics_error_human")}
+                            {errorVerdictLabel(verdict, t)}
                           </td>
                         </tr>
                         {open ? (
@@ -532,8 +557,9 @@ export function AccessDiagnosticsView({
             </div>
 
             <ul className="mt-3 space-y-2 sm:hidden">
-              {data.errors.map((row, index) => {
+              {sortedErrors.map((row, index) => {
                 const open = errorDetail === index;
+                const verdict = errorRowVerdict(row);
                 return (
                   <li key={`${row.code}-${row.path}-${index}`} className="rounded-lg border border-border/70 px-3 py-2.5">
                     <button
@@ -550,7 +576,7 @@ export function AccessDiagnosticsView({
                       </span>
                     </button>
                     <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
-                      <span>{row.bot ? t("access_diagnostics_error_bot") : t("access_diagnostics_error_human")}</span>
+                      <span>{errorVerdictLabel(verdict, t)}</span>
                       <span aria-hidden>·</span>
                       <span>{formatTime(row.lastAt)}</span>
                     </p>

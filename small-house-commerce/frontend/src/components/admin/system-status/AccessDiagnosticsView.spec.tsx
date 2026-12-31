@@ -156,6 +156,92 @@ describe("AccessDiagnosticsView", () => {
     expect(within(row).getByText(zh.access_diagnostics_verdict_server)).toBeTruthy();
   });
 
+  it("labels a 499 as a client cancellation instead of a visitor failure", () => {
+    renderView({
+      data: {
+        ...healthy,
+        errors: [
+          {
+            code: 499,
+            path: "/_next/image",
+            count: 68,
+            firstAt: "2026-11-11T08:10:00.000Z",
+            lastAt: "2026-11-11T08:55:00.000Z",
+            bot: false,
+            sampleUa: "Mozilla/5.0 (iPhone)",
+            sampleReferer: "https://luwag.shop/",
+          },
+        ],
+      },
+    });
+
+    const codeCell = screen.getAllByText("499")[0];
+    const row = codeCell.closest("tr") as HTMLElement;
+    expect(within(row).getByText(zh.access_diagnostics_verdict_client_cancel)).toBeTruthy();
+    expect(within(row).queryByText(zh.access_diagnostics_error_human)).toBeNull();
+    expect(within(row).queryByText(zh.access_diagnostics_verdict_server)).toBeNull();
+  });
+
+  it("labels favicon requests as ignorable noise", () => {
+    renderView({
+      data: {
+        ...healthy,
+        errors: [
+          {
+            code: 404,
+            path: "/favicon.ico",
+            count: 17,
+            firstAt: "2026-11-11T08:10:00.000Z",
+            lastAt: "2026-11-11T08:55:00.000Z",
+            bot: false,
+            sampleUa: "Mozilla/5.0 (Windows NT 10.0) Chrome/120",
+            sampleReferer: "",
+          },
+        ],
+      },
+    });
+
+    const codeCell = screen.getAllByText("404")[0];
+    const row = codeCell.closest("tr") as HTMLElement;
+    expect(within(row).getByText(zh.access_diagnostics_verdict_noise)).toBeTruthy();
+  });
+
+  it("lists server failures above a larger client-cancel count", () => {
+    renderView({
+      data: {
+        ...degraded,
+        errors: [
+          {
+            code: 499,
+            path: "/_next/image",
+            count: 68,
+            firstAt: "2026-11-11T08:10:00.000Z",
+            lastAt: "2026-11-11T08:55:00.000Z",
+            bot: false,
+            sampleUa: "Mozilla/5.0 (iPhone)",
+            sampleReferer: "",
+          },
+          {
+            code: 502,
+            path: "/track-order",
+            count: 8,
+            firstAt: "2026-11-11T08:10:00.000Z",
+            lastAt: "2026-11-11T08:55:00.000Z",
+            bot: false,
+            sampleUa: "Mozilla/5.0 (Linux; Android 10)",
+            sampleReferer: "",
+          },
+        ],
+      },
+    });
+
+    const serverRow = screen.getAllByText("502")[0].closest("tr") as HTMLElement;
+    const cancelRow = screen.getAllByText("499")[0].closest("tr") as HTMLElement;
+    expect(
+      serverRow.compareDocumentPosition(cancelRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("shows the product name instead of the raw file name", () => {
     renderView({ data: healthy });
     expect(screen.getAllByText("Standing Desk").length).toBeGreaterThan(0);

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { HomepageSection, HydratedRoomScene } from "@/lib/api";
 import { RoomProductList } from "./RoomSceneGallery";
-import { optimizedUploadImage, optimizedUploadImageSrcSet, FULL_BLEED_IMAGE_WIDTHS } from "@/lib/image-url";
+import { optimizedUploadImage, optimizedUploadImageSrcSet, FULL_BLEED_IMAGE_WIDTHS, PHONE_IMAGE_WIDTHS } from "@/lib/image-url";
 
 /**
  * The room scenes stacked vertically on their own page: every scene gets the
@@ -43,30 +43,36 @@ export function RoomSceneStack({
             className="flex min-w-0 flex-col gap-4"
           >
             <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-primary-light/30">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={optimizedUploadImage(scene.imageUrl, 1440)}
-                srcSet={optimizedUploadImageSrcSet(scene.imageUrl, FULL_BLEED_IMAGE_WIDTHS)}
-                sizes="100vw"
-                alt={scene.alt ?? section.title ?? ""}
-                loading="lazy"
-                className="h-full w-full object-contain"
-                onLoad={(event) => {
-                  const image = event.currentTarget;
-                  if (!image.naturalWidth || !image.naturalHeight) return;
-                  const next = image.naturalWidth / image.naturalHeight;
-                  setRatios((previous) =>
-                    previous[key] === next ? previous : { ...previous, [key]: next },
-                  );
-                }}
-                onError={() =>
-                  setFailed((previous) => {
-                    const next = new Set(previous);
-                    next.add(key);
-                    return next;
-                  })
-                }
-              />
+              <picture className="contents">
+                <source
+                  media="(max-width: 1023px)"
+                  srcSet={optimizedUploadImageSrcSet(scene.imageUrl, PHONE_IMAGE_WIDTHS)}
+                  sizes="100vw"
+                />
+                <img
+                  src={optimizedUploadImage(scene.imageUrl, 1440)}
+                  srcSet={optimizedUploadImageSrcSet(scene.imageUrl, FULL_BLEED_IMAGE_WIDTHS)}
+                  sizes="100vw"
+                  alt={scene.alt ?? section.title ?? ""}
+                  loading="lazy"
+                  className="h-full w-full object-contain"
+                  onLoad={(event) => {
+                    const image = event.currentTarget;
+                    if (!image.naturalWidth || !image.naturalHeight) return;
+                    const next = image.naturalWidth / image.naturalHeight;
+                    setRatios((previous) =>
+                      previous[key] === next ? previous : { ...previous, [key]: next },
+                    );
+                  }}
+                  onError={() =>
+                    setFailed((previous) => {
+                      const next = new Set(previous);
+                      next.add(key);
+                      return next;
+                    })
+                  }
+                />
+              </picture>
               {scene.hotspots.map((hotspot, index) => {
                 const isActive =
                   active?.sceneId === scene.id && active.index === index;

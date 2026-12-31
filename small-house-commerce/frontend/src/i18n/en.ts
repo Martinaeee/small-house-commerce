@@ -404,6 +404,8 @@ export const en: Record<ZhKey, string> = {
   access_diagnostics_error_last: "Last seen",
   access_diagnostics_error_bot: "Crawler",
   access_diagnostics_error_human: "Real visitor",
+  access_diagnostics_verdict_client_cancel: "Client cancelled — not a fault",
+  access_diagnostics_verdict_noise: "Ignorable",
   access_diagnostics_error_repeat: "Repeated {count} times",
   access_diagnostics_error_referer: "From page",
   access_diagnostics_error_ua: "User-Agent",
@@ -435,7 +437,7 @@ export const en: Record<ZhKey, string> = {
   access_diagnostics_not_wired: "Not wired yet",
   access_diagnostics_errors_title: "Error breakdown",
   access_diagnostics_errors_note:
-    "4xx means the client asked for something missing or not allowed — usually bots, stale links or signed-out visits. Only 5xx means the site itself failed.",
+    "4xx means the client asked for something missing or not allowed — usually bots, stale links or signed-out visits. 499 means the browser closed the connection early, which is not a fault. Only 5xx means the site itself failed.",
   access_diagnostics_error_code: "Status",
   access_diagnostics_error_count: "Count",
   access_diagnostics_error_share: "Share",

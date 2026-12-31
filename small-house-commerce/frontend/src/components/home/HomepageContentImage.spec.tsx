@@ -18,4 +18,24 @@ describe("HomepageContentImage", () => {
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockRestore();
   });
+
+  it("caps phone renditions at 1080 while keeping 1440 for desktop", () => {
+    const { container } = render(
+      <HomepageContentImage src="/uploads/catalog/2026/hero.png" sizes="(min-width: 1024px) 60vw, 100vw" />,
+    );
+    const source = container.querySelector("picture source");
+    expect(source).not.toBeNull();
+    expect(source).toHaveAttribute("media", "(max-width: 1023px)");
+    expect(source!.getAttribute("srcset")).toContain("w=1080&q=75 1080w");
+    expect(source!.getAttribute("srcset")).not.toContain("w=1440");
+    expect(source).toHaveAttribute("sizes", "(min-width: 1024px) 60vw, 100vw");
+    const img = container.querySelector("img")!;
+    expect(img.getAttribute("srcset")).toContain("w=1440&q=75 1440w");
+  });
+
+  it("skips the picture wrapper for sources the optimizer does not handle", () => {
+    const { container } = render(<HomepageContentImage src="https://cdn.example.com/hero.png" />);
+    expect(container.querySelector("picture")).toBeNull();
+    expect(container.querySelector("img")).toHaveAttribute("src", "https://cdn.example.com/hero.png");
+  });
 });

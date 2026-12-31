@@ -15,7 +15,7 @@ import {
   resolveSelection,
 } from "@/lib/product-selection";
 import { SectionPlaceholder } from "./SectionPlaceholder";
-import { optimizedUploadImage, optimizedUploadImageSrcSet, FULL_BLEED_IMAGE_WIDTHS } from "@/lib/image-url";
+import { optimizedUploadImage, optimizedUploadImageSrcSet, FULL_BLEED_IMAGE_WIDTHS, PHONE_IMAGE_WIDTHS } from "@/lib/image-url";
 
 /**
  * Castlery-style shoppable room gallery: a full-width snap rail on every
@@ -174,30 +174,36 @@ export function RoomSceneGallery({
           {visibleScenes.map((scene) => (
             <div key={scene.id} data-scene-id={scene.id} className="w-full shrink-0 snap-center px-0.5">
               <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-primary-light/30">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={optimizedUploadImage(scene.imageUrl, 1440)}
-                  srcSet={optimizedUploadImageSrcSet(scene.imageUrl, FULL_BLEED_IMAGE_WIDTHS)}
-                  sizes="(min-width: 1024px) 60vw, 100vw"
-                  alt={scene.alt ?? section.title ?? ""}
-                  loading="lazy"
-                  className="h-full w-full object-contain"
-                  onLoad={(event) => {
-                    const image = event.currentTarget;
-                    if (image.naturalWidth && image.naturalHeight) {
-                      const ratio = image.naturalWidth / image.naturalHeight;
-                      const key = sceneFailureKey(scene);
-                      setImageRatios((previous) => previous[key] === ratio ? previous : { ...previous, [key]: ratio });
+                <picture className="contents">
+                  <source
+                    media="(max-width: 1023px)"
+                    srcSet={optimizedUploadImageSrcSet(scene.imageUrl, PHONE_IMAGE_WIDTHS)}
+                    sizes="100vw"
+                  />
+                  <img
+                    src={optimizedUploadImage(scene.imageUrl, 1440)}
+                    srcSet={optimizedUploadImageSrcSet(scene.imageUrl, FULL_BLEED_IMAGE_WIDTHS)}
+                    sizes="(min-width: 1024px) 60vw, 100vw"
+                    alt={scene.alt ?? section.title ?? ""}
+                    loading="lazy"
+                    className="h-full w-full object-contain"
+                    onLoad={(event) => {
+                      const image = event.currentTarget;
+                      if (image.naturalWidth && image.naturalHeight) {
+                        const ratio = image.naturalWidth / image.naturalHeight;
+                        const key = sceneFailureKey(scene);
+                        setImageRatios((previous) => previous[key] === ratio ? previous : { ...previous, [key]: ratio });
+                      }
+                    }}
+                    onError={() =>
+                      setFailed((prev) => {
+                        const next = new Set(prev);
+                        next.add(sceneFailureKey(scene));
+                        return next;
+                      })
                     }
-                  }}
-                  onError={() =>
-                    setFailed((prev) => {
-                      const next = new Set(prev);
-                      next.add(sceneFailureKey(scene));
-                      return next;
-                    })
-                  }
-                />
+                  />
+                </picture>
                 {scene.hotspots.map((hotspot, index) => {
                   const isActive =
                     activeHotspot?.sceneId === scene.id && activeHotspot.index === index;

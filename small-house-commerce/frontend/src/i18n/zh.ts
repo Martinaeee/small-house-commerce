@@ -409,6 +409,8 @@ export const zh = {
   access_diagnostics_error_last: "最近发生",
   access_diagnostics_error_bot: "爬虫",
   access_diagnostics_error_human: "真实访客",
+  access_diagnostics_verdict_client_cancel: "客户端取消·非故障",
+  access_diagnostics_verdict_noise: "可忽略",
   access_diagnostics_error_repeat: "重复 {count} 次",
   access_diagnostics_error_referer: "来源页面",
   access_diagnostics_error_ua: "User-Agent",
@@ -436,7 +438,7 @@ export const zh = {
   access_diagnostics_not_wired: "未接入",
   access_diagnostics_errors_title: "错误请求分析",
   access_diagnostics_errors_note:
-    "4xx 表示客户端请求了不存在或无权限的内容——通常是爬虫、失效链接或未登录访问；只有 5xx 才代表网站本身出了故障。",
+    "4xx 表示客户端请求了不存在或无权限的内容——通常是爬虫、失效链接或未登录访问；499 是访客浏览器提前关闭连接，不算故障；只有 5xx 才代表网站本身出了故障。",
   access_diagnostics_error_code: "状态码",
   access_diagnostics_error_count: "次数",
   access_diagnostics_error_share: "占比",

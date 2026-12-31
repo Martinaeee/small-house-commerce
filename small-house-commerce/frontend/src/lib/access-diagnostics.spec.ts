@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   errorClasses,
+  errorRowVerdict,
   overallStatus,
   parseRequest,
+  sortErrorRows,
   verdictForStatus,
 } from "./access-diagnostics";
-import type { AdminAccessReport } from "@/lib/admin-api";
+import type { AdminAccessErrorRow, AdminAccessReport } from "@/lib/admin-api";
 
 describe("parseRequest", () => {
   it("reads the source file and width out of an optimizer URL", () => {
@@ -113,5 +115,73 @@ describe("overallStatus", () => {
     const status = overallStatus({ ...base, status4xx: 80 });
     expect(status.verdict).toBe("attention");
     expect(status.reasons).toContain("4xx_high");
+  });
+});
+
+function row(overrides: Partial<AdminAccessErrorRow> = {}): AdminAccessErrorRow {
+  return {
+    code: 404,
+    path: "/products/desk",
+    count: 1,
+    firstAt: "2026-11-11T08:10:00.000Z",
+    lastAt: "2026-11-11T08:55:00.000Z",
+    bot: false,
+    sampleUa: "Mozilla/5.0 (iPhone)",
+    sampleReferer: "",
+    ...overrides,
+  };
+}
+
+describe("errorRowVerdict", () => {
+  it("keeps 5xx as the only server failure", () => {
+    expect(errorRowVerdict(row({ code: 502 }))).toBe("server");
+    expect(errorRowVerdict(row({ code: 503 }))).toBe("server");
+  });
+
+  it("reads 499 as the client closing the connection, not a server error", () => {
+    expect(errorRowVerdict(row({ code: 499, path: "/_next/image" }))).toBe("client_cancel");
+  });
+
+  it("marks crawler rows as bots", () => {
+    expect(errorRowVerdict(row({ code: 404, path: "/meta.json", bot: true }))).toBe("bot");
+  });
+
+  it.each(["/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/meta.json"])(
+    "treats %s as browser noise even when the user agent looks human",
+    (path) => {
+      expect(errorRowVerdict(row({ code: 404, path }))).toBe("noise");
+    },
+  );
+
+  it("still calls a missing product page a real visitor request", () => {
+    expect(errorRowVerdict(row({ code: 404, path: "/products/disabled-item" }))).toBe("visitor");
+  });
+});
+
+describe("sortErrorRows", () => {
+  it("puts server failures first, then visitors, and demotes non-faults", () => {
+    const rows = [
+      row({ code: 499, path: "/_next/image", count: 68 }),
+      row({ code: 404, path: "/favicon.ico", count: 17 }),
+      row({ code: 404, path: "/products/missing", count: 3 }),
+      row({ code: 404, path: "/meta.json", bot: true, count: 31 }),
+      row({ code: 502, path: "/track-order", count: 8 }),
+    ];
+
+    expect(sortErrorRows(rows).map((entry) => `${entry.code} ${entry.path}`)).toEqual([
+      "502 /track-order",
+      "404 /products/missing",
+      "499 /_next/image",
+      "404 /meta.json",
+      "404 /favicon.ico",
+    ]);
+  });
+
+  it("sorts by count inside the same verdict", () => {
+    const rows = [
+      row({ code: 502, path: "/search", count: 4 }),
+      row({ code: 502, path: "/track-order", count: 8 }),
+    ];
+    expect(sortErrorRows(rows).map((entry) => entry.path)).toEqual(["/track-order", "/search"]);
   });
 });
