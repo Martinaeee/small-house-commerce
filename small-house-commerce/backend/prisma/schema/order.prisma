@@ -118,6 +118,7 @@ model Warehouse {
   inventory          Inventory[]
   inventoryMovements InventoryMovement[]
   reservations       InventoryReservation[]
+  quotaReservations  SkuQuotaReservation[]
   shipments          Shipment[]
   jtWarehouseProfile JtWarehouseProfile?
 
@@ -257,6 +258,7 @@ model Order {
   payments                Payment[]
   sunrateAttempts         SunratePaymentAttempt[]
   reservations            InventoryReservation[]
+  quotaReservations       SkuQuotaReservation[]
   shipments               Shipment[]
   promoRedemption         PromoCodeRedemption?
   qianyiJobs              QianyiSyncJob[]

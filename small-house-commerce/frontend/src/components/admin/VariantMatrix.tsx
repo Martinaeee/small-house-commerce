@@ -23,6 +23,13 @@ import {
   type VariantCandidate,
 } from "@/lib/admin-product-graph";
 
+const STAGE_LABELS: Record<string, string> = {
+  TRIAL: "测品",
+  PROCURING: "采购备货",
+  ON_SALE: "正式销售",
+  RESTOCKING: "缺货补货",
+};
+
 /**
  * Task 11 — the candidate matrix. Renders the Cartesian candidates of the
  * active option groups (thirty rows per client-side page) and edits them
@@ -570,7 +577,20 @@ export function VariantMatrix({
                         />
                       </td>
                       <td className="py-2 pr-3">
-                        {sku?.isBundle ? <p className="text-xs text-ink-muted">{t("bundle_virtual_stock")}</p> : <input
+                        {sku?.isBundle ? <p className="text-xs text-ink-muted">{t("bundle_virtual_stock")}</p> : sku?.salesStage && sku.salesStage !== "ON_SALE" ? (
+                          <div className="text-xs text-ink-secondary">
+                            <p className="font-medium text-ink">
+                              {STAGE_LABELS[sku.salesStage] ?? sku.salesStage}
+                              {sku.salesStage === "TRIAL" ? "（额度）" : ""} · 可售 {sku.sellableInventory ?? sku.onHand}
+                            </p>
+                            <a
+                              href={`/admin/inventory?search=${encodeURIComponent(sku.skuCode)}`}
+                              className="font-semibold text-cta hover:underline"
+                            >
+                              到库存管理页管理
+                            </a>
+                          </div>
+                        ) : <input
                           aria-label={t("product_matrix_stock_aria", {
                             name: candidate.name,
                           })}

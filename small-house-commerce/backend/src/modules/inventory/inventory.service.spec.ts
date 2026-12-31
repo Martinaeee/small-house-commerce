@@ -18,7 +18,23 @@ interface InvRow {
  */
 function createHarness() {
   const rows = new Map<string, InvRow>();
+  const skuRows = new Map<string, { id: string; isBundle: boolean; salesStage: string; trialOrderLimit: number | null; expectedArrivalDate: Date | null }>();
   const tx = {
+    sku: {
+      findMany: vi.fn(async (args: { where: { id: { in: string[] } } }) =>
+        args.where.id.in.map((id) => skuRows.get(id) ?? {
+          id,
+          isBundle: false,
+          salesStage: 'ON_SALE',
+          trialOrderLimit: null,
+          expectedArrivalDate: null,
+        }),
+      ),
+      findUnique: vi.fn(async (args: { where: { id: string } }) =>
+        skuRows.get(args.where.id) ?? { id: args.where.id, isBundle: false, salesStage: 'ON_SALE', trialOrderLimit: null, expectedArrivalDate: null },
+      ),
+      update: vi.fn(async () => ({})),
+    },
     inventory: {
       findUnique: vi.fn(
         async (args: {
@@ -33,6 +49,14 @@ function createHarness() {
           if (!row) throw new Error('missing inventory row');
           return row;
         },
+      ),
+      groupBy: vi.fn(async (args: { where: { skuId: { in: string[] } } }) =>
+        args.where.skuId.in.flatMap((skuId) => {
+          const row = rows.get(skuId);
+          return row
+            ? [{ skuId, _sum: { onHand: row.onHand, reserved: row.reserved } }]
+            : [];
+        }),
       ),
       create: vi.fn(
         async (args: { data: { skuId: string; onHand: number } }) => {
@@ -49,19 +73,59 @@ function createHarness() {
       update: vi.fn(
         async (args: {
           where: { id: string };
-          data: { onHand?: { increment: number } };
+          data: {
+            onHand?: { increment: number };
+            reserved?: { increment?: number; decrement?: number };
+          };
         }) => {
           const row = [...rows.values()].find((r) => r.id === args.where.id);
           if (!row) throw new Error('inventory row not found');
           if (args.data.onHand?.increment !== undefined) {
             row.onHand += args.data.onHand.increment;
           }
+          if (args.data.reserved?.increment !== undefined) {
+            row.reserved += args.data.reserved.increment;
+          }
+          if (args.data.reserved?.decrement !== undefined) {
+            row.reserved -= args.data.reserved.decrement;
+          }
           return row;
         },
       ),
     },
     inventoryMovement: { create: vi.fn(async () => ({})) },
-    inventoryReservation: { create: vi.fn(async () => ({})) },
+    inventoryReservation: {
+      create: vi.fn(async () => ({})),
+      findMany: vi.fn(async () => []),
+      update: vi.fn(async () => ({})),
+    },
+    stockPlan: {
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+      create: vi.fn(async (args: { data: Record<string, unknown> }) => ({
+        id: 'plan-1',
+        receivedQuantity: 0,
+        status: 'CONFIRMED',
+        note: null,
+        qianyiPurchaseOrderNo: null,
+        createdBy: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        expectedArrivalDate: null,
+        ...args.data,
+      })),
+      findUnique: vi.fn(async () => null),
+      update: vi.fn(async (args: { where: { id: string }; data: Record<string, unknown> }) => ({
+        id: args.where.id,
+        ...args.data,
+      })),
+    },
+    skuQuotaReservation: {
+      findMany: vi.fn(async () => []),
+      groupBy: vi.fn(async () => []),
+      create: vi.fn(async () => ({})),
+      update: vi.fn(async () => ({})),
+    },
     // The conditional reserve relies on the row count of its UPDATE; the mock
     // reports "applied" unless a test overrides it.
     $executeRaw: vi.fn(async () => 1),
@@ -75,6 +139,10 @@ function createHarness() {
     // test says otherwise.
     sku: {
       findUnique: vi.fn<(args: { where: { id: string } }) => Promise<{ isBundle: boolean }>>(async () => ({ isBundle: false })),
+      update: vi.fn(async (args: { where: { id: string }; data: Record<string, unknown> }) => ({
+        id: args.where.id,
+        ...args.data,
+      })),
     },
     inventory: {
       findUnique: vi.fn(
@@ -427,8 +495,9 @@ describe('InventoryService virtual Bundle stock guard', () => {
 });
 
 describe('InventoryService.reserveConditionalWithin', () => {
-  it('writes the reservation and the movement when the conditional update applies', async () => {
-    const { service, tx } = createHarness();
+  it('writes the reservation and the movement when stock is available', async () => {
+    const { service, tx, rows } = createHarness();
+    rows.set('sku-1', { id: 'inv-1', skuId: 'sku-1', onHand: 5, reserved: 0 });
 
     await service.reserveConditionalWithin(tx as never, 'sku-1', WH_ID, 2, 'order-1');
 
@@ -445,11 +514,11 @@ describe('InventoryService.reserveConditionalWithin', () => {
         referenceId: 'order-1',
       },
     });
+    expect(rows.get('sku-1')?.reserved).toBe(2);
   });
 
-  it('refuses when the conditional update matched no row and reports the live availability', async () => {
+  it('refuses when stock is short and reports the live availability', async () => {
     const { service, tx, rows } = createHarness();
-    tx.$executeRaw.mockResolvedValueOnce(0);
     rows.set('sku-1', { id: 'inv-1', skuId: 'sku-1', onHand: 1, reserved: 1 });
 
     await expect(
@@ -461,23 +530,70 @@ describe('InventoryService.reserveConditionalWithin', () => {
 
   it('refuses when the SKU has no inventory record at all', async () => {
     const { service, tx } = createHarness();
-    tx.$executeRaw.mockResolvedValueOnce(0);
 
     await expect(
       service.reserveConditionalWithin(tx as never, 'missing-sku', WH_ID, 1, 'order-1'),
     ).rejects.toThrow(/no inventory record/);
     expect(tx.inventoryReservation.create).not.toHaveBeenCalled();
   });
+
+  it('reserves trial-stage demand against the order quota, not physical stock', async () => {
+    const { service, tx } = createHarness();
+    tx.sku.findMany.mockResolvedValue([
+      {
+        id: 'trial-sku',
+        isBundle: false,
+        salesStage: 'TRIAL',
+        trialOrderLimit: 5,
+        expectedArrivalDate: null,
+      },
+    ] as never);
+
+    tx.skuQuotaReservation.groupBy
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        { skuId: 'trial-sku', _sum: { quantity: 3, fulfilledQuantity: 0 } },
+      ] as never);
+
+    await service.reserveConditionalWithin(tx as never, 'trial-sku', WH_ID, 3, 'order-1');
+
+    expect(tx.skuQuotaReservation.create).toHaveBeenCalledWith({
+      data: { orderId: 'order-1', skuId: 'trial-sku', warehouseId: WH_ID, quantity: 3 },
+    });
+    expect(tx.inventoryReservation.create).not.toHaveBeenCalled();
+
+    await expect(
+      service.reserveConditionalWithin(tx as never, 'trial-sku', WH_ID, 3, 'order-2'),
+    ).rejects.toThrow(/Insufficient stock: available 2, requested 3/);
+  });
+
+  it('sells against open incoming plans and records the unfilled part as quota', async () => {
+    const { service, tx, rows } = createHarness();
+    rows.set('sku-1', { id: 'inv-1', skuId: 'sku-1', onHand: 1, reserved: 0 });
+    tx.sku.findMany.mockResolvedValue([
+      { id: 'sku-1', isBundle: false, salesStage: 'PROCURING', trialOrderLimit: null, expectedArrivalDate: null },
+    ] as never);
+    tx.stockPlan.findMany.mockResolvedValue([
+      { skuId: 'sku-1', quantity: 10, receivedQuantity: 0, expectedArrivalDate: null },
+    ] as never);
+
+    await service.reserveConditionalWithin(tx as never, 'sku-1', WH_ID, 3, 'order-1');
+
+    expect(tx.inventoryReservation.create).toHaveBeenCalledWith({
+      data: { orderId: 'order-1', skuId: 'sku-1', warehouseId: WH_ID, quantity: 1 },
+    });
+    expect(tx.skuQuotaReservation.create).toHaveBeenCalledWith({
+      data: { orderId: 'order-1', skuId: 'sku-1', warehouseId: WH_ID, quantity: 2 },
+    });
+  });
 });
 
 describe('InventoryService.reserveOrderIfAvailable', () => {
   it('reserves every physical requirement, aggregated and in SKU order, when all are available', async () => {
-    const { service, tx } = createHarness();
+    const { service, tx, rows } = createHarness();
     const reserveSpy = vi.spyOn(service, 'reserveWithin').mockResolvedValue(undefined);
-    tx.$queryRaw.mockImplementationOnce(async () => [
-      { id: 'inv-a', sku_id: 'sku-a', on_hand: 5, reserved: 1 },
-      { id: 'inv-b', sku_id: 'sku-b', on_hand: 2, reserved: 0 },
-    ]);
+    rows.set('sku-a', { id: 'inv-a', skuId: 'sku-a', onHand: 5, reserved: 1 });
+    rows.set('sku-b', { id: 'inv-b', skuId: 'sku-b', onHand: 2, reserved: 0 });
 
     const outcome = await service.reserveOrderIfAvailable(
       tx as never,
@@ -494,17 +610,14 @@ describe('InventoryService.reserveOrderIfAvailable', () => {
     expect(reserveSpy.mock.calls[0]![2]).toBe(WH_ID);
     expect(reserveSpy.mock.calls[0]![4]).toBe('order-1');
     const sql = (tx.$queryRaw.mock.calls[0]![0] as unknown as TemplateStringsArray).join(' ');
-    expect(sql).toMatch(/ORDER BY sku_id/);
-    expect(sql).toMatch(/FOR UPDATE/);
+    expect(sql).toMatch(/pg_advisory_xact_lock/);
   });
 
   it('reserves nothing when one SKU is short and reports only the shortfalls', async () => {
-    const { service, tx } = createHarness();
+    const { service, tx, rows } = createHarness();
     const reserveSpy = vi.spyOn(service, 'reserveWithin').mockResolvedValue(undefined);
-    tx.$queryRaw.mockImplementationOnce(async () => [
-      { id: 'inv-a', sku_id: 'sku-a', on_hand: 5, reserved: 1 },
-      { id: 'inv-b', sku_id: 'sku-b', on_hand: 1, reserved: 1 },
-    ]);
+    rows.set('sku-a', { id: 'inv-a', skuId: 'sku-a', onHand: 5, reserved: 1 });
+    rows.set('sku-b', { id: 'inv-b', skuId: 'sku-b', onHand: 1, reserved: 1 });
 
     const outcome = await service.reserveOrderIfAvailable(
       tx as never,
@@ -523,7 +636,6 @@ describe('InventoryService.reserveOrderIfAvailable', () => {
   it('treats a SKU with no inventory record as zero available', async () => {
     const { service, tx } = createHarness();
     const reserveSpy = vi.spyOn(service, 'reserveWithin').mockResolvedValue(undefined);
-    tx.$queryRaw.mockImplementationOnce(async () => []);
 
     const outcome = await service.reserveOrderIfAvailable(
       tx as never,
@@ -548,5 +660,212 @@ describe('InventoryService.reserveOrderIfAvailable', () => {
     expect(outcome).toEqual({ reserved: true });
     expect(tx.$queryRaw).not.toHaveBeenCalled();
     expect(reserveSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('InventoryService pre-order quota lifecycle', () => {
+  it('releases active quota reservations with the order', async () => {
+    const { service, tx } = createHarness();
+    tx.skuQuotaReservation.findMany.mockResolvedValue([
+      {
+        id: 'q1',
+        orderId: 'order-1',
+        skuId: 'sku-1',
+        warehouseId: WH_ID,
+        quantity: 2,
+        fulfilledQuantity: 0,
+        status: 'ACTIVE',
+      },
+    ] as never);
+
+    await service.releaseForOrder(tx as never, 'order-1');
+
+    expect(tx.skuQuotaReservation.update).toHaveBeenCalledWith({
+      where: { id: 'q1' },
+      data: { status: 'RELEASED' },
+    });
+  });
+
+  it('allocates waiting quota oldest-first into real reservations on arrival', async () => {
+    const { service, tx, rows } = createHarness();
+    rows.set('sku-1', { id: 'inv-1', skuId: 'sku-1', onHand: 5, reserved: 0 });
+    tx.skuQuotaReservation.findMany.mockResolvedValue([
+      {
+        id: 'q1',
+        orderId: 'order-1',
+        skuId: 'sku-1',
+        warehouseId: WH_ID,
+        quantity: 2,
+        fulfilledQuantity: 0,
+        status: 'ACTIVE',
+      },
+      {
+        id: 'q2',
+        orderId: 'order-2',
+        skuId: 'sku-1',
+        warehouseId: WH_ID,
+        quantity: 4,
+        fulfilledQuantity: 0,
+        status: 'ACTIVE',
+      },
+    ] as never);
+
+    const allocated = await service.allocateQuotaReservationsWithin(tx as never, 'sku-1');
+
+    expect(allocated).toBe(5);
+    expect(rows.get('sku-1')).toMatchObject({ onHand: 5, reserved: 5 });
+    expect(tx.inventoryReservation.create.mock.calls).toEqual([
+      [{ data: { orderId: 'order-1', skuId: 'sku-1', warehouseId: WH_ID, quantity: 2 } }],
+      [{ data: { orderId: 'order-2', skuId: 'sku-1', warehouseId: WH_ID, quantity: 3 } }],
+    ]);
+    expect(tx.skuQuotaReservation.update).toHaveBeenCalledWith({
+      where: { id: 'q1' },
+      data: { fulfilledQuantity: 2, status: 'FULFILLED' },
+    });
+    expect(tx.skuQuotaReservation.update).toHaveBeenCalledWith({
+      where: { id: 'q2' },
+      data: { fulfilledQuantity: 3, status: 'ACTIVE' },
+    });
+  });
+});
+
+describe('InventoryService sales-stage and plan controls', () => {
+  it('requires a trial order limit when entering the trial stage', async () => {
+    const { service, prisma } = createHarness();
+    prisma.sku.findUnique.mockResolvedValue({
+      id: 'sku-1',
+      isBundle: false,
+      salesStage: 'ON_SALE',
+      trialOrderLimit: null,
+      expectedArrivalDate: null,
+    } as never);
+
+    await expect(
+      service.updateStage('sku-1', { salesStage: 'TRIAL' }),
+    ).rejects.toThrow(/Trial order limit is required/);
+
+    await expect(
+      service.updateStage('sku-1', {
+        salesStage: 'TRIAL',
+        trialOrderLimit: 20,
+        expectedArrivalDate: '2027-01-10',
+      }),
+    ).resolves.toEqual({
+      skuId: 'sku-1',
+      salesStage: 'TRIAL',
+      trialOrderLimit: 20,
+      expectedArrivalDate: '2027-01-10',
+    });
+    expect(prisma.sku.update).toHaveBeenCalledWith({
+      where: { id: 'sku-1' },
+      data: {
+        salesStage: 'TRIAL',
+        trialOrderLimit: 20,
+        expectedArrivalDate: new Date('2027-01-10T00:00:00.000Z'),
+      },
+    });
+  });
+
+  it('moves a trial SKU into PROCURING when a purchase plan is registered', async () => {
+    const { service, prisma, tx } = createHarness();
+    prisma.sku.findUnique.mockResolvedValue({
+      id: 'sku-1',
+      isBundle: false,
+      salesStage: 'TRIAL',
+    } as never);
+
+    const plan = await service.createPlan(
+      'sku-1',
+      {
+        kind: 'PURCHASE',
+        quantity: 100,
+        expectedArrivalDate: '2027-02-01',
+        note: 'first batch',
+      },
+      'op-1',
+    );
+
+    expect(plan).toMatchObject({
+      id: 'plan-1',
+      skuId: 'sku-1',
+      kind: 'PURCHASE',
+      quantity: 100,
+      receivedQuantity: 0,
+      remainingQuantity: 100,
+      status: 'CONFIRMED',
+      expectedArrivalDate: '2027-02-01',
+    });
+    expect(tx.stockPlan.create).toHaveBeenCalledWith({
+      data: {
+        skuId: 'sku-1',
+        kind: 'PURCHASE',
+        quantity: 100,
+        expectedArrivalDate: new Date('2027-02-01T00:00:00.000Z'),
+        note: 'first batch',
+        qianyiPurchaseOrderNo: null,
+        createdBy: 'op-1',
+      },
+    });
+    expect(tx.sku.update).toHaveBeenCalledWith({
+      where: { id: 'sku-1' },
+      data: { salesStage: 'PROCURING' },
+    });
+  });
+
+  it('receives plan stock, allocates waiting orders first, and returns the remaining plan', async () => {
+    const { service, tx, rows } = createHarness();
+    rows.set('sku-1', { id: 'inv-1', skuId: 'sku-1', onHand: 0, reserved: 0 });
+    const plan = {
+      id: 'plan-1',
+      skuId: 'sku-1',
+      kind: 'PURCHASE',
+      quantity: 10,
+      receivedQuantity: 0,
+      expectedArrivalDate: null,
+      status: 'CONFIRMED',
+      note: null,
+      qianyiPurchaseOrderNo: null,
+      createdBy: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    tx.stockPlan.findUnique.mockResolvedValue(plan as never);
+    tx.stockPlan.update.mockResolvedValue({
+      ...plan,
+      receivedQuantity: 5,
+      status: 'PARTIALLY_RECEIVED',
+    } as never);
+    tx.skuQuotaReservation.findMany.mockResolvedValue([
+      {
+        id: 'q1',
+        orderId: 'order-1',
+        skuId: 'sku-1',
+        warehouseId: WH_ID,
+        quantity: 2,
+        fulfilledQuantity: 0,
+        status: 'ACTIVE',
+      },
+    ] as never);
+
+    const result = await service.receivePlan('plan-1', 5, 'op-1');
+
+    expect(result).toMatchObject({
+      id: 'plan-1',
+      receivedQuantity: 5,
+      remainingQuantity: 5,
+      status: 'PARTIALLY_RECEIVED',
+    });
+    expect(rows.get('sku-1')).toMatchObject({ onHand: 5, reserved: 2 });
+    expect(tx.inventoryMovement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        movementType: 'PURCHASE_RECEIPT',
+        quantity: 5,
+        referenceType: 'STOCK_PLAN',
+        referenceId: 'plan-1',
+      }),
+    });
+    expect(tx.inventoryReservation.create).toHaveBeenCalledWith({
+      data: { orderId: 'order-1', skuId: 'sku-1', warehouseId: WH_ID, quantity: 2 },
+    });
   });
 });

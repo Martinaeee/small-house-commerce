@@ -11,6 +11,7 @@ import {
 import { useRouter } from "next/navigation";
 import { type StorefrontProductVariant } from "@/lib/api";
 import { variantRowMedia } from "./pdp-variant-rows";
+import { formatEstimatedArrival } from "@/lib/delivery-estimate";
 import {
   defaultPreferredDeliveryDate,
   manilaWallDate,
@@ -84,6 +85,8 @@ interface CodRow {
   price: number;
   compareAt: number | null;
   available: number;
+  preorder: boolean;
+  estimatedArrivalDate: string | null;
   media: { url: string; altText: string | null } | null;
 }
 
@@ -128,6 +131,8 @@ function PdpQuickCodOrderForm(): ReactNode {
             price: sku.price,
             compareAt: sku.compareAtPrice,
             available: sku.availableInventory,
+            preorder: sku.preorder ?? false,
+            estimatedArrivalDate: sku.estimatedArrivalDate ?? null,
             media: variantRowMedia(product, variant),
           },
         ];
@@ -654,9 +659,11 @@ function PdpQuickCodOrderForm(): ReactNode {
                         <span className="mt-0.5 block text-xs font-medium text-sale">
                           Out of stock
                         </span>
-                      ) : row.available <= 5 ? (
+                      ) : row.preorder ? (
                         <span className="mt-0.5 block text-xs text-ink-muted">
-                          Only {row.available} left
+                          {row.estimatedArrivalDate
+                            ? `Pre-order · arrives ${formatEstimatedArrival(row.estimatedArrivalDate)}`
+                            : "Pre-order"}
                         </span>
                       ) : null}
                     </span>

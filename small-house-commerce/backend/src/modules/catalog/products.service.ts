@@ -18,6 +18,7 @@ import type {
 import type { AdminFaqProductQuery } from './dto/product-faq.dto.js';
 import { ReviewsService } from './reviews.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import type { SkuSellable } from '../inventory/inventory-sellable.js';
 import { expandCategoryIds } from './category-tree.js';
 import { buildTrgmSearch, tokenizeSearch } from './product-search.js';
 import {
@@ -346,6 +347,14 @@ export class ProductsService {
       ),
     ];
     const stock = await this.inventory.stockBySku(skuIds);
+    const sellable =
+      typeof this.inventory.sellableBySku === 'function'
+        ? await this.inventory.sellableBySku(skuIds)
+        : new Map<string, SkuSellable>();
+    const plansBySku =
+      typeof this.inventory.plansBySku === 'function'
+        ? await this.inventory.plansBySku(skuIds)
+        : new Map<string, unknown[]>();
     const bundleIds = products.flatMap((product) => product.variants.flatMap(
       (variant) => variant.sku?.isBundle ? [variant.sku.id] : [],
     ));
@@ -392,6 +401,7 @@ export class ProductsService {
       variants: product.variants.map((variant) => {
         if (!variant.sku) return variant;
         const row = bundleAvailability.has(variant.sku.id) ? undefined : stock.get(variant.sku.id);
+        const sellableRow = sellable.get(variant.sku.id);
         return {
           ...variant,
           sku: {
@@ -399,6 +409,14 @@ export class ProductsService {
             onHand: row?.onHand ?? 0,
             reserved: row?.reserved ?? 0,
             availableInventory: bundleAvailability.get(variant.sku.id) ?? row?.available ?? 0,
+            salesStage: sellableRow?.salesStage ?? 'ON_SALE',
+            trialOrderLimit: sellableRow?.trialOrderLimit ?? null,
+            expectedArrivalDate: sellableRow?.expectedArrivalDate ?? null,
+            sellableInventory: bundleAvailability.get(variant.sku.id) ?? sellableRow?.sellable ?? 0,
+            openPlanQuantity: sellableRow?.openPlanQuantity ?? 0,
+            activeQuotaRemaining: sellableRow?.activeQuotaRemaining ?? 0,
+            preorder: sellableRow?.preorder ?? false,
+            stockPlans: plansBySku.get(variant.sku.id) ?? [],
             warehouses: warehousesBySku.get(variant.sku.id) ?? [],
           },
         };
@@ -449,8 +467,8 @@ export class ProductsService {
       items: enriched.map((item) => ({
         ...item,
         // Same rule as the low_stock attention preset: ACTIVE product with an
-        // ACTIVE non-bundle SKU whose available units (summed across the
-        // warehouses withStock attached) are at or below 3.
+        // ACTIVE non-bundle, non-trial SKU whose sellable quota (real stock +
+        // open plans - pre-order demand) is at or below 3.
         lowStock:
           item.status === 'ACTIVE' &&
           item.variants.some((variant) => {
@@ -458,15 +476,13 @@ export class ProductsService {
               | {
                   status: string;
                   isBundle: boolean;
-                  warehouses?: Array<{ available: number }>;
+                  salesStage?: string;
+                  sellableInventory?: number;
                 }
               | null;
             if (!sku || sku.status !== 'ACTIVE' || sku.isBundle) return false;
-            const available = (sku.warehouses ?? []).reduce(
-              (sum, warehouse) => sum + warehouse.available,
-              0,
-            );
-            return available <= LOW_STOCK_UNITS;
+            if (sku.salesStage === 'TRIAL') return false;
+            return (sku.sellableInventory ?? 0) <= LOW_STOCK_UNITS;
           }),
         activeOptionNames: optionNames.get(item.id) ?? [],
         variants: item.variants.map((variant) => ({
@@ -2077,18 +2093,36 @@ export class ProductsService {
       ),
     ];
 
-    const availableBySku = new Map<string, number>();
+    let sellableBySku = new Map<string, SkuSellable>();
     if (skuIds.length > 0) {
-      const grouped = await this.prisma.inventory.groupBy({
-        by: ['skuId'],
-        where: { skuId: { in: skuIds } },
-        _sum: { onHand: true, reserved: true },
-      });
-      for (const row of grouped) {
-        availableBySku.set(
-          row.skuId,
-          (row._sum.onHand ?? 0) - (row._sum.reserved ?? 0),
-        );
+      if (typeof this.inventory.sellableBySku === 'function') {
+        sellableBySku = await this.inventory.sellableBySku(skuIds);
+      } else {
+        const grouped = await this.prisma.inventory.groupBy({
+          by: ['skuId'],
+          where: { skuId: { in: skuIds } },
+          _sum: { onHand: true, reserved: true },
+        });
+        for (const row of grouped) {
+          const onHand = row._sum.onHand ?? 0;
+          const reserved = row._sum.reserved ?? 0;
+          const available = Math.max(0, onHand - reserved);
+          sellableBySku.set(row.skuId, {
+            skuId: row.skuId,
+            salesStage: 'ON_SALE',
+            trialOrderLimit: null,
+            isBundle: false,
+            onHand,
+            reserved,
+            realAvailable: available,
+            openPlanQuantity: 0,
+            openPlanCount: 0,
+            activeQuotaRemaining: 0,
+            sellable: available,
+            preorder: false,
+            expectedArrivalDate: null,
+          });
+        }
       }
     }
 
@@ -2097,8 +2131,11 @@ export class ProductsService {
     // advertise stock that nothing could reserve.
     const bundleAvailability = await getBundleAvailabilityForSkus(this.prisma, skuIds);
 
-    // Returns the same shape, with availableInventory added to each sku and
-    // Decimal prices converted to JSON numbers.
+    // Returns the same shape, with availableInventory (sellable units) added
+    // to each sku and Decimal prices converted to JSON numbers. `preorder` and
+    // `estimatedArrivalDate` tell the storefront it may accept a pre-order and
+    // when to expect it — the internal sales stage and exact stock are never
+    // exposed to shoppers.
     return products.map((product) => ({
       ...product,
       variants: product.variants.map((variant) => ({
@@ -2114,8 +2151,14 @@ export class ProductsService {
                   : Number(variant.sku.compareAtPrice),
               availableInventory:
                 bundleAvailability.get(variant.sku.id) ??
-                availableBySku.get(variant.sku.id) ??
+                sellableBySku.get(variant.sku.id)?.sellable ??
                 0,
+              preorder: bundleAvailability.has(variant.sku.id)
+                ? false
+                : sellableBySku.get(variant.sku.id)?.preorder ?? false,
+              estimatedArrivalDate: bundleAvailability.has(variant.sku.id)
+                ? null
+                : sellableBySku.get(variant.sku.id)?.expectedArrivalDate ?? null,
             }
           : null,
       })),

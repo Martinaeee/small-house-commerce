@@ -186,6 +186,9 @@ export interface ProductFormValue {
       id: string;
       stock: string;
       reserved: string;
+      /** Sales-authority summary (read-only; managed on the inventory page). */
+      salesStage?: "TRIAL" | "PROCURING" | "ON_SALE" | "RESTOCKING";
+      sellable?: string;
     } | null;
   }[];
   /**
@@ -383,7 +386,7 @@ const DIMENSION_FIELDS: {
   { key: "foldedHeight", labelKey: "product_dim_folded_height", hintKey: "product_dim_folded_height_hint" },
 ];
 
-const SKU_NUM_FIELDS: { key: Exclude<keyof SkuFormValue, "isBundle" | "bundleVersion">; labelKey: TKey }[] = [
+const SKU_NUM_FIELDS: { key: Exclude<keyof SkuFormValue, "isBundle" | "bundleVersion" | "salesStage" | "sellable">; labelKey: TKey }[] = [
   { key: "price", labelKey: "product_sku_price" },
   { key: "compareAtPrice", labelKey: "product_sku_compare_at" },
   { key: "supplierCost", labelKey: "product_sku_supplier_cost" },
@@ -2620,27 +2623,58 @@ export function ProductForm({
                             </p>
                             <AdminHelpTip text={t("product_stock_hint")} />
                           </div>
-                          <div className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                            <Field
-                              label={t("product_stock_label")}
-                              htmlFor={`pf-variants-${i}-stock`}
-                              hint={
-                                !vr.sku.id
-                                  ? t("product_stock_hint_new_sku")
-                                  : vr.sku.reserved !== "0"
-                                    ? t("product_stock_hint_reserved", { reserved: vr.sku.reserved })
-                                    : t("product_stock_hint_clear")
-                              }
-                            >
-                              <TextInput
-                                id={`pf-variants-${i}-stock`}
-                                inputMode="numeric"
-                                value={vr.sku.stock}
-                                onChange={(e) => setSku(i, { stock: e.target.value })}
-                                autoComplete="off"
-                              />
-                            </Field>
-                          </div>
+                          {(() => {
+                            const skuStage = vr.sku.salesStage ?? "ON_SALE";
+                            const stageLabel =
+                              skuStage === "TRIAL"
+                                ? "测品"
+                                : skuStage === "PROCURING"
+                                  ? "采购备货"
+                                  : skuStage === "RESTOCKING"
+                                    ? "缺货补货"
+                                    : "正式销售";
+                            return (
+                              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-secondary">
+                                <span>
+                                  销售阶段：<span className="font-semibold text-ink">{stageLabel}</span>
+                                </span>
+                                <span>· 可售 {vr.sku.sellable ?? vr.sku.stock}</span>
+                                <a
+                                  href={`/admin/inventory?search=${encodeURIComponent(vr.sku.skuCode.trim())}`}
+                                  className="font-semibold text-cta hover:underline"
+                                >
+                                  到库存管理页设置阶段 / 采购 / 补货
+                                </a>
+                              </div>
+                            );
+                          })()}
+                          {(!vr.sku.salesStage || vr.sku.salesStage === "ON_SALE") ? (
+                            <div className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                              <Field
+                                label={t("product_stock_label")}
+                                htmlFor={`pf-variants-${i}-stock`}
+                                hint={
+                                  !vr.sku.id
+                                    ? t("product_stock_hint_new_sku")
+                                    : vr.sku.reserved !== "0"
+                                      ? t("product_stock_hint_reserved", { reserved: vr.sku.reserved })
+                                      : t("product_stock_hint_clear")
+                                }
+                              >
+                                <TextInput
+                                  id={`pf-variants-${i}-stock`}
+                                  inputMode="numeric"
+                                  value={vr.sku.stock}
+                                  onChange={(e) => setSku(i, { stock: e.target.value })}
+                                  autoComplete="off"
+                                />
+                              </Field>
+                            </div>
+                          ) : (
+                            <p className="mt-2 rounded-lg border border-border bg-admin-surface-secondary px-3 py-2 text-xs text-ink-secondary">
+                              当前处于非正式销售阶段，库存与接单额度由库存管理页统一管理；前台只显示购买权限与预计到货时间。
+                            </p>
+                          )}
                         </div>
 
                         {/* Advanced: position, supplier refs, internal costs.

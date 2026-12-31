@@ -434,6 +434,8 @@ function createHarness(
       ),
     },
     inventory: { groupBy: vi.fn(async () => options.inventory ?? []) },
+    stockPlan: { findMany: vi.fn(async () => []) },
+    skuQuotaReservation: { groupBy: vi.fn(async () => []) },
     productImage: { findMany: vi.fn(async () => images) },
     $transaction: vi.fn(
       async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx),

@@ -110,6 +110,8 @@ function singleVariant(skuOverrides: {
   compareAtPrice?: number | null;
   availableInventory?: number;
   status?: "ACTIVE" | "DISABLED";
+  preorder?: boolean;
+  estimatedArrivalDate?: string | null;
 }): StorefrontProductVariant {
   return {
     id: "v-single",
@@ -124,6 +126,8 @@ function singleVariant(skuOverrides: {
       price: skuOverrides.price ?? 100,
       compareAtPrice: skuOverrides.compareAtPrice ?? null,
       availableInventory: skuOverrides.availableInventory ?? 4,
+      preorder: skuOverrides.preorder ?? false,
+      estimatedArrivalDate: skuOverrides.estimatedArrivalDate ?? null,
     },
   };
 }
@@ -803,18 +807,18 @@ describe("ProductCard sale price presentation", () => {
 });
 
 describe("ProductCard button stock notes", () => {
-  it.each([1, 5])("puts the remaining %i items inside the add button", (stock) => {
+  it.each([1, 5])("never exposes the exact remaining stock (%i) inside the add button", (stock) => {
     renderCard(<ProductCard product={buildProduct({
       ...singleSkuProduct,
       variants: [singleVariant({ availableInventory: stock })],
     })} />);
 
     const button = screen.getByRole("button", { name: "Add to Cart" });
-    expect(within(button).getByText(`Only ${stock} left`)).toBeVisible();
-    expect(button).toHaveAccessibleDescription(`Only ${stock} left`);
+    expect(within(button).queryByText(/Only \d+ left/)).not.toBeInTheDocument();
+    expect(button).not.toHaveAccessibleDescription();
   });
 
-  it("keeps the same button size without a low-stock note", () => {
+  it("keeps the same button size without a stock note", () => {
     const view = renderCard(<ProductCard product={singleSkuProduct} />);
     const lowStockButton = screen.getByRole("button", { name: "Add to Cart" });
     expect(lowStockButton).toHaveClass("h-14!");
@@ -829,21 +833,23 @@ describe("ProductCard button stock notes", () => {
     expect(screen.queryByText(/Only \d+ left/)).not.toBeInTheDocument();
   });
 
-  it("updates the button note with the selected SKU and still adds that SKU", async () => {
+  it("updates the pre-order note with the selected SKU and still adds that SKU", async () => {
     const product = cardTestProduct({ defaultDisplayVariantId: "red-variant", cardMedia: {
       displayVariantId: "red-variant", unselected: { cover: null, scene: null }, variants: [],
     } });
     product.variants[0]!.sku!.availableInventory = 4;
+    product.variants[0]!.sku!.preorder = true;
+    product.variants[0]!.sku!.estimatedArrivalDate = "2027-01-15";
     product.variants[1]!.sku!.availableInventory = 0;
     const user = userEvent.setup();
     renderCard(<ProductCard product={product} />);
 
-    expect(within(screen.getByRole("button", { name: "Add to Cart" })).getByText("Only 4 left")).toBeVisible();
+    expect(within(screen.getByRole("button", { name: "Add to Cart" })).getByText("Pre-order · arrives Jan 15")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Blue" }));
     const save = screen.getByRole("button", { name: "Save for Later" });
     expect(within(save).getByText("Blue is out of stock")).toBeVisible();
     expect(save).toHaveAccessibleDescription("Blue is out of stock");
-    expect(screen.queryByText("Only 4 left")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pre-order/)).not.toBeInTheDocument();
     await user.click(save);
     expect(api.addToCart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ skuId: "blue-sku", quantity: 1 }));
     expect(screen.getByRole("button", { name: "Added" })).toHaveClass("h-14!");
@@ -864,14 +870,18 @@ describe("ProductCard button stock notes", () => {
     expect(screen.getByRole("textbox", { name: "Email address" })).toBeVisible();
   });
 
-  it("shows the same low-stock note inside the disabled preview button", () => {
-    renderCard(<ProductCard product={singleSkuProduct} interactionMode="preview" />);
+  it("shows the same pre-order note inside the disabled preview button", () => {
+    const product = buildProduct({
+      ...singleSkuProduct,
+      variants: [singleVariant({ availableInventory: 4, preorder: true, estimatedArrivalDate: "2027-01-15" })],
+    });
+    renderCard(<ProductCard product={product} interactionMode="preview" />);
 
     const button = screen.getByRole("button", { name: "Add to Cart" });
     expect(button).toBeDisabled();
     expect(button).toHaveClass("h-14!");
-    expect(within(button).getByText("Only 4 left")).toBeVisible();
-    expect(button).toHaveAccessibleDescription("Only 4 left");
+    expect(within(button).getByText("Pre-order · arrives Jan 15")).toBeVisible();
+    expect(button).toHaveAccessibleDescription("Pre-order · arrives Jan 15");
   });
 
   it("keeps the details action at the same height for an unsellable card", () => {

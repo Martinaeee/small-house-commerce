@@ -6,7 +6,15 @@ import type { AdminProduct, AdminSku, Paged } from "@/lib/admin-api";
 import InventoryPage from "./page";
 
 const state = vi.hoisted(() => ({ canAdjust: true, query: "" }));
-const api = vi.hoisted(() => ({ listProducts: vi.fn(), adjustStock: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listProducts: vi.fn(),
+  adjustStock: vi.fn(),
+  updateSkuStage: vi.fn(),
+  createStockPlan: vi.fn(),
+  updateStockPlan: vi.fn(),
+  cancelStockPlan: vi.fn(),
+  receiveStockPlan: vi.fn(),
+}));
 const router = vi.hoisted(() => ({ replace: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
@@ -127,6 +135,16 @@ describe("Grouped inventory", () => {
     api.listProducts.mockReset();
     showProducts([product]);
     api.adjustStock.mockReset().mockResolvedValue({ onHand: 9, reserved: 2, available: 7 });
+    api.updateSkuStage.mockReset().mockResolvedValue({
+      skuId: "table-sku",
+      salesStage: "TRIAL",
+      trialOrderLimit: 20,
+      expectedArrivalDate: "2027-01-10",
+    });
+    api.createStockPlan.mockReset().mockResolvedValue({ id: "plan-new" });
+    api.updateStockPlan.mockReset().mockResolvedValue({ id: "plan-1" });
+    api.cancelStockPlan.mockReset().mockResolvedValue({ id: "plan-1" });
+    api.receiveStockPlan.mockReset().mockResolvedValue({ id: "plan-1" });
   });
   afterEach(cleanup);
 
@@ -313,5 +331,146 @@ describe("Grouped inventory", () => {
     await expandProduct(user);
     expect(screen.getByRole("cell", { name: "CHAIR-1" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Adjust" })).not.toBeInTheDocument();
+  });
+
+  it("shows the sales stage, incoming plan, waiting demand and sellable quota", async () => {
+    showProducts([{
+      ...singleProduct,
+      variants: [{
+        ...singleProduct.variants[0],
+        sku: {
+          ...sku("table-sku", false),
+          skuCode: "TABLE-1",
+          qianyiSkuCode: "QY-001",
+          salesStage: "PROCURING",
+          sellableInventory: 90,
+          openPlanQuantity: 100,
+          activeQuotaRemaining: 10,
+          stockPlans: [{
+            id: "plan-1",
+            skuId: "table-sku",
+            kind: "PURCHASE",
+            quantity: 100,
+            receivedQuantity: 20,
+            remainingQuantity: 80,
+            expectedArrivalDate: "2027-01-15",
+            status: "PARTIALLY_RECEIVED",
+            note: null,
+            qianyiPurchaseOrderNo: null,
+            createdBy: null,
+            createdAt: "2026-12-31T00:00:00.000Z",
+            updatedAt: "2026-12-31T00:00:00.000Z",
+          }],
+        },
+      }],
+    }]);
+    renderPage();
+    const row = (await screen.findByRole("cell", { name: "TABLE-1" })).closest("tr")!;
+    expect(within(row).getByText("采购备货")).toBeVisible();
+    expect(within(row).getByText("QY-001")).toBeVisible();
+    expect(within(row).getByTestId("sellable-table-sku")).toHaveTextContent("90");
+    expect(within(row).getByText("在途 100（1 单）")).toBeVisible();
+    expect(within(row).getByText("待货订单 10")).toBeVisible();
+    expect(within(row).getByText("预计到货 2027-01-15")).toBeVisible();
+  });
+
+  it("confirms a trial stage with an order limit from the stage dialog", async () => {
+    const user = userEvent.setup();
+    showProducts([singleProduct]);
+    renderPage();
+    const row = (await screen.findByRole("cell", { name: "TABLE-1" })).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "阶段" }));
+    const dialog = screen.getByRole("dialog");
+    await user.selectOptions(within(dialog).getByLabelText("销售阶段"), "TRIAL");
+    await user.type(within(dialog).getByLabelText("测品接单额度"), "20");
+    fireEvent.change(within(dialog).getByLabelText("预计到货日期（可选）"), {
+      target: { value: "2027-01-10" },
+    });
+    await user.click(within(dialog).getByRole("button", { name: "保存阶段" }));
+    expect(api.updateSkuStage).toHaveBeenCalledWith("table-sku", {
+      salesStage: "TRIAL",
+      trialOrderLimit: 20,
+      expectedArrivalDate: "2027-01-10",
+    });
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("销售阶段已更新");
+  });
+
+  it("receives, registers and cancels stock plans from the plan dialog", async () => {
+    const user = userEvent.setup();
+    const basePlan = {
+      skuId: "table-sku",
+      note: null,
+      qianyiPurchaseOrderNo: null,
+      createdBy: null,
+      createdAt: "2026-12-31T00:00:00.000Z",
+      updatedAt: "2026-12-31T00:00:00.000Z",
+    };
+    showProducts([{
+      ...singleProduct,
+      variants: [{
+        ...singleProduct.variants[0],
+        sku: {
+          ...sku("table-sku", false),
+          skuCode: "TABLE-1",
+          salesStage: "RESTOCKING",
+          sellableInventory: 110,
+          openPlanQuantity: 110,
+          stockPlans: [
+            {
+              ...basePlan,
+              id: "plan-1",
+              kind: "PURCHASE",
+              quantity: 100,
+              receivedQuantity: 20,
+              remainingQuantity: 80,
+              expectedArrivalDate: "2027-01-15",
+              status: "PARTIALLY_RECEIVED",
+            },
+            {
+              ...basePlan,
+              id: "plan-2",
+              kind: "REPLENISHMENT",
+              quantity: 30,
+              receivedQuantity: 0,
+              remainingQuantity: 30,
+              expectedArrivalDate: "2027-02-01",
+              status: "CONFIRMED",
+            },
+          ],
+        },
+      }],
+    }]);
+    renderPage();
+    const row = (await screen.findByRole("cell", { name: "TABLE-1" })).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "计划" }));
+    const dialog = screen.getByRole("dialog");
+
+    // Receive the remaining 80 units of the first plan.
+    const purchase = within(dialog).getByText(/采购 100 件/).closest("li")!;
+    await user.click(within(purchase).getByRole("button", { name: "到货" }));
+    expect(within(dialog).getByLabelText("本次到货数量")).toHaveValue(80);
+    await user.click(within(dialog).getByRole("button", { name: "确认到货" }));
+    expect(api.receiveStockPlan).toHaveBeenCalledWith("plan-1", 80);
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("已确认到货");
+
+    // Cancel the untouched replenishment plan.
+    const replenishment = within(dialog).getByText(/补货 30 件/).closest("li")!;
+    await user.click(within(replenishment).getByRole("button", { name: "取消计划" }));
+    expect(api.cancelStockPlan).toHaveBeenCalledWith("plan-2");
+    expect(await within(dialog).findByText("计划已取消")).toBeVisible();
+
+    // Register a new plan.
+    await user.type(within(dialog).getByLabelText("计划数量"), "50");
+    fireEvent.change(within(dialog).getByLabelText("预计到货日期"), {
+      target: { value: "2027-02-01" },
+    });
+    await user.type(within(dialog).getByLabelText("备注（可选）"), "new batch");
+    await user.click(within(dialog).getByRole("button", { name: "登记计划" }));
+    expect(api.createStockPlan).toHaveBeenCalledWith("table-sku", {
+      kind: "REPLENISHMENT",
+      quantity: 50,
+      expectedArrivalDate: "2027-02-01",
+      note: "new batch",
+    });
   });
 });

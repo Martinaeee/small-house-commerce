@@ -30,6 +30,18 @@ function harness(permissions: string[]) {
       count: vi.fn(),
       findMany: vi.fn().mockResolvedValue([]),
     },
+    sku: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    inventory: {
+      groupBy: vi.fn().mockResolvedValue([]),
+    },
+    stockPlan: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    skuQuotaReservation: {
+      groupBy: vi.fn().mockResolvedValue([]),
+    },
     adminActivity: {
       groupBy: vi.fn().mockResolvedValue([]),
       findMany: vi.fn().mockResolvedValue([]),
@@ -247,13 +259,20 @@ describe('NotificationsService', () => {
     expect(prisma.product.count).toHaveBeenNthCalledWith(4, {
       where: attentionWhere('stale_draft', NOW),
     });
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.sku.findMany).toHaveBeenCalled();
   });
 
   it('adds low-stock product count and unread storefront activity counts', async () => {
     const { service, prisma } = harness(['PRODUCT_MANAGE']);
     prisma.product.count.mockResolvedValue(0);
-    prisma.$queryRaw.mockResolvedValue([{ count: 2 }] as never);
+    prisma.sku.findMany.mockResolvedValue([
+      { id: 's1', productId: 'p1' },
+      { id: 's2', productId: 'p2' },
+    ] as never);
+    prisma.inventory.groupBy.mockResolvedValue([
+      { skuId: 's1', _sum: { onHand: 0, reserved: 0 } },
+      { skuId: 's2', _sum: { onHand: 0, reserved: 0 } },
+    ] as never);
     prisma.adminActivity.groupBy.mockResolvedValue([
       { kind: 'REVIEW_HELPFUL', _count: { _all: 3 } },
       { kind: 'PRODUCT_QUESTION', _count: { _all: 1 } },

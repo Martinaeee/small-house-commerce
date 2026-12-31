@@ -29,6 +29,7 @@ export function ProductCardView({ product, badge, badges = [], interactionMode =
     : cardPricePresentation(derived);
   const stock = variant?.sku?.availableInventory;
   const outOfStock = derived.selectableVariants.length === 0 || (stock !== undefined && stock <= 0);
+  const preorder = !outOfStock && (variant?.sku?.preorder ?? false);
   const showVariantStrip =
     product.options.length > 0 &&
     (preview ? product.variants.length : derived.selectableVariants.length) > 1;
@@ -36,9 +37,10 @@ export function ProductCardView({ product, badge, badges = [], interactionMode =
     <article data-product-id={product.id} className="flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card transition-[translate,box-shadow] duration-200 motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[0_8px_24px_rgba(0,0,0,0.14)] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:-translate-y-1.5">
       <ProductCardImage productName={product.name} media={media} href={href} navigationTrackAttrs={navigationTrackAttrs}>
         {badge ? <span className="absolute right-3 top-3 rounded bg-cta px-2 py-1 text-xs font-semibold text-cta-foreground">{badge}</span> : null}
-        {outOfStock || badges.length > 0 ? (
+        {outOfStock || preorder || badges.length > 0 ? (
           <span className="absolute left-3 top-3 flex flex-col items-start gap-1" data-testid="card-left-chips">
             {outOfStock ? <span className="rounded bg-ink/80 px-2 py-1 text-xs font-semibold text-white">Out of Stock</span> : null}
+            {preorder ? <span className="rounded bg-primary-dark/90 px-2 py-1 text-xs font-semibold text-white">Pre-order</span> : null}
             {badges.slice(0, 2).map(item => <span key={`${item.kind}-${item.label}`}
               className={`rounded px-2 py-1 text-xs font-semibold text-white ${item.kind === "promo" ? "bg-sale" : item.kind === "new" ? "bg-primary-dark/90" : "bg-ink/85"}`}>
               {item.label}

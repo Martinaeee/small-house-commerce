@@ -1,4 +1,4 @@
-import { Body, Controller, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard.js';
 import { Permissions } from '../../auth/permissions.decorator.js';
 import { PermissionsGuard } from '../../auth/permissions.guard.js';
@@ -8,14 +8,23 @@ import { InventoryService } from '../inventory.service.js';
 import {
   inventoryAdjustSchema,
   inventoryBatchSetStockSchema,
+  inventoryCreatePlanSchema,
+  inventoryReceivePlanSchema,
   inventorySetStockSchema,
+  inventoryStageSchema,
+  inventoryUpdatePlanSchema,
   type InventoryAdjustInput,
   type InventoryBatchSetStockInput,
+  type InventoryCreatePlanInput,
+  type InventoryReceivePlanInput,
   type InventorySetStockInput,
+  type InventoryStageInput,
+  type InventoryUpdatePlanInput,
 } from '../dto/inventory.dto.js';
 
 /**
- * Manual stock adjustment (DATABASE.md §33 MANUAL_ADJUSTMENT, ADMIN_SPEC §13).
+ * Manual stock adjustment (DATABASE.md §33 MANUAL_ADJUSTMENT, ADMIN_SPEC §13)
+ * plus the sales-stage / purchase & replenishment planning controls.
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('admin/inventory')
@@ -53,5 +62,54 @@ export class AdminInventoryController {
     @CurrentUser() user: { userId: string },
   ) {
     return this.inventoryService.setOnHandBatch(body, user.userId);
+  }
+
+  /** Confirm a SKU's sales stage (trial quota / normal sale / etc.). */
+  @Patch('skus/:skuId/stage')
+  @Permissions('INVENTORY_ADJUST')
+  updateStage(
+    @Param('skuId', new ParseUUIDPipe()) skuId: string,
+    @Body(new ZodValidationPipe(inventoryStageSchema)) body: InventoryStageInput,
+  ) {
+    return this.inventoryService.updateStage(skuId, body);
+  }
+
+  /** Register a confirmed purchase or replenishment plan. */
+  @Post('skus/:skuId/plans')
+  @Permissions('INVENTORY_ADJUST')
+  createPlan(
+    @Param('skuId', new ParseUUIDPipe()) skuId: string,
+    @Body(new ZodValidationPipe(inventoryCreatePlanSchema)) body: InventoryCreatePlanInput,
+    @CurrentUser() user: { userId: string },
+  ) {
+    return this.inventoryService.createPlan(skuId, body, user.userId);
+  }
+
+  @Patch('plans/:planId')
+  @Permissions('INVENTORY_ADJUST')
+  updatePlan(
+    @Param('planId', new ParseUUIDPipe()) planId: string,
+    @Body(new ZodValidationPipe(inventoryUpdatePlanSchema)) body: InventoryUpdatePlanInput,
+  ) {
+    return this.inventoryService.updatePlan(planId, body);
+  }
+
+  @Post('plans/:planId/cancel')
+  @HttpCode(200)
+  @Permissions('INVENTORY_ADJUST')
+  cancelPlan(@Param('planId', new ParseUUIDPipe()) planId: string) {
+    return this.inventoryService.cancelPlan(planId);
+  }
+
+  /** Receive stock against a plan; waiting pre-orders are allocated first. */
+  @Post('plans/:planId/receive')
+  @HttpCode(200)
+  @Permissions('INVENTORY_ADJUST')
+  receivePlan(
+    @Param('planId', new ParseUUIDPipe()) planId: string,
+    @Body(new ZodValidationPipe(inventoryReceivePlanSchema)) body: InventoryReceivePlanInput,
+    @CurrentUser() user: { userId: string },
+  ) {
+    return this.inventoryService.receivePlan(planId, body.quantity, user.userId);
   }
 }

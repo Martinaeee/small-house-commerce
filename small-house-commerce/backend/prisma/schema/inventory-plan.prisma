@@ -1,0 +1,69 @@
+// Sales-authority / procurement planning models. Physical stock still lives in
+// `inventory`; these tables only record incoming supply and the order quota
+// that waiting (pre-order) orders hold until that supply arrives.
+
+enum StockPlanKind {
+  PURCHASE
+  REPLENISHMENT
+}
+
+enum StockPlanStatus {
+  CONFIRMED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum QuotaReservationStatus {
+  ACTIVE
+  FULFILLED
+  RELEASED
+}
+
+/// A confirmed purchase (PROCURING) or replenishment (RESTOCKING) plan. Open
+/// plans (CONFIRMED / PARTIALLY_RECEIVED) add their remaining quantity to the
+/// SKU's sellable quota. Receiving a plan increments real stock and allocates
+/// waiting orders first.
+model StockPlan {
+  id                    String          @id @default(uuid(7)) @db.Uuid
+  skuId                 String          @map("sku_id") @db.Uuid
+  kind                  StockPlanKind
+  quantity              Int
+  receivedQuantity      Int             @default(0) @map("received_quantity")
+  expectedArrivalDate   DateTime?       @map("expected_arrival_date") @db.Date
+  status                StockPlanStatus @default(CONFIRMED)
+  note                  String?         @db.VarChar(255)
+  qianyiPurchaseOrderNo String?         @map("qianyi_purchase_order_no") @db.VarChar(100)
+  createdBy             String?         @map("created_by") @db.Uuid
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sku Sku @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@index([skuId, status])
+  @@index([expectedArrivalDate])
+  @@map("stock_plans")
+}
+
+/// Order demand that is accepted without physical stock yet. `quantity` is the
+/// order's accepted units; `fulfilledQuantity` is the part already converted
+/// into real InventoryReservation rows when supply arrived.
+model SkuQuotaReservation {
+  id                String                 @id @default(uuid(7)) @db.Uuid
+  orderId           String                 @map("order_id") @db.Uuid
+  skuId             String                 @map("sku_id") @db.Uuid
+  warehouseId       String                 @map("warehouse_id") @db.Uuid
+  quantity          Int
+  fulfilledQuantity Int                    @default(0) @map("fulfilled_quantity")
+  status            QuotaReservationStatus @default(ACTIVE)
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  sku       Sku       @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([skuId, status])
+  @@map("sku_quota_reservations")
+}

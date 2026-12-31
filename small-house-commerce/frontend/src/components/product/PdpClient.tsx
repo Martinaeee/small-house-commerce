@@ -23,6 +23,7 @@ import { RestockNotifyAction } from "@/components/back-in-stock/RestockNotifyAct
 import { Toast } from "@/components/ui/Toast";
 import { PriceBox } from "@/components/ui/PriceBox";
 import type { DeliveryWindows } from "@/lib/deliveryWindow";
+import { preorderArrivalText } from "@/lib/delivery-estimate";
 import {
   addToCartEvent,
   emitCommerceEvent,
@@ -272,7 +273,7 @@ export function PdpClient({
   const available = primaryDerived.availableInventory;
   const resolvedOutOfStock = resolvedVariant !== null && available <= 0;
   const displayOutOfStock = displayVariant === null || available <= 0;
-  const lowStock = !displayOutOfStock && available <= 5;
+  const preorder = !displayOutOfStock && primaryDerived.preorder;
   const price = primaryDerived.price;
   const compareAt = primaryDerived.compareAtPrice;
   const selectableCount = primaryDerived.selectableVariants.length;
@@ -918,9 +919,12 @@ export function PdpClient({
 
   const stockLabel = displayOutOfStock
     ? "Out of Stock"
-    : lowStock
-      ? `Only ${available} left`
-      : null;
+    : preorder
+      ? "Available to pre-order"
+      : "In stock";
+  const deliveryEstimateLabel = preorder
+    ? preorderArrivalText(primaryDerived.estimatedArrivalDate)
+    : null;
   const overlayOpen =
     lightboxIndex !== null || detailsOpen || pendingIntent !== null ||
     (mobilePickerOpen && !desktop);
@@ -1045,6 +1049,9 @@ export function PdpClient({
 
           {stockLabel && (
             <p className="text-sm font-semibold text-sale" data-testid="stock-state">{stockLabel}</p>
+          )}
+          {deliveryEstimateLabel && (
+            <p className="text-sm text-ink-secondary" data-testid="delivery-estimate">{deliveryEstimateLabel}</p>
           )}
 
           <ProductOptionSelector

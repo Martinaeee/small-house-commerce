@@ -70,6 +70,12 @@ function createPrismaMock(
       // Bundle definitions of the requested virtual SKUs; no rows by default.
       findMany: vi.fn(async () => [] as unknown[]),
     },
+    stockPlan: {
+      findMany: vi.fn(async () => [] as unknown[]),
+    },
+    skuQuotaReservation: {
+      groupBy: vi.fn(async () => [] as unknown[]),
+    },
     sharedFaqSet: {
       findUnique: vi.fn(async () => sharedFaq),
     },
@@ -82,12 +88,62 @@ const reviewsStub = {
   storefrontForProduct: vi.fn(async () => ({})),
 } as never;
 
+function sellableRows(
+  rows: Map<string, { onHand: number; reserved: number; available: number }>,
+  bundleIds: string[] = [],
+) {
+  return new Map(
+    [...rows].map(([skuId, stock]) => {
+      const isBundle = bundleIds.includes(skuId);
+      return [
+        skuId,
+        {
+          skuId,
+          salesStage: 'ON_SALE' as const,
+          trialOrderLimit: null,
+          isBundle,
+          onHand: stock.onHand,
+          reserved: stock.reserved,
+          realAvailable: stock.available,
+          openPlanQuantity: 0,
+          openPlanCount: 0,
+          activeQuotaRemaining: 0,
+          sellable: isBundle ? 0 : stock.available,
+          preorder: false,
+          expectedArrivalDate: null,
+        },
+      ];
+    }),
+  );
+}
+
 const inventoryStub = {
   stockBySku: vi.fn(async () => new Map()),
+  sellableBySku: vi.fn(async () => new Map()),
+  plansBySku: vi.fn(async () => new Map()),
 } as never;
 
 function createService(prisma: ReturnType<typeof createPrismaMock>) {
-  return new ProductsService(prisma as never, reviewsStub, inventoryStub);
+  const inventory = {
+    stockBySku: vi.fn(async () => new Map()),
+    sellableBySku: vi.fn(async (skuIds: string[]) => {
+      if (skuIds.length === 0) return new Map();
+      const grouped = await prisma.inventory.groupBy({
+        by: ['skuId'],
+        where: { skuId: { in: skuIds } },
+        _sum: { onHand: true, reserved: true },
+      });
+      return sellableRows(new Map(
+        grouped.map((row) => {
+          const onHand = row._sum.onHand ?? 0;
+          const reserved = row._sum.reserved ?? 0;
+          return [row.skuId, { onHand, reserved, available: Math.max(0, onHand - reserved) }];
+        }),
+      ));
+    }),
+    plansBySku: vi.fn(async () => new Map()),
+  };
+  return new ProductsService(prisma as never, reviewsStub, inventory as never);
 }
 
 describe('ProductsService.storefrontByIds', () => {
@@ -556,6 +612,11 @@ describe('ProductsService admin Bundle availability', () => {
         ['bundle-sku', { onHand: 99, reserved: 7, available: 92 }],
         ['chair-sku', { onHand: 11, reserved: 2, available: 9 }],
       ])),
+      sellableBySku: vi.fn(async () => sellableRows(new Map([
+        ['bundle-sku', { onHand: 99, reserved: 7, available: 92 }],
+        ['chair-sku', { onHand: 11, reserved: 2, available: 9 }],
+      ]), ['bundle-sku'])),
+      plansBySku: vi.fn(async () => new Map()),
     };
     const service = new ProductsService(prisma as never, reviewsStub, inventory as never);
 
@@ -1214,6 +1275,10 @@ describe('ProductsService admin list filters and counters', () => {
       stockBySku: vi.fn(async () => new Map([
         ['sku-1', { onHand: 10, reserved: 3, available: 7 }],
       ])),
+      sellableBySku: vi.fn(async () => sellableRows(new Map([
+        ['sku-1', { onHand: 10, reserved: 3, available: 7 }],
+      ]))),
+      plansBySku: vi.fn(async () => new Map()),
     };
     const service = new ProductsService(prisma as never, reviewsStub, inventory as never);
 
@@ -1277,6 +1342,12 @@ describe('ProductsService admin list filters and counters', () => {
         ['sku-ok', { onHand: 10, reserved: 4, available: 6 }],
         ['sku-draft', { onHand: 0, reserved: 0, available: 0 }],
       ])),
+      sellableBySku: vi.fn(async () => sellableRows(new Map([
+        ['sku-low', { onHand: 3, reserved: 0, available: 3 }],
+        ['sku-ok', { onHand: 10, reserved: 4, available: 6 }],
+        ['sku-draft', { onHand: 0, reserved: 0, available: 0 }],
+      ]), ['sku-bundle'])),
+      plansBySku: vi.fn(async () => new Map()),
     };
     const service = new ProductsService(prisma as never, reviewsStub, inventory as never);
 
@@ -1289,14 +1360,18 @@ describe('ProductsService admin list filters and counters', () => {
     expect(lowStockById.get('bundle')).toBe(false);
   });
 
-  it('resolves the low_stock attention filter through the inventory sum query', async () => {
+  it('resolves the low_stock attention filter through sellable quota', async () => {
     const prisma = createPrismaMock([{ id: 'low', status: 'ACTIVE' }]);
-    prisma.$queryRaw.mockResolvedValue([{ id: 'low' }] as never);
+    prisma.sku.findMany.mockResolvedValue([
+      { id: 'sku-low', productId: 'low' },
+    ] as never);
+    prisma.inventory.groupBy.mockResolvedValue([
+      { skuId: 'sku-low', _sum: { onHand: 0, reserved: 0 } },
+    ] as never);
     const service = createService(prisma);
 
     await service.list({ page: 1, pageSize: 20, attention: 'low_stock' } as AdminProductQuery);
 
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prisma.product.findMany.mock.calls[0]![0].where).toMatchObject({
       AND: [{ id: { in: ['low'] } }],
     });
@@ -1310,7 +1385,18 @@ describe('ProductsService admin list filters and counters', () => {
       { status: 'DISABLED', _count: { _all: 1 } },
     ] as never);
     vi.mocked(prisma.product.count).mockResolvedValue(2 as never);
-    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ count: 4 }] as never);
+    prisma.sku.findMany.mockResolvedValue([
+      { id: 's1', productId: 'p1' },
+      { id: 's2', productId: 'p2' },
+      { id: 's3', productId: 'p3' },
+      { id: 's4', productId: 'p4' },
+    ] as never);
+    prisma.inventory.groupBy.mockResolvedValue([
+      { skuId: 's1', _sum: { onHand: 0, reserved: 0 } },
+      { skuId: 's2', _sum: { onHand: 0, reserved: 0 } },
+      { skuId: 's3', _sum: { onHand: 0, reserved: 0 } },
+      { skuId: 's4', _sum: { onHand: 0, reserved: 0 } },
+    ] as never);
     const service = createService(prisma);
 
     const counts = await service.counts();
@@ -1328,10 +1414,9 @@ describe('ProductsService admin list filters and counters', () => {
       stale_draft: 2,
       low_stock: 4,
     });
-    // One query per Prisma preset plus the low-stock raw aggregate — never a
-    // count over the visible page.
+    // One query per Prisma preset plus the sellable-quota low-stock pass —
+    // never a count over the visible page.
     expect(prisma.product.count).toHaveBeenCalledTimes(4);
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
   });
 });
 

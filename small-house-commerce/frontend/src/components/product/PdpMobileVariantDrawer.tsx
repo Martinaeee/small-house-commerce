@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import type { PaymentMethodId, ProductImage } from "@/lib/api";
 import { optimizedUploadImage } from "@/lib/image-url";
 import { comparePositionThenId } from "@/lib/product-selection";
+import { formatEstimatedArrival } from "@/lib/delivery-estimate";
 import { formatPrice, PriceBox } from "@/components/ui/PriceBox";
 import { Button } from "@/components/ui/Button";
 import { RestockNotifyAction } from "@/components/back-in-stock/RestockNotifyAction";
@@ -582,7 +583,13 @@ export function PdpMobileVariantDrawer({
                   <span>500+ sold</span>
                   <span aria-hidden="true">·</span>
                   <span className={activeRow.available > 0 ? undefined : styles.outOfStock}>
-                    {activeRow.available > 0 ? "In stock" : "Out of stock"}
+                    {activeRow.available > 0
+                      ? activeRow.preorder
+                        ? activeRow.estimatedArrivalDate
+                          ? `Pre-order · arrives ${formatEstimatedArrival(activeRow.estimatedArrivalDate)}`
+                          : "Pre-order"
+                        : "In stock"
+                      : "Out of stock"}
                   </span>
                 </div>
                 <DrawerSubscribeOffer busy={busy} grantedCode={grantedCode} />

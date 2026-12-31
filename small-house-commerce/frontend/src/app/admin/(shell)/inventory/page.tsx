@@ -28,8 +28,10 @@ import {
   adminApi,
   formatAmount,
   type AdminProduct,
+  type AdminStockPlan,
   type Paged,
   type ProductStatus,
+  type SalesStage,
 } from "@/lib/admin-api";
 import { errorStatus } from "@/lib/admin-auth";
 
@@ -71,7 +73,41 @@ interface SkuRow {
   onHand: number;
   reserved: number;
   available: number;
+  qianyiSkuCode: string | null;
+  salesStage: SalesStage;
+  trialOrderLimit: number | null;
+  expectedArrivalDate: string | null;
+  sellable: number;
+  openPlanQuantity: number;
+  activeQuotaRemaining: number;
+  stockPlans: AdminStockPlan[];
 }
+
+const STAGE_LABELS: Record<SalesStage, string> = {
+  TRIAL: "测品",
+  PROCURING: "采购备货",
+  ON_SALE: "正式销售",
+  RESTOCKING: "缺货补货",
+};
+
+const STAGE_TONES: Record<SalesStage, "green" | "amber" | "neutral" | "red"> = {
+  TRIAL: "neutral",
+  PROCURING: "amber",
+  ON_SALE: "green",
+  RESTOCKING: "red",
+};
+
+const PLAN_KIND_LABELS: Record<AdminStockPlan["kind"], string> = {
+  PURCHASE: "采购",
+  REPLENISHMENT: "补货",
+};
+
+const PLAN_STATUS_LABELS: Record<AdminStockPlan["status"], string> = {
+  CONFIRMED: "已确认",
+  PARTIALLY_RECEIVED: "部分到货",
+  RECEIVED: "已到货",
+  CANCELLED: "已取消",
+};
 
 interface SessionStock {
   onHand: number;
@@ -105,6 +141,14 @@ function flattenProducts(products: AdminProduct[]): SkuRow[] {
         onHand: variant.sku.onHand,
         reserved: variant.sku.reserved,
         available: variant.sku.availableInventory,
+        qianyiSkuCode: variant.sku.qianyiSkuCode ?? null,
+        salesStage: variant.sku.salesStage ?? "ON_SALE",
+        trialOrderLimit: variant.sku.trialOrderLimit ?? null,
+        expectedArrivalDate: variant.sku.expectedArrivalDate ?? null,
+        sellable: variant.sku.sellableInventory ?? variant.sku.availableInventory,
+        openPlanQuantity: variant.sku.openPlanQuantity ?? 0,
+        activeQuotaRemaining: variant.sku.activeQuotaRemaining ?? 0,
+        stockPlans: variant.sku.stockPlans ?? [],
       });
     }
   }
@@ -150,6 +194,8 @@ function InventorySkuRow({
   canAdjust,
   busy,
   onAdjust,
+  onStage,
+  onPlan,
 }: {
   row: SkuRow;
   product?: AdminProduct;
@@ -157,8 +203,19 @@ function InventorySkuRow({
   canAdjust: boolean;
   busy: boolean;
   onAdjust: (row: SkuRow) => void;
+  onStage: (row: SkuRow) => void;
+  onPlan: (row: SkuRow) => void;
 }) {
   const { t } = useAdminI18n();
+  const openPlans = row.stockPlans.filter(
+    (plan) => plan.status === "CONFIRMED" || plan.status === "PARTIALLY_RECEIVED",
+  );
+  const nextArrival = openPlans
+    .map((plan) => plan.expectedArrivalDate)
+    .filter((date): date is string => Boolean(date))
+    .sort()[0] ?? row.expectedArrivalDate;
+  const lowSellable =
+    !row.isBundle && row.salesStage !== "TRIAL" && row.sellable <= 3;
 
   return (
     <tr className="border-b border-border last:border-0">
@@ -183,6 +240,26 @@ function InventorySkuRow({
       <td className="px-4 py-3">
         <Badge value={row.skuStatus} tone={row.skuStatus === "ACTIVE" ? "green" : "red"} />
       </td>
+      <td className="whitespace-nowrap px-4 py-3 text-xs">
+        {row.qianyiSkuCode ? (
+          <span className="font-mono text-ink-secondary">{row.qianyiSkuCode}</span>
+        ) : (
+          <a href="/admin/settings/qianyi" className="font-medium text-cta hover:underline">
+            去绑定
+          </a>
+        )}
+      </td>
+      <td className="whitespace-nowrap px-4 py-3">
+        <Badge value={STAGE_LABELS[row.salesStage]} tone={STAGE_TONES[row.salesStage]} />
+        {row.salesStage === "TRIAL" ? (
+          <div className="mt-1 text-xs text-ink-muted">
+            接单额度 {row.trialOrderLimit ?? 0} · 已占 {row.activeQuotaRemaining}
+          </div>
+        ) : null}
+        {nextArrival ? (
+          <div className="mt-1 text-xs text-ink-muted">预计到货 {nextArrival}</div>
+        ) : null}
+      </td>
       <td className="whitespace-nowrap px-4 py-3">
         <div className="flex items-baseline gap-2">
           <strong className={`text-2xl font-semibold tabular-nums ${stock.available <= 0 ? "text-admin-error" : "text-ink"}`}>
@@ -195,16 +272,65 @@ function InventorySkuRow({
           {row.isBundle ? t("inventory_bundle_derived") : <>On hand {stock.onHand} · Reserved {stock.reserved}</>}
         </div>
       </td>
-      <td className="px-4 py-3">
+      <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-secondary">
+        {row.isBundle ? (
+          "—"
+        ) : (
+          <>
+            <div>在途 {row.openPlanQuantity}（{openPlans.length} 单）</div>
+            <div>待货订单 {row.activeQuotaRemaining}</div>
+          </>
+        )}
+      </td>
+      <td className="whitespace-nowrap px-4 py-3">
+        {row.isBundle ? (
+          <span className="text-ink-muted">—</span>
+        ) : (
+          <>
+            <span
+              data-testid={`sellable-${row.skuId}`}
+              className={`text-lg font-semibold tabular-nums ${
+                row.sellable <= 0 || lowSellable
+                  ? "text-admin-error"
+                  : "text-ink"
+              }`}
+            >
+              {row.sellable}
+            </span>
+            {lowSellable ? (
+              <div className="text-xs font-medium text-admin-error">库存不足</div>
+            ) : null}
+          </>
+        )}
+      </td>
+      <td className="whitespace-nowrap px-4 py-3">
         {canAdjust && !row.isBundle ? (
-          <button
-            type="button"
-            onClick={() => onAdjust(row)}
-            disabled={busy}
-            className="text-sm font-semibold text-cta hover:underline disabled:cursor-not-allowed disabled:text-ink-muted disabled:no-underline"
-          >
-            Adjust
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onStage(row)}
+              disabled={busy}
+              className="text-sm font-semibold text-cta hover:underline disabled:cursor-not-allowed disabled:text-ink-muted disabled:no-underline"
+            >
+              阶段
+            </button>
+            <button
+              type="button"
+              onClick={() => onPlan(row)}
+              disabled={busy}
+              className="text-sm font-semibold text-cta hover:underline disabled:cursor-not-allowed disabled:text-ink-muted disabled:no-underline"
+            >
+              计划
+            </button>
+            <button
+              type="button"
+              onClick={() => onAdjust(row)}
+              disabled={busy}
+              className="text-sm font-semibold text-cta hover:underline disabled:cursor-not-allowed disabled:text-ink-muted disabled:no-underline"
+            >
+              Adjust
+            </button>
+          </div>
         ) : <span className="text-ink-muted">—</span>}
       </td>
     </tr>
@@ -505,6 +631,197 @@ function InventoryPageContent() {
     [dialog, pending, parsedQty, trimmedReason],
   );
 
+  // --- stage dialog ---------------------------------------------------------
+
+  const [stageDialogSkuId, setStageDialogSkuId] = useState<string | null>(null);
+  const [stageInput, setStageInput] = useState<SalesStage>("ON_SALE");
+  const [trialLimitInput, setTrialLimitInput] = useState("");
+  const [stageEtaInput, setStageEtaInput] = useState("");
+  const [stagePending, setStagePending] = useState(false);
+  const [stageError, setStageError] = useState<string | null>(null);
+  const [stageNotice, setStageNotice] = useState<string | null>(null);
+  const stageRow = rows.find((row) => row.skuId === stageDialogSkuId) ?? null;
+
+  const openStage = useCallback((row: SkuRow) => {
+    setStageDialogSkuId(row.skuId);
+    setStageInput(row.salesStage);
+    setTrialLimitInput(row.trialOrderLimit !== null ? String(row.trialOrderLimit) : "");
+    setStageEtaInput(row.expectedArrivalDate ?? "");
+    setStageError(null);
+    setStageNotice(null);
+    setStagePending(false);
+  }, []);
+
+  const closeStage = useCallback(() => {
+    if (stagePending) return;
+    setStageDialogSkuId(null);
+    setStageError(null);
+    setStageNotice(null);
+  }, [stagePending]);
+
+  const submitStage = useCallback(
+    async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      if (!stageRow || stagePending) return;
+      setStageError(null);
+      const rawLimit = trialLimitInput.trim();
+      let trialOrderLimit: number | null = null;
+      if (rawLimit !== "") {
+        if (!INTEGER_RE.test(rawLimit)) {
+          setStageError("接单额度必须是整数。");
+          return;
+        }
+        trialOrderLimit = Number(rawLimit);
+        if (trialOrderLimit < 0 || trialOrderLimit > MAX_QTY) {
+          setStageError("接单额度必须在 0 到 1,000,000 之间。");
+          return;
+        }
+      }
+      if (stageInput === "TRIAL" && trialOrderLimit === null) {
+        setStageError("测品阶段必须填写接单额度。");
+        return;
+      }
+      setStagePending(true);
+      try {
+        await adminApi.updateSkuStage(stageRow.skuId, {
+          salesStage: stageInput,
+          trialOrderLimit,
+          expectedArrivalDate: stageEtaInput || null,
+        });
+        if (!mountedRef.current) return;
+        setStageNotice("销售阶段已更新");
+        reload();
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setStageError(err instanceof Error ? err.message : "更新失败");
+      } finally {
+        if (mountedRef.current) setStagePending(false);
+      }
+    },
+    [stageRow, stagePending, trialLimitInput, stageInput, stageEtaInput, reload],
+  );
+
+  // --- plan dialog ----------------------------------------------------------
+
+  const [planDialogSkuId, setPlanDialogSkuId] = useState<string | null>(null);
+  const [planKind, setPlanKind] = useState<"PURCHASE" | "REPLENISHMENT">("PURCHASE");
+  const [planQtyInput, setPlanQtyInput] = useState("");
+  const [planEtaInput, setPlanEtaInput] = useState("");
+  const [planNoteInput, setPlanNoteInput] = useState("");
+  const [planPending, setPlanPending] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planNotice, setPlanNotice] = useState<string | null>(null);
+  const [receivePlanId, setReceivePlanId] = useState<string | null>(null);
+  const [receiveQtyInput, setReceiveQtyInput] = useState("");
+  const planRow = rows.find((row) => row.skuId === planDialogSkuId) ?? null;
+
+  const openPlan = useCallback((row: SkuRow) => {
+    setPlanDialogSkuId(row.skuId);
+    setPlanKind(row.salesStage === "RESTOCKING" ? "REPLENISHMENT" : "PURCHASE");
+    setPlanQtyInput("");
+    setPlanEtaInput("");
+    setPlanNoteInput("");
+    setPlanPending(false);
+    setPlanError(null);
+    setPlanNotice(null);
+    setReceivePlanId(null);
+    setReceiveQtyInput("");
+  }, []);
+
+  const closePlan = useCallback(() => {
+    if (planPending) return;
+    setPlanDialogSkuId(null);
+    setPlanError(null);
+    setPlanNotice(null);
+    setReceivePlanId(null);
+  }, [planPending]);
+
+  const submitPlan = useCallback(
+    async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      if (!planRow || planPending) return;
+      setPlanError(null);
+      const raw = planQtyInput.trim();
+      if (!INTEGER_RE.test(raw)) {
+        setPlanError("计划数量必须是整数。");
+        return;
+      }
+      const quantity = Number(raw);
+      if (quantity < 1 || quantity > MAX_QTY) {
+        setPlanError("计划数量必须在 1 到 1,000,000 之间。");
+        return;
+      }
+      setPlanPending(true);
+      try {
+        await adminApi.createStockPlan(planRow.skuId, {
+          kind: planKind,
+          quantity,
+          expectedArrivalDate: planEtaInput || null,
+          note: planNoteInput.trim() || null,
+        });
+        if (!mountedRef.current) return;
+        setPlanQtyInput("");
+        setPlanEtaInput("");
+        setPlanNoteInput("");
+        setPlanNotice("计划已登记");
+        reload();
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setPlanError(err instanceof Error ? err.message : "登记失败");
+      } finally {
+        if (mountedRef.current) setPlanPending(false);
+      }
+    },
+    [planRow, planPending, planQtyInput, planKind, planEtaInput, planNoteInput, reload],
+  );
+
+  const receivePlan = useCallback(
+    async (planId: string) => {
+      if (planPending) return;
+      setPlanError(null);
+      const raw = receiveQtyInput.trim();
+      if (!INTEGER_RE.test(raw) || Number(raw) < 1) {
+        setPlanError("到货数量必须是大于 0 的整数。");
+        return;
+      }
+      setPlanPending(true);
+      try {
+        await adminApi.receiveStockPlan(planId, Number(raw));
+        if (!mountedRef.current) return;
+        setReceivePlanId(null);
+        setReceiveQtyInput("");
+        setPlanNotice("已确认到货，优先分配给待货订单");
+        reload();
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setPlanError(err instanceof Error ? err.message : "到货确认失败");
+      } finally {
+        if (mountedRef.current) setPlanPending(false);
+      }
+    },
+    [planPending, receiveQtyInput, reload],
+  );
+
+  const cancelPlan = useCallback(
+    async (planId: string) => {
+      if (planPending) return;
+      setPlanError(null);
+      setPlanPending(true);
+      try {
+        await adminApi.cancelStockPlan(planId);
+        if (!mountedRef.current) return;
+        setPlanNotice("计划已取消");
+        reload();
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setPlanError(err instanceof Error ? err.message : "取消失败");
+      } finally {
+        if (mountedRef.current) setPlanPending(false);
+      }
+    },
+    [planPending, reload],
+  );
+
   // --- render ---------------------------------------------------------------
 
   return (
@@ -514,31 +831,32 @@ function InventoryPageContent() {
         subtitle={t("inventory_subtitle")}
       />
 
-      {/* Chinese operator guide for stock-in/out workflow. */}
+      {/* Chinese operator guide for the four-stage stock workflow. */}
       <div className="mt-4 rounded-xl border border-border bg-admin-surface-secondary p-4 text-xs leading-relaxed text-ink-secondary">
-        <p className="text-sm font-semibold text-ink">库存怎么录入（新商品入库流程）</p>
+        <p className="text-sm font-semibold text-ink">库存与接单额度怎么管理（四阶段）</p>
         <ol className="mt-2 list-decimal space-y-1 pl-5">
           <li>
-            商品在 Products 页保存为 <span className="font-semibold">ACTIVE</span> 且带
-            SKU 后，在下面搜索框输入商品名找到对应 SKU。
+            <span className="font-semibold">测品阶段</span>：点该行
+            <span className="font-semibold">「阶段」</span>选「测品」并填写接单额度；不绑定真实库存，下单只占额度。
           </li>
           <li>
-            展开产品找到要补货的变体，点该行的 <span className="font-semibold">Adjust</span>：入库填
-            <span className="font-semibold">正数</span>（如补货 50 件填
-            <span className="font-mono"> 50</span>）；盘亏/破损出库填
-            <span className="font-semibold">负数</span>（如 <span className="font-mono">-2</span>）。
+            <span className="font-semibold">采购备货阶段</span>：测品通过后点
+            <span className="font-semibold">「计划」</span>登记采购数量与预计到货日；系统自动切到采购备货，按「采购数量 − 待履约订单」计算剩余接单额度。
           </li>
           <li>
-            Reason 原因<span className="font-semibold">必填</span>，例如「首批入库 50
-            件」「盘点破损 -2」，便于事后追溯。
+            <span className="font-semibold">正式销售阶段</span>：采购计划到货时在「计划」里点
+            <span className="font-semibold">「到货」</span>，系统优先把在库库存分配给待货订单，剩余恢复正常销售；千易 SKU 绑定入口在本页「千易SKU」列。
+          </li>
+          <li>
+            <span className="font-semibold">缺货补货阶段</span>：可售 ≤ 3 自动预警；点「计划」登记补货数量与预计到货日，补货到货前可继续接受预订订单，到货后同样优先分配待货订单。
           </li>
         </ol>
         <p className="mt-2">
-          可售库存 Available = 在库 On hand − 被未完成订单占用 Reserved。库存为 0
-          的款式在前台显示 Out of Stock、不能下单；补货后自动恢复。
+          可售 = 真实可用（在库 − 占用）+ 在途计划 − 待货订单占用；测品阶段可售 = 接单额度 − 已占额度。
+          前台只显示是否有货/可预订和预计到货时间，不显示具体库存数量和测品状态。
         </p>
         <p className="mt-1 text-ink-muted">
-          Quantity 填本次增减数量，不是目标总库存。例如当前在库 6 件，补货 5 件填 5，调整后在库 11 件；占用不变，可用库存相应增加。
+          「Adjust」仅调整真实库存（入库填正数、盘亏填负数，Reason 必填），不会改变采购/补货计划；到货入库请优先用计划里的「到货」。
         </p>
       </div>
 
@@ -630,7 +948,7 @@ function InventoryPageContent() {
           />
         ) : (
           <div className="overflow-x-auto rounded-xl border border-border bg-card">
-            <table className="w-full min-w-[960px] text-sm">
+            <table className="w-full min-w-[1400px] text-sm">
               <caption className="sr-only">SKU inventory</caption>
               <thead>
                 <tr className="border-b border-border text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">
@@ -638,7 +956,11 @@ function InventoryPageContent() {
                   <th scope="col" className="px-4 py-3">SKU Code</th>
                   <th scope="col" className="px-4 py-3">Price</th>
                   <th scope="col" className="px-4 py-3">SKU Status</th>
-                  <th scope="col" className="px-4 py-3">Available</th>
+                  <th scope="col" className="px-4 py-3">千易SKU</th>
+                  <th scope="col" className="px-4 py-3">阶段</th>
+                  <th scope="col" className="px-4 py-3">真实库存</th>
+                  <th scope="col" className="px-4 py-3">在途 / 待货</th>
+                  <th scope="col" className="px-4 py-3">可售</th>
                   <th scope="col" className="px-4 py-3">Actions</th>
                 </tr>
               </thead>
@@ -654,7 +976,7 @@ function InventoryPageContent() {
                     {!singleVariant ? (
                       <tbody>
                         <tr className="border-b border-border bg-admin-surface-secondary/60">
-                          <td colSpan={6} className="p-0">
+                          <td colSpan={10} className="p-0">
                             <button
                               type="button"
                               aria-label={`${expanded ? "Collapse" : "Expand"} variants for ${product.name}`}
@@ -690,8 +1012,14 @@ function InventoryPageContent() {
                           product={singleVariant ? product : undefined}
                           stock={sessionStock[row.skuId] ?? row}
                           canAdjust={canAdjust}
-                          busy={pending && dialog?.skuId === row.skuId}
+                          busy={
+                            (pending && dialog?.skuId === row.skuId) ||
+                            (stagePending && stageDialogSkuId === row.skuId) ||
+                            (planPending && planDialogSkuId === row.skuId)
+                          }
                           onAdjust={openAdjust}
+                          onStage={openStage}
+                          onPlan={openPlan}
                         />
                       )) : null}
                     </tbody>
@@ -859,6 +1187,266 @@ function InventoryPageContent() {
               </div>
             </form>
           )
+        ) : null}
+      </Dialog>
+
+      <Dialog
+        open={stageDialogSkuId !== null}
+        onClose={closeStage}
+        title="设置销售阶段"
+        width="md"
+      >
+        {stageRow ? (
+          stageNotice ? (
+            <div>
+              <p className="text-sm text-ink-secondary">
+                SKU <span className="font-semibold">{stageRow.skuCode}</span>
+              </p>
+              <p role="status" className="mt-3 rounded-lg bg-emerald-100 px-3 py-2 text-sm text-emerald-800">
+                {stageNotice}
+              </p>
+              <div className="mt-6 flex justify-end">
+                <Button type="button" variant="primary" size="md" onClick={closeStage}>
+                  完成
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={submitStage} noValidate>
+              <div className="flex flex-col gap-4">
+                <Field label="SKU" htmlFor="stage-sku">
+                  <TextInput id="stage-sku" value={stageRow.skuCode} readOnly />
+                </Field>
+                <Field
+                  label="销售阶段"
+                  htmlFor="stage-select"
+                  hint="测品：按接单额度销售，不绑定真实库存；采购备货/缺货补货：登记计划后自动切换；正式销售：按真实库存销售。"
+                >
+                  <Select
+                    id="stage-select"
+                    value={stageInput}
+                    disabled={stagePending}
+                    onChange={(e) => setStageInput(e.target.value as SalesStage)}
+                  >
+                    {(Object.keys(STAGE_LABELS) as SalesStage[]).map((stage) => (
+                      <option key={stage} value={stage}>
+                        {STAGE_LABELS[stage]}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field
+                  label="测品接单额度"
+                  htmlFor="stage-trial-limit"
+                  hint="仅测品阶段使用：最多可接受多少件订单（含已占用的待履约订单）。"
+                >
+                  <TextInput
+                    id="stage-trial-limit"
+                    inputMode="numeric"
+                    placeholder="例如 20"
+                    value={trialLimitInput}
+                    disabled={stagePending}
+                    onChange={(e) => setTrialLimitInput(e.target.value)}
+                  />
+                </Field>
+                <Field
+                  label="预计到货日期（可选）"
+                  htmlFor="stage-eta"
+                  hint="测品阶段前台预计交付时间使用；采购/补货阶段优先取计划里的预计到货日。"
+                >
+                  <TextInput
+                    id="stage-eta"
+                    type="date"
+                    value={stageEtaInput}
+                    disabled={stagePending}
+                    onChange={(e) => setStageEtaInput(e.target.value)}
+                  />
+                </Field>
+              </div>
+              {stageError ? (
+                <p role="alert" className="mt-3 rounded-lg bg-red-100 px-3 py-2 text-sm text-red-800">
+                  {stageError}
+                </p>
+              ) : null}
+              <div className="mt-6 flex justify-end gap-3">
+                <Button type="button" variant="secondary" size="md" onClick={closeStage} disabled={stagePending}>
+                  返回
+                </Button>
+                <Button type="submit" variant="primary" size="md" disabled={stagePending}>
+                  {stagePending ? "保存中…" : "保存阶段"}
+                </Button>
+              </div>
+            </form>
+          )
+        ) : null}
+      </Dialog>
+
+      <Dialog
+        open={planDialogSkuId !== null}
+        onClose={closePlan}
+        title="采购 / 补货计划"
+        width="lg"
+      >
+        {planRow ? (
+          <div className="flex flex-col gap-4">
+            <div className="text-sm text-ink-secondary">
+              SKU <span className="font-semibold text-ink">{planRow.skuCode}</span> ·
+              当前阶段 {STAGE_LABELS[planRow.salesStage]} · 可售 {planRow.sellable} ·
+              待货订单 {planRow.activeQuotaRemaining}
+            </div>
+
+            {planNotice ? (
+              <p role="status" className="rounded-lg bg-emerald-100 px-3 py-2 text-sm text-emerald-800">
+                {planNotice}
+              </p>
+            ) : null}
+            {planError ? (
+              <p role="alert" className="rounded-lg bg-red-100 px-3 py-2 text-sm text-red-800">
+                {planError}
+              </p>
+            ) : null}
+
+            <div>
+              <p className="text-xs font-semibold text-ink-secondary">已有计划</p>
+              {planRow.stockPlans.length === 0 ? (
+                <p className="mt-2 text-sm text-ink-muted">暂无计划。</p>
+              ) : (
+                <ul className="mt-2 flex flex-col gap-2">
+                  {planRow.stockPlans.map((plan) => {
+                    const open =
+                      plan.status === "CONFIRMED" ||
+                      plan.status === "PARTIALLY_RECEIVED";
+                    return (
+                      <li key={plan.id} className="rounded-lg border border-border p-3 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium text-ink">
+                            {PLAN_KIND_LABELS[plan.kind]} {plan.quantity} 件 · 已到 {plan.receivedQuantity} 件
+                            {plan.expectedArrivalDate ? ` · 预计 ${plan.expectedArrivalDate}` : ""}
+                          </span>
+                          <Badge value={PLAN_STATUS_LABELS[plan.status]} />
+                        </div>
+                        {plan.note ? <p className="mt-1 text-xs text-ink-muted">{plan.note}</p> : null}
+                        {open ? (
+                          receivePlanId === plan.id ? (
+                            <div className="mt-2 flex flex-wrap items-end gap-2">
+                              <Field label="本次到货数量" htmlFor={`receive-qty-${plan.id}`}>
+                                <TextInput
+                                  id={`receive-qty-${plan.id}`}
+                                  type="number"
+                                  min={1}
+                                  max={plan.remainingQuantity}
+                                  value={receiveQtyInput}
+                                  disabled={planPending}
+                                  onChange={(e) => setReceiveQtyInput(e.target.value)}
+                                />
+                              </Field>
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="md"
+                                disabled={planPending}
+                                onClick={() => void receivePlan(plan.id)}
+                              >
+                                {planPending ? "处理中…" : "确认到货"}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="md"
+                                disabled={planPending}
+                                onClick={() => setReceivePlanId(null)}
+                              >
+                                取消
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="mt-2 flex gap-3">
+                              <button
+                                type="button"
+                                disabled={planPending}
+                                onClick={() => {
+                                  setReceivePlanId(plan.id);
+                                  setReceiveQtyInput(String(plan.remainingQuantity));
+                                }}
+                                className="text-sm font-semibold text-cta hover:underline disabled:text-ink-muted"
+                              >
+                                到货
+                              </button>
+                              {plan.receivedQuantity === 0 ? (
+                                <button
+                                  type="button"
+                                  disabled={planPending}
+                                  onClick={() => void cancelPlan(plan.id)}
+                                  className="text-sm font-semibold text-red-700 hover:underline disabled:text-ink-muted"
+                                >
+                                  取消计划
+                                </button>
+                              ) : null}
+                            </div>
+                          )
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <form onSubmit={submitPlan} noValidate className="border-t border-border pt-4">
+              <p className="text-xs font-semibold text-ink-secondary">登记新计划</p>
+              <div className="mt-2 grid gap-4 sm:grid-cols-2">
+                <Field label="计划类型" htmlFor="plan-kind">
+                  <Select
+                    id="plan-kind"
+                    value={planKind}
+                    disabled={planPending}
+                    onChange={(e) =>
+                      setPlanKind(e.target.value as "PURCHASE" | "REPLENISHMENT")
+                    }
+                  >
+                    <option value="PURCHASE">采购（测品通过后首次备货）</option>
+                    <option value="REPLENISHMENT">补货（缺货补货）</option>
+                  </Select>
+                </Field>
+                <Field label="计划数量" htmlFor="plan-quantity">
+                  <TextInput
+                    id="plan-quantity"
+                    type="number"
+                    min={1}
+                    placeholder="例如 100"
+                    value={planQtyInput}
+                    disabled={planPending}
+                    onChange={(e) => setPlanQtyInput(e.target.value)}
+                  />
+                </Field>
+                <Field label="预计到货日期" htmlFor="plan-eta">
+                  <TextInput
+                    id="plan-eta"
+                    type="date"
+                    value={planEtaInput}
+                    disabled={planPending}
+                    onChange={(e) => setPlanEtaInput(e.target.value)}
+                  />
+                </Field>
+                <Field label="备注（可选）" htmlFor="plan-note">
+                  <TextInput
+                    id="plan-note"
+                    value={planNoteInput}
+                    disabled={planPending}
+                    onChange={(e) => setPlanNoteInput(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <div className="mt-4 flex justify-end gap-3">
+                <Button type="button" variant="secondary" size="md" onClick={closePlan} disabled={planPending}>
+                  关闭
+                </Button>
+                <Button type="submit" variant="primary" size="md" disabled={planPending}>
+                  {planPending ? "保存中…" : "登记计划"}
+                </Button>
+              </div>
+            </form>
+          </div>
         ) : null}
       </Dialog>
     </div>

@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
+import { sellableBySku } from '../inventory/inventory-sellable.js';
 
 /**
  * The Products-list "Needs attention" presets.
@@ -79,42 +80,49 @@ export function attentionWhere(
   }
 }
 
-const LOW_STOCK_FROM = Prisma.sql`
-  FROM products p
-  JOIN skus k ON k.product_id = p.id
-  LEFT JOIN (
-    SELECT sku_id, SUM(on_hand - reserved) AS available
-    FROM inventory
-    GROUP BY sku_id
-  ) s ON s.sku_id = k.id
-  WHERE p.status = 'ACTIVE'
-    AND k.status = 'ACTIVE'
-    AND k.is_bundle = false
-    AND COALESCE(s.available, 0) <= ${LOW_STOCK_UNITS}
-`;
+/**
+ * Low stock is judged on sellable quota, not raw on-hand: an ACTIVE product
+ * with an ACTIVE, non-bundle, non-trial SKU whose sellable units (real stock
+ * + open incoming plans - pre-order demand) are at or below the threshold.
+ * Trial SKUs are excluded: their order quota is a test budget, not stock.
+ */
+async function lowStockProductIdsInternal(
+  prisma: PrismaService,
+): Promise<string[]> {
+  const skus = await prisma.sku.findMany({
+    where: {
+      status: 'ACTIVE',
+      isBundle: false,
+      salesStage: { not: 'TRIAL' },
+      product: { status: 'ACTIVE' },
+    },
+    select: { id: true, productId: true },
+  });
+  if (skus.length === 0) return [];
+  const sellable = await sellableBySku(
+    prisma as unknown as Prisma.TransactionClient,
+    skus.map((sku) => sku.id),
+  );
+  const ids = new Set<string>();
+  for (const sku of skus) {
+    const row = sellable.get(sku.id);
+    if (row && row.sellable <= LOW_STOCK_UNITS) ids.add(sku.productId);
+  }
+  return [...ids];
+}
 
 /** IDs of ACTIVE products that have at least one low-stock ACTIVE SKU. */
 export async function lowStockProductIds(
   prisma: PrismaService,
 ): Promise<string[]> {
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-    SELECT DISTINCT p.id::text AS id
-    ${LOW_STOCK_FROM}
-  `);
-  return rows.map((row) => row.id);
+  return lowStockProductIdsInternal(prisma);
 }
 
 /** Number of ACTIVE products with at least one low-stock ACTIVE SKU. */
 export async function countLowStockProducts(
   prisma: PrismaService,
 ): Promise<number> {
-  const rows = await prisma.$queryRaw<Array<{ count: number | bigint }>>(
-    Prisma.sql`
-      SELECT COUNT(DISTINCT p.id)::int AS count
-      ${LOW_STOCK_FROM}
-    `,
-  );
-  return Number(rows[0]?.count ?? 0);
+  return (await lowStockProductIdsInternal(prisma)).length;
 }
 
 export interface AdminProductCounts {

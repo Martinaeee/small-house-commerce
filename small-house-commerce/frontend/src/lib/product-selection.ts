@@ -32,6 +32,8 @@ export interface ProductSelectionDerived {
   price: number | null;
   compareAtPrice: number | null;
   availableInventory: number;
+  preorder: boolean;
+  estimatedArrivalDate: string | null;
 }
 
 export type ProductSelectionAction =
@@ -315,6 +317,8 @@ export function resolveSelection(
     price: displayVariant?.sku?.price ?? null,
     compareAtPrice: displayVariant?.sku?.compareAtPrice ?? null,
     availableInventory: displayVariant?.sku?.availableInventory ?? 0,
+    preorder: displayVariant?.sku?.preorder ?? false,
+    estimatedArrivalDate: displayVariant?.sku?.estimatedArrivalDate ?? null,
   };
 }
 

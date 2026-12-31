@@ -15,8 +15,14 @@ function optionLabelsOf(variant: AdminVariant | AdminProduct["variants"][number]
     : [];
 }
 
-function costLabel(value: string | null | undefined, currency: string | null | undefined): string {
-  if (value === null || value === undefined || value === "") return "—";
+const STAGE_LABEL: Record<string, string> = {
+  TRIAL: "测品",
+  PROCURING: "采购备货",
+  ON_SALE: "正式销售",
+  RESTOCKING: "缺货补货",
+};
+
+function costLabel(value: string | null | undefined, currency: string | null | undefined): string {  if (value === null || value === undefined || value === "") return "—";
   const currencyPrefix = currency?.trim() ? `${currency.trim()} ` : "";
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return `${currencyPrefix}${value}`;
@@ -98,6 +104,12 @@ export function ProductSkuTable({ product }: { product: AdminProduct }) {
               {t("products_sku_col_available")}
             </th>
             <th scope="col" className="whitespace-nowrap px-3 py-2">
+              销售阶段
+            </th>
+            <th scope="col" className="whitespace-nowrap px-3 py-2 text-right">
+              可售
+            </th>
+            <th scope="col" className="whitespace-nowrap px-3 py-2">
               {t("products_sku_col_warehouses")}
             </th>
             <th scope="col" className="whitespace-nowrap px-3 py-2">
@@ -161,6 +173,18 @@ export function ProductSkuTable({ product }: { product: AdminProduct }) {
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 text-right text-ink">
                   {sku ? sku.availableInventory : "—"}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2 text-ink">
+                  {sku
+                    ? `${STAGE_LABEL[sku.salesStage ?? "ON_SALE"] ?? sku.salesStage}${
+                        sku.salesStage === "TRIAL" && sku.trialOrderLimit != null
+                          ? `（额度 ${sku.trialOrderLimit}）`
+                          : ""
+                      }`
+                    : "—"}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2 text-right text-ink">
+                  {sku ? sku.sellableInventory ?? sku.availableInventory : "—"}
                 </td>
                 <td className="px-3 py-2 text-ink-secondary">
                   {warehouseText ?? "—"}

@@ -15,6 +15,8 @@ export interface VariantRow {
   price: number;
   compareAt: number | null;
   available: number;
+  preorder: boolean;
+  estimatedArrivalDate: string | null;
   media: VariantRowMedia | null;
 }
 
@@ -74,6 +76,8 @@ export function buildVariantRows(product: Product): VariantRow[] {
         price: sku.price,
         compareAt: sku.compareAtPrice,
         available: sku.availableInventory,
+        preorder: sku.preorder ?? false,
+        estimatedArrivalDate: sku.estimatedArrivalDate ?? null,
         media: variantRowMedia(product, variant),
       },
     ];

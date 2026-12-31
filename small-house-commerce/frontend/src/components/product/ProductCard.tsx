@@ -9,6 +9,7 @@ import { RestockNotifyAction } from "@/components/back-in-stock/RestockNotifyAct
 import { useSiteSettings } from "@/components/site/SiteSettingsProvider";
 import { Toast } from "@/components/ui/Toast";
 import { cardInitialVariantId } from "@/lib/product-card-presentation";
+import { formatEstimatedArrival } from "@/lib/delivery-estimate";
 import { addToCartEvent, emitCommerceEvent, variantConfirmEvent } from "@/lib/commerce-events";
 import { PdpPurchaseProvider, usePdpPurchase } from "./PdpPurchaseProvider";
 import { ProductCardView } from "./ProductCardView";
@@ -174,8 +175,11 @@ function CardBody(props: ProductCardProps) {
         .map(option => option.values.find(value => variant?.optionValueIds.includes(value.id))?.label)
         .filter((label): label is string => Boolean(label))
     : [];
+  const arrival = formatEstimatedArrival(variant?.sku?.estimatedArrivalDate);
   const note = outOfStockLabels.length > 0 ? `${outOfStockLabels.join(" / ")} is out of stock`
-    : stock !== undefined && stock > 0 && stock <= 5 ? `Only ${stock} left` : null;
+    : stock !== undefined && stock > 0 && variant?.sku?.preorder
+      ? arrival ? `Pre-order · arrives ${arrival}` : "Pre-order"
+      : null;
   return <ProductCardView {...props} interactionMode={mode} primaryLine={primaryLine}
     derived={primaryDerived} selectorRoot={selectorRoot} action={mode === "preview"
       ? <Button disabled size="md" className={CARD_ACTION_CLASS_NAME} aria-label="Add to Cart" aria-description={note ?? undefined}>

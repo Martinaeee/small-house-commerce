@@ -20,6 +20,7 @@ import {
 } from "@/components/product/PdpPurchaseProvider";
 import { ProductOptionSelector } from "@/components/product/ProductOptionSelector";
 import { optimizedUploadImage } from "@/lib/image-url";
+import { preorderArrivalText } from "@/lib/delivery-estimate";
 import { productCoverMedia } from "@/lib/product-cover";
 
 interface QuickAddViewProps {
@@ -148,13 +149,16 @@ function QuickAddPicker({
   const media =
     activeDriverMedia(product, primaryLine.selectedValueIds) ?? cover;
   const price = cardPricePresentation(primaryDerived);
+  const preorder = !outOfStock && primaryDerived.preorder;
   const stockLabel =
     !resolved || sku === null || sku.price === null
       ? null
       : available <= 0
         ? "Out of Stock"
-        : available <= 5
-          ? `Only ${available} left`
+        : preorder
+          ? primaryDerived.estimatedArrivalDate
+            ? `Pre-order · ${preorderArrivalText(primaryDerived.estimatedArrivalDate)}`
+            : "Pre-order"
           : null;
 
   async function confirmAdd() {

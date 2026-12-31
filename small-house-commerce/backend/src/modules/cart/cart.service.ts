@@ -12,6 +12,7 @@ import {
   loadBundleDefinitions,
   validateBundleDefinition,
 } from '../inventory/bundle-inventory.js';
+import { sellableBySku } from '../inventory/inventory-sellable.js';
 
 /** 30 days, decided: COD customers get a long reconsideration window. */
 const CART_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -104,6 +105,10 @@ export interface CartSummary {
     // Stock state for the item's SKU (decided rules: carts may hold
     // out-of-stock SKUs, flagged here; checkout refuses when any is short).
     availableInventory: number;
+    // Shoppers never see exact stock numbers; they see whether the line is
+    // in stock or a pre-order and the estimated arrival date when pre-ordered.
+    preorder: boolean;
+    estimatedArrivalDate: string | null;
     unavailable: boolean;
     // Why the line cannot be checked out, so the cart can say "Delisted"
     // instead of mislabelling a disabled product as low stock.
@@ -353,20 +358,19 @@ export class CartService {
     )];
 
     const freeBySku = new Map<string, number>();
+    const preorderBySku = new Map<string, boolean>();
+    const etaBySku = new Map<string, string | null>();
     const inventorySkuIds = [...new Set([...skuIds, ...componentIds])];
 
     if (inventorySkuIds.length > 0) {
-      const grouped = await this.prisma.inventory.groupBy({
-        by: ['skuId'],
-        where: { skuId: { in: inventorySkuIds } },
-        _sum: { onHand: true, reserved: true },
-      });
-
-      for (const row of grouped) {
-        freeBySku.set(
-          row.skuId,
-          (row._sum.onHand ?? 0) - (row._sum.reserved ?? 0),
-        );
+      const sellable = await sellableBySku(
+        this.prisma as unknown as Prisma.TransactionClient,
+        inventorySkuIds,
+      );
+      for (const [skuId, row] of sellable) {
+        freeBySku.set(skuId, row.sellable);
+        preorderBySku.set(skuId, row.preorder);
+        etaBySku.set(skuId, row.expectedArrivalDate);
       }
     }
 
@@ -495,6 +499,12 @@ export class CartService {
         compareAtPrice: item.sku.compareAtPrice === null ? null : Number(item.sku.compareAtPrice),
         lineTotal,
         availableInventory,
+        preorder: bundleAvailability.has(item.sku.id)
+          ? false
+          : preorderBySku.get(item.sku.id) ?? false,
+        estimatedArrivalDate: bundleAvailability.has(item.sku.id)
+          ? null
+          : etaBySku.get(item.sku.id) ?? null,
         unavailable: unavailableReason !== null,
         unavailableReason,
       };

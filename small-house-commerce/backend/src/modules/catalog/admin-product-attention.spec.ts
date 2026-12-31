@@ -53,17 +53,34 @@ describe('attentionWhere', () => {
     expect(staleDraftBefore(now).toISOString()).toBe('2026-08-25T00:00:00.000Z');
   });
 
-  it('resolves low_stock from inventory sums with the 3-unit threshold', async () => {
+  it('resolves low_stock from sellable quota with the 3-unit threshold', async () => {
     expect(LOW_STOCK_UNITS).toBe(3);
     expect(() => attentionWhere('low_stock')).toThrow(/lowStockProductIds/);
 
     const prisma = {
-      $queryRaw: vi
-        .fn()
-        .mockResolvedValueOnce([{ id: 'p1' }, { id: 'p2' }])
-        .mockResolvedValueOnce([{ count: 2 }]),
+      sku: {
+        findMany: vi.fn(async () => [
+          { id: 's1', productId: 'p1' },
+          { id: 's2', productId: 'p2' },
+          { id: 's3', productId: 'p1' },
+        ]),
+      },
+      inventory: {
+        groupBy: vi.fn(async () => [
+          { skuId: 's1', _sum: { onHand: 3, reserved: 0 } },
+          { skuId: 's2', _sum: { onHand: 0, reserved: 0 } },
+          { skuId: 's3', _sum: { onHand: 10, reserved: 0 } },
+        ]),
+      },
+      stockPlan: { findMany: vi.fn(async () => []) },
+      skuQuotaReservation: { groupBy: vi.fn(async () => []) },
     };
     await expect(lowStockProductIds(prisma as never)).resolves.toEqual(['p1', 'p2']);
     await expect(countLowStockProducts(prisma as never)).resolves.toBe(2);
+    expect(prisma.sku.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ salesStage: { not: 'TRIAL' } }),
+      }),
+    );
   });
 });

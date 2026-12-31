@@ -1310,6 +1310,25 @@ export interface SupplierInput {
   status?: "ACTIVE" | "DISABLED";
 }
 
+/** Sales-authority lifecycle (see backend inventory-sellable.ts). */
+export type SalesStage = "TRIAL" | "PROCURING" | "ON_SALE" | "RESTOCKING";
+
+export interface AdminStockPlan {
+  id: string;
+  skuId: string;
+  kind: "PURCHASE" | "REPLENISHMENT";
+  quantity: number;
+  receivedQuantity: number;
+  remainingQuantity: number;
+  expectedArrivalDate: string | null;
+  status: "CONFIRMED" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CANCELLED";
+  note: string | null;
+  qianyiPurchaseOrderNo: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AdminSku {
   id: string;
   skuCode: string;
@@ -1342,6 +1361,15 @@ export interface AdminSku {
   availableInventory: number;
   /** Per-warehouse stock rows (admin list only). */
   warehouses?: AdminSkuWarehouseStock[];
+  /** Sales-authority lifecycle fields (admin list only). */
+  salesStage?: SalesStage;
+  trialOrderLimit?: number | null;
+  expectedArrivalDate?: string | null;
+  sellableInventory?: number;
+  openPlanQuantity?: number;
+  activeQuotaRemaining?: number;
+  preorder?: boolean;
+  stockPlans?: AdminStockPlan[];
   /** Supplier summary (admin list only). */
   supplier?: AdminSkuSupplier | null;
 }
@@ -3580,6 +3608,67 @@ export const adminApi = {
     adminAuthedFetch<AdminStockBatchResult[]>(
       "/api/v1/admin/inventory/stock/batch",
       { method: "PUT", body: JSON.stringify(input) },
+    ),
+
+  updateSkuStage: (
+    skuId: string,
+    input: {
+      salesStage: SalesStage;
+      trialOrderLimit?: number | null;
+      expectedArrivalDate?: string | null;
+    },
+  ): Promise<{
+    skuId: string;
+    salesStage: SalesStage;
+    trialOrderLimit: number | null;
+    expectedArrivalDate: string | null;
+  }> =>
+    adminAuthedFetch(
+      `/api/v1/admin/inventory/skus/${encodeURIComponent(skuId)}/stage`,
+      { method: "PATCH", body: JSON.stringify(input) },
+    ),
+
+  createStockPlan: (
+    skuId: string,
+    input: {
+      kind: "PURCHASE" | "REPLENISHMENT";
+      quantity: number;
+      expectedArrivalDate?: string | null;
+      note?: string | null;
+      qianyiPurchaseOrderNo?: string | null;
+    },
+  ): Promise<AdminStockPlan> =>
+    adminAuthedFetch<AdminStockPlan>(
+      `/api/v1/admin/inventory/skus/${encodeURIComponent(skuId)}/plans`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  updateStockPlan: (
+    planId: string,
+    input: {
+      quantity?: number;
+      expectedArrivalDate?: string | null;
+      note?: string | null;
+    },
+  ): Promise<AdminStockPlan> =>
+    adminAuthedFetch<AdminStockPlan>(
+      `/api/v1/admin/inventory/plans/${encodeURIComponent(planId)}`,
+      { method: "PATCH", body: JSON.stringify(input) },
+    ),
+
+  cancelStockPlan: (planId: string): Promise<AdminStockPlan> =>
+    adminAuthedFetch<AdminStockPlan>(
+      `/api/v1/admin/inventory/plans/${encodeURIComponent(planId)}/cancel`,
+      { method: "POST" },
+    ),
+
+  receiveStockPlan: (
+    planId: string,
+    quantity: number,
+  ): Promise<AdminStockPlan> =>
+    adminAuthedFetch<AdminStockPlan>(
+      `/api/v1/admin/inventory/plans/${encodeURIComponent(planId)}/receive`,
+      { method: "POST", body: JSON.stringify({ quantity }) },
     ),
 
   // --- collections (membership management) --------------------------------

@@ -124,6 +124,10 @@ export function deserializeProduct(p: AdminProduct): ProductFormValue {
             id: variant.sku.id,
             stock: toFormNumber(variant.sku.onHand),
             reserved: toFormNumber(variant.sku.reserved),
+            salesStage: variant.sku.salesStage,
+            sellable: toFormNumber(
+              variant.sku.sellableInventory ?? variant.sku.availableInventory,
+            ),
           }
         : null,
     })),
@@ -207,6 +211,9 @@ export interface AdminSkuDraft extends EntityRef {
   onHand: number;
   /** Read-only reserved stock surfaced by the graph snapshot. */
   reserved?: number;
+  /** Sales-authority summary (read-only; managed on the inventory page). */
+  salesStage?: "TRIAL" | "PROCURING" | "ON_SALE" | "RESTOCKING";
+  sellableInventory?: number;
 }
 
 export interface AdminVariantDraft extends EntityRef {
@@ -355,6 +362,9 @@ function skuDraftFromGraph(sku: {
   volumetricWeight: number | null;
   onHand: number;
   reserved?: number;
+  salesStage?: "TRIAL" | "PROCURING" | "ON_SALE" | "RESTOCKING";
+  sellableInventory?: number;
+  availableInventory?: number;
 }): AdminSkuDraft {
   return {
     id: sku.id,
@@ -380,6 +390,8 @@ function skuDraftFromGraph(sku: {
     volumetricWeight: sku.volumetricWeight,
     onHand: sku.onHand,
     reserved: sku.reserved ?? 0,
+    salesStage: sku.salesStage,
+    sellableInventory: sku.sellableInventory ?? sku.availableInventory,
   };
 }
 
@@ -534,6 +546,9 @@ export function deserializeAdminProduct(
               volumetricWeight: variant.sku.volumetricWeight,
               onHand: variant.sku.onHand,
               reserved: variant.sku.reserved,
+              salesStage: variant.sku.salesStage,
+              sellableInventory:
+                variant.sku.sellableInventory ?? variant.sku.availableInventory,
             }
           : null,
       };

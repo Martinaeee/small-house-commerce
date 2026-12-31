@@ -18,6 +18,7 @@ import {
 } from "./CartOptionPicker";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { formatPrice } from "@/components/ui/PriceBox";
+import { preorderArrivalText } from "@/lib/delivery-estimate";
 
 /**
  * Cart page — Shopee/Taobao selection model (FRONTEND_SPEC §13):
@@ -161,14 +162,14 @@ function unavailableLabel(item: CartItem): string | null {
     case "OUT_OF_STOCK":
       return "Out of Stock";
     case "INSUFFICIENT_STOCK":
-      return `Only ${item.availableInventory} available`;
+      return "Not enough stock — reduce quantity";
     case "UNAVAILABLE":
       return "Unavailable";
     default:
       if (!item.unavailable) return null;
       return item.availableInventory <= 0
         ? "Out of Stock"
-        : `Only ${item.availableInventory} available`;
+        : "Not enough stock — reduce quantity";
   }
 }
 
@@ -524,6 +525,12 @@ export function CartView() {
           <ul className="flex flex-col">
             {cart.items.map((item) => {
               const statusLabel = unavailableLabel(item);
+              const preorderNote =
+                !item.unavailable && item.preorder
+                  ? item.estimatedArrivalDate
+                    ? `Pre-order · ${preorderArrivalText(item.estimatedArrivalDate)}`
+                    : "Pre-order"
+                  : null;
               const selected = selection.has(item.itemId);
               const linePrice =
                 item.unitPrice === null ? null : item.unitPrice * item.quantity;
@@ -635,6 +642,14 @@ export function CartView() {
                             data-testid={`item-status-${item.itemId}`}
                           >
                             {statusLabel}
+                          </p>
+                        )}
+                        {preorderNote && (
+                          <p
+                            className="mt-1 text-xs font-medium text-ink-secondary"
+                            data-testid={`item-preorder-${item.itemId}`}
+                          >
+                            {preorderNote}
                           </p>
                         )}
                       </div>

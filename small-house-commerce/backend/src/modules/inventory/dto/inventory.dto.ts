@@ -34,3 +34,41 @@ export const inventoryBatchSetStockSchema = z
   .max(100, 'At most 100 SKUs can be updated in one batch');
 
 export type InventoryBatchSetStockInput = z.infer<typeof inventoryBatchSetStockSchema>;
+
+const dateOnlySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD')
+  .nullable()
+  .optional();
+
+export const inventoryStageSchema = z.object({
+  salesStage: z.enum(['TRIAL', 'PROCURING', 'ON_SALE', 'RESTOCKING']),
+  trialOrderLimit: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  expectedArrivalDate: dateOnlySchema,
+});
+
+export type InventoryStageInput = z.infer<typeof inventoryStageSchema>;
+
+export const inventoryCreatePlanSchema = z.object({
+  kind: z.enum(['PURCHASE', 'REPLENISHMENT']),
+  quantity: z.number().int().min(1).max(1_000_000),
+  expectedArrivalDate: dateOnlySchema,
+  note: z.string().max(255).nullable().optional(),
+  qianyiPurchaseOrderNo: z.string().max(100).nullable().optional(),
+});
+
+export type InventoryCreatePlanInput = z.infer<typeof inventoryCreatePlanSchema>;
+
+export const inventoryUpdatePlanSchema = z.object({
+  quantity: z.number().int().min(1).max(1_000_000).optional(),
+  expectedArrivalDate: dateOnlySchema,
+  note: z.string().max(255).nullable().optional(),
+});
+
+export type InventoryUpdatePlanInput = z.infer<typeof inventoryUpdatePlanSchema>;
+
+export const inventoryReceivePlanSchema = z.object({
+  quantity: z.number().int().min(1).max(1_000_000),
+});
+
+export type InventoryReceivePlanInput = z.infer<typeof inventoryReceivePlanSchema>;

@@ -159,6 +159,8 @@ export interface StorefrontSku {
   price: number | null;
   compareAtPrice: number | null;
   availableInventory: number;
+  preorder?: boolean;
+  estimatedArrivalDate?: string | null;
   productWeight?: number | null;
   productWidth?: number | null;
   productDepth?: number | null;
@@ -717,6 +719,8 @@ export interface CartItem {
   compareAtPrice: number | null;
   lineTotal: number;
   availableInventory: number;
+  preorder?: boolean;
+  estimatedArrivalDate?: string | null;
   unavailable: boolean;
   /** Present on summaries from the current backend; older carts omit it. */
   unavailableReason?: CartUnavailableReason | null;

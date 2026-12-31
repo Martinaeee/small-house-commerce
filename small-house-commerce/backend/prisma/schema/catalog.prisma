@@ -33,6 +33,16 @@ enum SkuStatus {
   DISABLED
 }
 
+/// Where a SKU sits in the stock lifecycle. Sales authority is decoupled from
+/// physical stock: TRIAL sells against a manual order quota, PROCURING and
+/// RESTOCKING sell against confirmed incoming plans, ON_SALE sells real stock.
+enum SalesStage {
+  TRIAL
+  PROCURING
+  ON_SALE
+  RESTOCKING
+}
+
 enum SupplierStatus {
   ACTIVE
   DISABLED
@@ -451,6 +461,12 @@ model Sku {
   packageDepth     Float?    @map("package_depth") @db.DoublePrecision
   packageWeight    Float?    @map("package_weight") @db.DoublePrecision
   volumetricWeight Float?    @map("volumetric_weight") @db.DoublePrecision
+  // Sales-authority lifecycle (see SalesStage). TRIAL sells against
+  // trialOrderLimit; the other stages derive sellable quantity from real
+  // stock plus confirmed incoming plans.
+  salesStage          SalesStage @default(ON_SALE) @map("sales_stage")
+  trialOrderLimit     Int?       @map("trial_order_limit")
+  expectedArrivalDate DateTime?  @map("expected_arrival_date") @db.Date
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -465,6 +481,8 @@ model Sku {
   backInStockSubscriptions BackInStockSubscription[]
   bundleComponents         SkuBundleComponent[]      @relation("BundleSku")
   componentOfBundles       SkuBundleComponent[]      @relation("ComponentSku")
+  stockPlans               StockPlan[]
+  quotaReservations        SkuQuotaReservation[]
 
   @@index([productId])
   @@index([supplierId])
