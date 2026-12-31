@@ -143,6 +143,7 @@ const STOREFRONT_SELECT = {
   foldedDepth: true,
   sellingPointsVisibility: true,
   pdpBannerEnabled: true,
+  pdpBannerCountdownEnabled: true,
   pdpBannerText: true,
   pdpBannerBackground: true,
   pdpBannerTextColor: true,
@@ -794,6 +795,8 @@ export class ProductsService {
             highlightsVisible: input.highlightsVisible ?? true,
             sellingPointsVisibility: input.sellingPointsVisibility ?? 'INHERIT',
             pdpBannerEnabled: input.pdpBannerEnabled ?? false,
+            pdpBannerCountdownEnabled:
+              input.pdpBannerCountdownEnabled ?? false,
             pdpBannerText: input.pdpBannerText ?? null,
             pdpBannerBackground: input.pdpBannerBackground ?? null,
             pdpBannerTextColor: input.pdpBannerTextColor ?? null,
@@ -929,6 +932,8 @@ export class ProductsService {
       data.sellingPointsVisibility = input.sellingPointsVisibility;
     if (input.pdpBannerEnabled !== undefined)
       data.pdpBannerEnabled = input.pdpBannerEnabled;
+    if (input.pdpBannerCountdownEnabled !== undefined)
+      data.pdpBannerCountdownEnabled = input.pdpBannerCountdownEnabled;
     if (input.pdpBannerText !== undefined) data.pdpBannerText = input.pdpBannerText;
     if (input.pdpBannerBackground !== undefined)
       data.pdpBannerBackground = input.pdpBannerBackground;
@@ -1355,11 +1360,28 @@ export class ProductsService {
             pdpBannerText: null,
             pdpBannerBackground: null,
             pdpBannerTextColor: null,
+            pdpBannerCountdownEnabled: false,
           },
     });
     if (result.count > 0) {
       await revalidateCache([CACHE_TAGS.STOREFRONT]);
       if (banner) await this.rememberPdpBanner(banner);
+    }
+    return { updated: result.count, notFound: uniqueIds.length - result.count };
+  }
+
+  /**
+   * Turn off only the daily countdown on the selected products. Banner copy
+   * and colours stay in place so the operator can keep the strip without urgency.
+   */
+  async bulkClosePdpBannerCountdown(ids: string[]) {
+    const uniqueIds = [...new Set(ids)];
+    const result = await this.prisma.product.updateMany({
+      where: { id: { in: uniqueIds } },
+      data: { pdpBannerCountdownEnabled: false },
+    });
+    if (result.count > 0) {
+      await revalidateCache([CACHE_TAGS.STOREFRONT]);
     }
     return { updated: result.count, notFound: uniqueIds.length - result.count };
   }

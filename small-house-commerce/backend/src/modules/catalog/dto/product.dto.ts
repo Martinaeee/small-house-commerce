@@ -140,6 +140,7 @@ const productBaseSchema = z.object({
   // edits, and a PATCH omitting these must leave stored values untouched.
   sellingPointsVisibility: z.nativeEnum(SellingPointsVisibility).optional(),
   pdpBannerEnabled: z.boolean().optional(),
+  pdpBannerCountdownEnabled: z.boolean().optional(),
   pdpBannerText: z.string().trim().max(60).nullable().optional(),
   pdpBannerBackground: hexColorSchema.nullable().optional(),
   pdpBannerTextColor: hexColorSchema.nullable().optional(),
@@ -198,16 +199,24 @@ export type BulkProductStatusInput = z.infer<typeof bulkProductStatusSchema>;
  * product — the list is where "put this weekend's promo on these six items"
  * happens; per-product copy still lives in the product editor. `null` clears.
  */
-export const bulkPdpBannerSchema = z.object({
-  ids: z.array(z.string().uuid()).min(1).max(100),
-  banner: z
-    .object({
-      text: z.string().trim().min(1).max(60),
-      background: hexColorSchema,
-      textColor: hexColorSchema.nullable().optional(),
-    })
-    .nullable(),
-});
+export const bulkPdpBannerSchema = z
+  .object({
+    ids: z.array(z.string().uuid()).min(1).max(100),
+    banner: z
+      .object({
+        text: z.string().trim().min(1).max(60),
+        background: hexColorSchema,
+        textColor: hexColorSchema.nullable().optional(),
+      })
+      .nullable()
+      .optional(),
+    /** Close the daily countdown on the selected products, leaving copy/colours intact. */
+    closeCountdown: z.literal(true).optional(),
+  })
+  .refine(
+    (value) => (value.banner !== undefined) !== (value.closeCountdown === true),
+    { message: 'Provide either banner or closeCountdown' },
+  );
 export type BulkPdpBannerInput = z.infer<typeof bulkPdpBannerSchema>;
 
 /** Storefront queries force ACTIVE and must never expose cost data. */

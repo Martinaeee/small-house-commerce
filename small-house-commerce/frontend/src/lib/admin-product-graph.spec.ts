@@ -208,6 +208,15 @@ function draftFor(graph: AdminCatalogGraph = serverGraph()): AdminCatalogGraphDr
   return structuredClone(deserializeAdminProduct(productFor(graph)));
 }
 
+describe("PDP banner countdown mapping", () => {
+  it("hydrates the daily countdown switch and defaults it off for older payloads", () => {
+    const enabled = { ...productFor(serverGraph()), pdpBannerCountdownEnabled: true };
+    expect(deserializeProduct(enabled).pdpBannerCountdownEnabled).toBe(true);
+    expect(deserializeProduct(productFor(serverGraph())).pdpBannerCountdownEnabled)
+      .toBe(false);
+  });
+});
+
 describe("Bundle SKU draft boundaries", () => {
   it("hydrates virtual identity and definition version from a typed graph", () => {
     const graph = serverGraph();

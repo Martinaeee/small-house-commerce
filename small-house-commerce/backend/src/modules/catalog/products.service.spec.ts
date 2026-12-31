@@ -98,6 +98,14 @@ describe('ProductsService.storefrontByIds', () => {
     expect(result[0]).toMatchObject({ reviewCount: 0, ratingAverage: null });
   });
 
+  it('selects the PDP banner countdown switch for storefront responses', async () => {
+    const prisma = createPrismaMock([{ id: 'p1' }]);
+    await createService(prisma).storefrontByIds(['p1']);
+
+    expect(prisma.product.findMany.mock.calls[0]![0].select)
+      .toMatchObject({ pdpBannerCountdownEnabled: true });
+  });
+
   it('returns an empty list without querying when given no ids', async () => {
     const prisma = createPrismaMock([]);
     const service = createService(prisma);

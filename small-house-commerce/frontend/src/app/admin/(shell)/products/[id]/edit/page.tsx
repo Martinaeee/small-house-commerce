@@ -91,6 +91,7 @@ const SCALAR_KEYS = [
   "highlightsVisible",
   "sellingPointsVisibility",
   "pdpBannerEnabled",
+  "pdpBannerCountdownEnabled",
   "pdpBannerText",
   "pdpBannerBackground",
   "pdpBannerTextColor",

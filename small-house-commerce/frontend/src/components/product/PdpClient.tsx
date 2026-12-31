@@ -45,6 +45,7 @@ import { usePdpPurchase } from "./PdpPurchaseProvider";
 import { useDesktopViewport } from "./useDesktopViewport";
 import { pdpSellingPointsVisible, pdpSolutionBadges } from "./pdp-facts";
 import { resolvePdpBanner } from "./pdp-banner";
+import { PdpBannerCountdown } from "./PdpBannerCountdown";
 import {
   analyzePdpSpecifications,
   formatBundleComponentDimensions,
@@ -999,6 +1000,7 @@ export function PdpClient({
               style={{ backgroundColor: banner.background, color: banner.textColor }}
             >
               {banner.text}
+              {banner.countdownEnabled && <PdpBannerCountdown />}
             </p>
           )}
           <div className={framed ? "flex flex-col gap-3 p-3 lg:gap-4 lg:p-4" : "contents"}>

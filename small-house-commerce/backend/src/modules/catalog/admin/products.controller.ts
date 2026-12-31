@@ -102,6 +102,9 @@ export class AdminProductsController {
     @Body(new ZodValidationPipe(bulkPdpBannerSchema))
     input: BulkPdpBannerInput,
   ) {
+    if (input.banner === undefined) {
+      return this.products.bulkClosePdpBannerCountdown(input.ids);
+    }
     return this.products.bulkSetPdpBanner(input.ids, input.banner);
   }
 

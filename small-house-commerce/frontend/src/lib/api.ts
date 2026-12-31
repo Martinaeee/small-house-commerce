@@ -319,6 +319,8 @@ export interface Product {
    */
   sellingPointsVisibility?: SellingPointsVisibility;
   pdpBannerEnabled?: boolean;
+  /** Daily 23:59 (Asia/Manila) countdown appended to the promo banner. */
+  pdpBannerCountdownEnabled?: boolean;
   pdpBannerText?: string | null;
   /** `#rrggbb`; the PDP supplies readable defaults when unset. */
   pdpBannerBackground?: string | null;

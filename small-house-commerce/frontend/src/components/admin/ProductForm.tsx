@@ -123,6 +123,8 @@ export interface ProductFormValue {
   sellingPointsVisibility: SellingPointsVisibility;
   /** One promo strip above the PDP title; blank copy means "not authored". */
   pdpBannerEnabled: boolean;
+  /** Appends the daily 23:59 (Asia/Manila) countdown to the promo strip. */
+  pdpBannerCountdownEnabled: boolean;
   pdpBannerText: string;
   /** `#rrggbb`; blank falls back to the brand colour / readable text. */
   pdpBannerBackground: string;
@@ -469,6 +471,7 @@ export function emptyProductFormValue(): ProductFormValue {
     highlightsVisible: true,
     sellingPointsVisibility: "INHERIT",
     pdpBannerEnabled: false,
+    pdpBannerCountdownEnabled: false,
     pdpBannerText: "",
     pdpBannerBackground: "",
     pdpBannerTextColor: "",
@@ -867,6 +870,7 @@ export function serializeFormValue(
     highlightsVisible: v.highlightsVisible,
     sellingPointsVisibility: v.sellingPointsVisibility,
     pdpBannerEnabled: v.pdpBannerEnabled,
+    pdpBannerCountdownEnabled: v.pdpBannerCountdownEnabled,
     pdpBannerText: pdpBannerText || null,
     pdpBannerBackground: pdpBannerBackground || null,
     pdpBannerTextColor: pdpBannerTextColor || null,
@@ -2060,9 +2064,23 @@ export function ProductForm({
                     />
                     {t("product_pdp_banner_enabled_label")}
                   </label>
+                  <label className="mt-2 flex items-center gap-2 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      checked={value.pdpBannerCountdownEnabled}
+                      onChange={(e) =>
+                        patch({
+                          pdpBannerCountdownEnabled: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-border accent-cta"
+                    />
+                    {t("product_pdp_banner_countdown_label")}
+                  </label>
                   <PdpBannerFields
                     id="pf-pdp-banner"
                     history={pdpBannerHistory}
+                    countdownEnabled={value.pdpBannerCountdownEnabled}
                     value={{ text: value.pdpBannerText, background: value.pdpBannerBackground, textColor: value.pdpBannerTextColor }}
                     onChange={(next) => patch({
                       ...(next.text !== undefined ? { pdpBannerText: next.text } : {}),

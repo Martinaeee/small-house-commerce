@@ -10,13 +10,22 @@ describe("PDP banner", () => {
   it("defaults to the campaign red with white copy", () => {
     expect(resolvePdpBanner({ pdpBannerEnabled: true, pdpBannerText: "Sale" })).toEqual({
       text: "Sale", background: "var(--color-sale)", textColor: "#ffffff",
+      countdownEnabled: false,
     });
+  });
+
+  it("carries the daily countdown switch only when enabled on the product", () => {
+    expect(resolvePdpBanner({ pdpBannerEnabled: true, pdpBannerText: "Sale",
+      pdpBannerCountdownEnabled: true })).toMatchObject({ countdownEnabled: true });
+    expect(resolvePdpBanner({ pdpBannerEnabled: true, pdpBannerText: "Sale",
+      pdpBannerCountdownEnabled: false })).toMatchObject({ countdownEnabled: false });
   });
 
   it("uses authored copy and colours without interpreting markup", () => {
     expect(resolvePdpBanner({ pdpBannerEnabled: true, pdpBannerText: "  <b>Sale</b>  ",
       pdpBannerBackground: "#123456", pdpBannerTextColor: "#fedcba" })).toEqual({
       text: "<b>Sale</b>", background: "#123456", textColor: "#fedcba",
+      countdownEnabled: false,
     });
   });
 

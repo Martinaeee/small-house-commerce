@@ -1519,6 +1519,7 @@ export interface AdminProduct {
   /** PDP presentation; optional while talking to a pre-migration API. */
   sellingPointsVisibility?: SellingPointsVisibility;
   pdpBannerEnabled?: boolean;
+  pdpBannerCountdownEnabled?: boolean;
   pdpBannerText?: string | null;
   pdpBannerBackground?: string | null;
   pdpBannerTextColor?: string | null;
@@ -2065,6 +2066,7 @@ export interface CreateProductInput {
   highlightsVisible?: boolean;
   sellingPointsVisibility?: SellingPointsVisibility;
   pdpBannerEnabled?: boolean;
+  pdpBannerCountdownEnabled?: boolean;
   pdpBannerText?: string | null;
   pdpBannerBackground?: string | null;
   pdpBannerTextColor?: string | null;
@@ -3318,6 +3320,14 @@ export const adminApi = {
     adminAuthedFetch<{ updated: number; notFound: number }>(
       "/api/v1/admin/products/bulk-pdp-banner",
       { method: "POST", body: JSON.stringify({ ids, banner }) },
+    ),
+
+  bulkClosePdpBannerCountdown: (
+    ids: string[],
+  ): Promise<{ updated: number; notFound: number }> =>
+    adminAuthedFetch<{ updated: number; notFound: number }>(
+      "/api/v1/admin/products/bulk-pdp-banner",
+      { method: "POST", body: JSON.stringify({ ids, closeCountdown: true }) },
     ),
 
   // --- product reviews (cold-start admin moderation) ----------------------

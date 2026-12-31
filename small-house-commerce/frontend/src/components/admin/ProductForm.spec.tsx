@@ -2014,6 +2014,7 @@ describe("ProductForm PDP banner and selling-point switch", () => {
     const result = serializeFormValue(baseValue({
       sellingPointsVisibility: "HIDE",
       pdpBannerEnabled: true,
+      pdpBannerCountdownEnabled: true,
       pdpBannerText: "  Weekend offer  ",
       pdpBannerBackground: " ",
       pdpBannerTextColor: "#FFFFFF",
@@ -2022,9 +2023,38 @@ describe("ProductForm PDP banner and selling-point switch", () => {
     expect(result.value).toMatchObject({
       sellingPointsVisibility: "HIDE",
       pdpBannerEnabled: true,
+      pdpBannerCountdownEnabled: true,
       pdpBannerText: "Weekend offer",
       pdpBannerBackground: null,
       pdpBannerTextColor: "#FFFFFF",
+    });
+  });
+
+  it("lets the operator toggle the daily countdown independently and previews it", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    renderForm(baseValue({
+      pdpBannerEnabled: true,
+      pdpBannerText: "Weekend offer",
+    }), onSubmit);
+
+    expect(emptyProductFormValue().pdpBannerCountdownEnabled).toBe(false);
+    const toggle = screen.getByRole("checkbox", {
+      name: "显示每日倒计时（每天 23:59 截止）",
+    });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByText(/Ends in 23:59:59/)).toBeNull();
+
+    await user.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(screen.getByText(/Ends in 23:59:59/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "保存草稿" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({
+      pdpBannerEnabled: true,
+      pdpBannerCountdownEnabled: true,
+      pdpBannerText: "Weekend offer",
     });
   });
 

@@ -447,6 +447,32 @@ describe('ProductsService first publish timestamp', () => {
     });
   });
 
+  it('persists the PDP banner countdown switch and defaults new products to off', async () => {
+    const { service, tx, prisma } = createHarness();
+    prisma.category.findUnique = vi.fn(async () => ({ id: 'c1' }));
+
+    await service.update('p1', {
+      pdpBannerCountdownEnabled: true,
+    } as UpdateProductInput);
+    expect(tx.product.update.mock.calls[0][0]).toMatchObject({
+      data: { pdpBannerCountdownEnabled: true },
+    });
+
+    await service.create({
+      name: 'Chair',
+      slug: 'chair',
+      categoryId: 'c1',
+      status: 'DRAFT',
+      solutions: [],
+      detailBlocks: [],
+      variants: [],
+      images: [],
+    } as unknown as Parameters<typeof service.create>[0]);
+    expect(tx.product.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ pdpBannerCountdownEnabled: false }),
+    });
+  });
+
   it('stamps firstPublishedAt on the first DRAFT -> ACTIVE transition', async () => {
     const { service, tx } = createHarness();
 

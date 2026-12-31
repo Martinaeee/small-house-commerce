@@ -163,6 +163,7 @@ model Product {
   // hex strings and the storefront supplies readable defaults when unset.
   sellingPointsVisibility SellingPointsVisibility @default(INHERIT) @map("selling_points_visibility")
   pdpBannerEnabled        Boolean                 @default(false) @map("pdp_banner_enabled")
+  pdpBannerCountdownEnabled Boolean               @default(false) @map("pdp_banner_countdown_enabled")
   pdpBannerText           String?                 @map("pdp_banner_text")
   pdpBannerBackground     String?                 @map("pdp_banner_background")
   pdpBannerTextColor      String?                 @map("pdp_banner_text_color")

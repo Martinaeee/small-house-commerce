@@ -39,6 +39,7 @@ const productCounts = vi.fn();
 const deleteProduct = vi.fn();
 const bulkSetProductStatus = vi.fn();
 const bulkSetPdpBanner = vi.fn();
+const bulkClosePdpBannerCountdown = vi.fn();
 
 vi.mock("@/lib/admin-api", () => ({
   ADMIN_PRODUCT_ATTENTION: [
@@ -57,6 +58,8 @@ vi.mock("@/lib/admin-api", () => ({
     deleteProduct: (...args: unknown[]) => deleteProduct(...args),
     bulkSetProductStatus: (...args: unknown[]) => bulkSetProductStatus(...args),
     bulkSetPdpBanner: (...args: unknown[]) => bulkSetPdpBanner(...args),
+    bulkClosePdpBannerCountdown: (...args: unknown[]) =>
+      bulkClosePdpBannerCountdown(...args),
   },
   formatAmount: (value: unknown) => (value === null || value === undefined ? "—" : `₱${value}`),
 }));
@@ -459,6 +462,21 @@ describe("AdminProductsPage bulk delete", () => {
       text: "Weekend offer", background: "#a85238", textColor: null,
     }));
     expect(await screen.findByText("已更新 1 个商品的活动横幅")).toBeVisible();
+  });
+
+  it("closes promo countdowns on selected products without clearing their banners", async () => {
+    bulkSetPdpBanner.mockClear();
+    bulkClosePdpBannerCountdown.mockReset().mockResolvedValue({ updated: 1, notFound: 0 });
+    const user = userEvent.setup();
+    renderListPage();
+    await screen.findAllByText("Chair");
+    await user.click(screen.getByRole("checkbox", { name: "选择 Chair" }));
+    await user.click(screen.getByRole("button", { name: "活动横幅" }));
+    const dialog = screen.getByRole("dialog", { name: "批量配置活动横幅" });
+    await user.click(within(dialog).getByRole("button", { name: "关闭倒计时" }));
+    await waitFor(() => expect(bulkClosePdpBannerCountdown).toHaveBeenCalledWith(["p1"]));
+    expect(bulkSetPdpBanner).not.toHaveBeenCalled();
+    expect(await screen.findByText("已关闭 1 个商品的优惠倒计时")).toBeVisible();
   });
 
   it("clears banners without requiring copy and keeps API failures visible for retry", async () => {

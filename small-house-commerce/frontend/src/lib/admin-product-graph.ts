@@ -57,6 +57,7 @@ export function deserializeProduct(p: AdminProduct): ProductFormValue {
     highlightsVisible: p.highlightsVisible ?? true,
     sellingPointsVisibility: p.sellingPointsVisibility ?? "INHERIT",
     pdpBannerEnabled: p.pdpBannerEnabled ?? false,
+    pdpBannerCountdownEnabled: p.pdpBannerCountdownEnabled ?? false,
     pdpBannerText: p.pdpBannerText ?? "",
     pdpBannerBackground: p.pdpBannerBackground ?? "",
     pdpBannerTextColor: p.pdpBannerTextColor ?? "",

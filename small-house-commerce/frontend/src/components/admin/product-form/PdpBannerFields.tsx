@@ -46,12 +46,14 @@ export function usePdpBannerHistory(): PdpBannerDraft[] {
   return history;
 }
 
-export function PdpBannerFields({ id, value, onChange, errors = {}, history = [] }: {
+export function PdpBannerFields({ id, value, onChange, errors = {}, history = [], countdownEnabled = false }: {
   id: string;
   value: PdpBannerDraft;
   onChange: (patch: Partial<PdpBannerDraft>) => void;
   errors?: Partial<Record<keyof PdpBannerDraft, string>>;
   history?: PdpBannerDraft[];
+  /** Preview-only flag; the toggle itself lives beside the banner switch. */
+  countdownEnabled?: boolean;
 }) {
   const { t } = useAdminI18n();
   const background = BANNER_HEX_COLOR.test(value.background.trim())
@@ -130,6 +132,7 @@ export function PdpBannerFields({ id, value, onChange, errors = {}, history = []
           <p className="mt-1 break-words rounded-lg px-3 py-2 text-center text-sm font-semibold leading-snug"
             style={{ backgroundColor: background, color: textColor }}>
             {value.text.trim()}
+            {countdownEnabled && " · Ends in 23:59:59"}
           </p>
         </div>
       )}

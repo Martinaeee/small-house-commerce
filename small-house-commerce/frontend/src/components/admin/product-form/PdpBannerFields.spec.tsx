@@ -60,4 +60,29 @@ describe("PdpBannerFields history picker", () => {
 
     expect(screen.queryByRole("combobox")).toBeNull();
   });
+
+  it("shows the daily countdown sample in the preview only when enabled", () => {
+    const { rerender } = render(
+      <AdminI18nProvider>
+        <PdpBannerFields
+          id="pf-pdp-banner"
+          value={{ text: "Weekend offer", background: "#a85238", textColor: "" }}
+          onChange={vi.fn()}
+        />
+      </AdminI18nProvider>,
+    );
+    expect(screen.queryByText(/Ends in 23:59:59/)).toBeNull();
+
+    rerender(
+      <AdminI18nProvider>
+        <PdpBannerFields
+          id="pf-pdp-banner"
+          value={{ text: "Weekend offer", background: "#a85238", textColor: "" }}
+          onChange={vi.fn()}
+          countdownEnabled
+        />
+      </AdminI18nProvider>,
+    );
+    expect(screen.getByText(/Ends in 23:59:59/)).toBeInTheDocument();
+  });
 });

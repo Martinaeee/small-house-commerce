@@ -171,6 +171,8 @@ type BulkOutcome =
       kind: "banner";
       /** True when the batch cleared the banner instead of setting one. */
       cleared: boolean;
+      /** True when the batch only switched off the daily countdown. */
+      countdownClosed: boolean;
       updated: number;
       notFound: number;
       error: string | null;
@@ -630,27 +632,38 @@ function ProductsPageContent() {
     }
   }, [statusAction, selectedOnPage, t]);
 
-  async function submitBanner(clear: boolean) {
+  async function submitBanner(mode: "apply" | "clear" | "closeCountdown") {
     if (bannerPending || !selectedOnPage.length) return;
     const text = banner.text.trim();
     const background = banner.background.trim() || BANNER_DEFAULT_BACKGROUND;
     const textColor = banner.textColor.trim() || null;
-    if (!clear && (!text || text.length > 60)) {
-      setBannerError(t("products_banner_text_required"));
-      return;
-    }
-    if (!clear && (!BANNER_HEX_COLOR.test(background) || (textColor !== null && !BANNER_HEX_COLOR.test(textColor)))) {
-      setBannerError(t("product_err_pdp_banner_color"));
-      return;
+    if (mode === "apply") {
+      if (!text || text.length > 60) {
+        setBannerError(t("products_banner_text_required"));
+        return;
+      }
+      if (!BANNER_HEX_COLOR.test(background) || (textColor !== null && !BANNER_HEX_COLOR.test(textColor))) {
+        setBannerError(t("product_err_pdp_banner_color"));
+        return;
+      }
     }
     setBannerPending(true);
     setBannerError(null);
     try {
-      const result = await adminApi.bulkSetPdpBanner(
-        selectedOnPage.map((row) => row.id),
-        clear ? null : { text, background, textColor },
-      );
-      setBulkResult({ kind: "banner", cleared: clear, ...result, error: null });
+      const ids = selectedOnPage.map((row) => row.id);
+      const result = mode === "closeCountdown"
+        ? await adminApi.bulkClosePdpBannerCountdown(ids)
+        : await adminApi.bulkSetPdpBanner(
+            ids,
+            mode === "clear" ? null : { text, background, textColor },
+          );
+      setBulkResult({
+        kind: "banner",
+        cleared: mode === "clear",
+        countdownClosed: mode === "closeCountdown",
+        ...result,
+        error: null,
+      });
       setBannerOpen(false);
       setSelectedIds(new Set());
       setNonce((n) => n + 1);
@@ -987,7 +1000,7 @@ function ProductsPageContent() {
             <div>
               {bulkResult.kind === "banner" ? (
                 <>
-                  <p className="font-semibold">{t(bulkResult.cleared ? "products_banner_cleared" : "products_banner_updated", { count: bulkResult.updated })}</p>
+                  <p className="font-semibold">{t(bulkResult.countdownClosed ? "products_banner_countdown_closed" : bulkResult.cleared ? "products_banner_cleared" : "products_banner_updated", { count: bulkResult.updated })}</p>
                   {bulkResult.notFound > 0 && <p className="mt-1">{t("products_banner_not_found", { count: bulkResult.notFound })}</p>}
                 </>
               ) : bulkResult.kind === "delete" ? (
@@ -1492,7 +1505,7 @@ function ProductsPageContent() {
 
       <Dialog open={bannerOpen} onClose={() => { if (!bannerPending) setBannerOpen(false); }}
         title={t("products_banner_title")} width="md">
-        <form onSubmit={(event) => { event.preventDefault(); void submitBanner(false); }}>
+        <form onSubmit={(event) => { event.preventDefault(); void submitBanner("apply"); }}>
           <p className="text-sm text-ink-secondary">{t("products_banner_body", { count: selectedOnPage.length })}</p>
           <fieldset disabled={bannerPending}>
             <PdpBannerFields id="bulk-pdp-banner" history={pdpBannerHistory} value={banner} onChange={(patch) => {
@@ -1502,9 +1515,14 @@ function ProductsPageContent() {
           </fieldset>
           {bannerError && <p role="alert" className="mt-3 text-sm text-admin-error">{bannerError}</p>}
           <div className="mt-6 flex flex-wrap items-center gap-3">
-            <Button type="button" variant="text" size="md" disabled={bannerPending} onClick={() => void submitBanner(true)} className="mr-auto">
-              {t("products_banner_clear")}
-            </Button>
+            <div className="mr-auto flex flex-wrap items-center gap-2">
+              <Button type="button" variant="text" size="md" disabled={bannerPending} onClick={() => void submitBanner("clear")}>
+                {t("products_banner_clear")}
+              </Button>
+              <Button type="button" variant="text" size="md" disabled={bannerPending} onClick={() => void submitBanner("closeCountdown")}>
+                {t("products_banner_close_countdown")}
+              </Button>
+            </div>
             <Button type="button" variant="secondary" size="md" disabled={bannerPending} onClick={() => setBannerOpen(false)}>{t("common_back")}</Button>
             <Button type="submit" size="md" disabled={bannerPending} aria-busy={bannerPending}>
               {bannerPending ? t("products_working") : t("products_banner_apply")}

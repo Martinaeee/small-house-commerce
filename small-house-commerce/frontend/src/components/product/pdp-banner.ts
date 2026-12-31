@@ -8,6 +8,8 @@ export interface PdpBannerStyle {
   text: string;
   background: string;
   textColor: string;
+  /** Append the daily 23:59 (Asia/Manila) countdown to the strip. */
+  countdownEnabled: boolean;
 }
 
 /** Campaign red (the site's sale colour) when the editor never picked one. */
@@ -44,7 +46,11 @@ export function readableTextColor(background: string): string {
 export function resolvePdpBanner(
   product: Pick<
     Product,
-    "pdpBannerEnabled" | "pdpBannerText" | "pdpBannerBackground" | "pdpBannerTextColor"
+    | "pdpBannerEnabled"
+    | "pdpBannerCountdownEnabled"
+    | "pdpBannerText"
+    | "pdpBannerBackground"
+    | "pdpBannerTextColor"
   >,
 ): PdpBannerStyle | null {
   const text = product.pdpBannerText?.trim();
@@ -52,5 +58,10 @@ export function resolvePdpBanner(
   const background = product.pdpBannerBackground?.trim() || PDP_BANNER_DEFAULT_BACKGROUND;
   const textColor =
     product.pdpBannerTextColor?.trim() || readableTextColor(background);
-  return { text, background, textColor };
+  return {
+    text,
+    background,
+    textColor,
+    countdownEnabled: product.pdpBannerCountdownEnabled === true,
+  };
 }
