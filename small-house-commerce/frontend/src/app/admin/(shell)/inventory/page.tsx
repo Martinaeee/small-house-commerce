@@ -22,7 +22,6 @@ import { PageHeader } from "@/components/admin/PageHeader";
 import { Pagination } from "@/components/admin/Pagination";
 import { TableSkeleton } from "@/components/admin/Skeleton";
 import { Button } from "@/components/ui/Button";
-import { PlaceholderImage } from "@/components/ui/PlaceholderImage";
 import { optimizedUploadImage } from "@/lib/image-url";
 import {
   adminApi,
@@ -81,6 +80,9 @@ interface SkuRow {
   openPlanQuantity: number;
   activeQuotaRemaining: number;
   stockPlans: AdminStockPlan[];
+  /** Variant-level card cover, so indented SKU rows can show their own image. */
+  variantCoverUrl: string | null;
+  variantCoverAlt: string | null;
 }
 
 const STAGE_LABELS: Record<SalesStage, string> = {
@@ -149,6 +151,8 @@ function flattenProducts(products: AdminProduct[]): SkuRow[] {
         openPlanQuantity: variant.sku.openPlanQuantity ?? 0,
         activeQuotaRemaining: variant.sku.activeQuotaRemaining ?? 0,
         stockPlans: variant.sku.stockPlans ?? [],
+        variantCoverUrl: variant.cardMedia?.cover?.url ?? null,
+        variantCoverAlt: variant.cardMedia?.cover?.altText ?? null,
       });
     }
   }
@@ -163,27 +167,69 @@ function signedQty(n: number): string {
   return n > 0 ? `+${n}` : `−${Math.abs(n)}`;
 }
 
-function InventoryThumbnail({ product }: { product: AdminProduct }) {
-  const image = product.images.find((item) => item.type === "IMAGE" && !item.isScene)
-    ?? product.images.find((item) => item.type === "IMAGE");
-  const src = image ? optimizedUploadImage(image.url, 96) : null;
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+/**
+ * Same cover rule as the admin products list / storefront card: the default
+ * variant's cover, then the first variant with a cover, then the shared
+ * product gallery (skipping scene shots). Products whose media lives only on
+ * variants therefore still get a thumbnail here.
+ */
+function productThumbnail(
+  product: AdminProduct,
+): { url: string; altText: string | null } | null {
+  const preferred =
+    product.variants.find(
+      (variant) => variant.id === product.defaultDisplayVariantId,
+    ) ?? product.variants[0];
+  const cover =
+    preferred?.cardMedia?.cover ??
+    product.variants.find((variant) => variant.cardMedia?.cover)?.cardMedia?.cover;
+  if (cover) return { url: cover.url, altText: cover.altText };
+  const image =
+    product.images.find((item) => item.type === "IMAGE" && !item.isScene) ??
+    product.images.find((item) => item.type === "IMAGE");
+  return image ? { url: image.url, altText: image.altText } : null;
+}
 
-  return src && src !== failedSrc ? (
+function InventoryThumbnail({
+  product,
+  src,
+  alt,
+  size = "md",
+}: {
+  product?: AdminProduct;
+  src?: string | null;
+  alt?: string;
+  size?: "md" | "sm";
+}) {
+  const resolved = src ?? (product ? productThumbnail(product)?.url ?? null : null);
+  const resolvedAlt = alt ?? product?.name ?? "";
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const px = size === "sm" ? 36 : 44;
+  const box =
+    size === "sm"
+      ? "h-9 w-9 rounded-md text-xs"
+      : "h-11 w-11 rounded-lg text-sm";
+
+  return resolved && resolved !== failedSrc ? (
     // eslint-disable-next-line @next/next/no-img-element -- admin thumbnail using the existing upload optimizer.
     <img
-      src={src}
-      alt={product.name}
-      width={44}
-      height={44}
+      src={optimizedUploadImage(resolved, size === "sm" ? 72 : 96)}
+      alt={resolvedAlt}
+      width={px}
+      height={px}
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"
-      onError={() => setFailedSrc(src)}
-      className="h-11 w-11 shrink-0 rounded-lg border border-border object-cover"
+      onError={() => setFailedSrc(resolved)}
+      className={`${box} shrink-0 border border-border object-cover`}
     />
   ) : (
-    <PlaceholderImage label="" className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-border" />
+    <span
+      aria-hidden
+      className={`flex ${box} shrink-0 items-center justify-center border border-border bg-admin-surface-secondary font-semibold uppercase text-ink-muted`}
+    >
+      {(resolvedAlt.trim()[0] ?? "?").toUpperCase()}
+    </span>
   );
 }
 
@@ -195,6 +241,7 @@ function InventorySkuRow({
   busy,
   selectable,
   selected,
+  indented = false,
   onToggleSelect,
   onAdjust,
   onStage,
@@ -207,6 +254,7 @@ function InventorySkuRow({
   busy: boolean;
   selectable: boolean;
   selected: boolean;
+  indented?: boolean;
   onToggleSelect: (skuId: string) => void;
   onAdjust: (row: SkuRow) => void;
   onStage: (row: SkuRow) => void;
@@ -244,7 +292,22 @@ function InventorySkuRow({
         />
       </td>
       <td className="px-4 py-3 text-ink">
-        {product ? (
+        {indented ? (
+          <div className="flex items-center gap-3 pl-6">
+            <span aria-hidden className="h-8 w-px shrink-0 bg-border" />
+            <InventoryThumbnail
+              product={product}
+              src={row.variantCoverUrl ?? undefined}
+              alt={
+                row.variantCoverUrl
+                  ? row.variantCoverAlt ?? row.variantName
+                  : undefined
+              }
+              size="sm"
+            />
+            <div className="min-w-0 font-medium">{row.variantName}</div>
+          </div>
+        ) : product ? (
           <div className="flex items-center gap-3">
             <InventoryThumbnail product={product} />
             <div className="min-w-0">
@@ -1220,6 +1283,34 @@ function InventoryPageContent() {
                 const groupSomeSelected = groupSelectableIds.some((id) =>
                   selectedSkuIds.has(id),
                 );
+                const nonBundleRows = group.rows.filter((row) => !row.isBundle);
+                const boundCount = group.rows.filter((row) => row.qianyiSkuCode).length;
+                const priceNumbers = group.rows
+                  .map((row) => (row.price === null ? null : Number(row.price)))
+                  .filter((value): value is number => value !== null && Number.isFinite(value));
+                const minPrice = priceNumbers.length > 0 ? Math.min(...priceNumbers) : null;
+                const maxPrice = priceNumbers.length > 0 ? Math.max(...priceNumbers) : null;
+                const priceLabel =
+                  minPrice === null || maxPrice === null
+                    ? "—"
+                    : minPrice === maxPrice
+                      ? formatAmount(minPrice)
+                      : `${formatAmount(minPrice)} – ${formatAmount(maxPrice)}`;
+                const stageCounts = (Object.keys(STAGE_LABELS) as SalesStage[])
+                  .map((stage) => ({
+                    stage,
+                    count: group.rows.filter((row) => row.salesStage === stage).length,
+                  }))
+                  .filter((entry) => entry.count > 0);
+                const realAvailableTotal = nonBundleRows.reduce((sum, row) => sum + row.available, 0);
+                const openPlanTotal = nonBundleRows.reduce((sum, row) => sum + row.openPlanQuantity, 0);
+                const waitingTotal = nonBundleRows.reduce((sum, row) => sum + row.activeQuotaRemaining, 0);
+                const sellableTotal = nonBundleRows.reduce((sum, row) => sum + row.sellable, 0);
+                const toggleExpanded = () =>
+                  setExpandedProducts((previous) => ({
+                    ...previous,
+                    [expansionKey]: !expanded,
+                  }));
 
                 return (
                   <Fragment key={product.id}>
@@ -1246,17 +1337,14 @@ function InventoryPageContent() {
                               />
                             ) : null}
                           </td>
-                          <td colSpan={10} className="p-0">
+                          <td className="px-4 py-3">
                             <button
                               type="button"
                               aria-label={`${expanded ? "Collapse" : "Expand"} variants for ${product.name}`}
                               aria-expanded={expanded}
                               aria-controls={variantsId}
-                              onClick={() => setExpandedProducts((previous) => ({
-                                ...previous,
-                                [expansionKey]: !expanded,
-                              }))}
-                              className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-admin-surface-secondary focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cta"
+                              onClick={toggleExpanded}
+                              className="flex w-full items-center gap-3 rounded-lg text-left hover:bg-admin-surface-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-cta"
                             >
                               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true" className={`h-4 w-4 shrink-0 text-ink-muted ${expanded ? "rotate-90" : ""}`}>
                                 <path d="m6 3 5 5-5 5" />
@@ -1268,7 +1356,81 @@ function InventoryPageContent() {
                                   {group.rows.length < group.variantCount ? `${group.rows.length} of ` : ""}{group.variantCount} variants
                                 </span>
                               </span>
-                              <Badge value={product.status} tone={product.status === "ACTIVE" ? "green" : undefined} />
+                            </button>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-muted">
+                            {group.rows.length} 个 SKU
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-ink-secondary">
+                            {priceLabel}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge value={product.status} tone={product.status === "ACTIVE" ? "green" : undefined} />
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-xs">
+                            {boundCount === 0 ? (
+                              <a href="/admin/settings/qianyi" className="font-medium text-cta hover:underline">
+                                去绑定
+                              </a>
+                            ) : (
+                              <span className="text-ink-secondary">
+                                已绑 {boundCount}/{group.rows.length}
+                              </span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {stageCounts.map(({ stage, count }) => (
+                                <Badge
+                                  key={stage}
+                                  value={count > 1 ? `${STAGE_LABELS[stage]} ×${count}` : STAGE_LABELS[stage]}
+                                  tone={STAGE_TONES[stage]}
+                                />
+                              ))}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            {nonBundleRows.length === 0 ? (
+                              <span className="text-ink-muted">—</span>
+                            ) : (
+                              <div className="flex items-baseline gap-1.5">
+                                <strong className="text-base font-semibold tabular-nums text-ink">
+                                  {realAvailableTotal}
+                                </strong>
+                                <span className="text-xs text-ink-secondary">Available</span>
+                              </div>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-secondary">
+                            {nonBundleRows.length === 0 ? (
+                              "—"
+                            ) : (
+                              <>
+                                <div>在途 {openPlanTotal}</div>
+                                <div>待货订单 {waitingTotal}</div>
+                              </>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            {nonBundleRows.length === 0 ? (
+                              <span className="text-ink-muted">—</span>
+                            ) : (
+                              <span
+                                className={`text-base font-semibold tabular-nums ${
+                                  sellableTotal <= 0 ? "text-admin-error" : "text-ink"
+                                }`}
+                              >
+                                {sellableTotal}
+                              </span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={toggleExpanded}
+                              className="text-sm font-semibold text-cta hover:underline"
+                            >
+                              {expanded ? "收起 SKU" : "展开 SKU"}
                             </button>
                           </td>
                         </tr>
@@ -1279,7 +1441,8 @@ function InventoryPageContent() {
                         <InventorySkuRow
                           key={`${row.variantId}-${row.skuId}`}
                           row={row}
-                          product={singleVariant ? product : undefined}
+                          product={product}
+                          indented={!singleVariant}
                           stock={sessionStock[row.skuId] ?? row}
                           canAdjust={canAdjust}
                           selectable={canAdjust && !row.isBundle}

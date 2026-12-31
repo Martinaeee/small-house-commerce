@@ -203,6 +203,60 @@ describe("Grouped inventory", () => {
     expect(screen.getByRole("button", { name: "Expand variants for Dining furniture" })).toBeEnabled();
   });
 
+  it("falls back to the variant card cover when the product has no shared gallery", async () => {
+    showProducts([{
+      ...singleProduct,
+      images: [],
+      variants: [{
+        ...singleProduct.variants[0],
+        cardMedia: {
+          cover: { type: "IMAGE", url: "/uploads/catalog/2026/cover.webp", altText: "Oak cover" },
+          hover: null,
+        },
+      }],
+    }]);
+    renderPage();
+    const image = await screen.findByRole("img", { name: "Side table" });
+    expect(image).toHaveAttribute(
+      "src",
+      "/_next/image?url=%2Fuploads%2Fcatalog%2F2026%2Fcover.webp&w=96&q=75",
+    );
+  });
+
+  it("summarises a collapsed multi-variant product across the table columns", async () => {
+    showProducts([{
+      ...product,
+      variants: [
+        {
+          ...product.variants[0],
+          cardMedia: {
+            cover: { type: "IMAGE", url: "/uploads/catalog/2026/set.webp", altText: "Set cover" },
+            hover: null,
+          },
+          sku: { ...product.variants[0]!.sku!, price: "2499", salesStage: "TRIAL", trialOrderLimit: 100, sellableInventory: 100, availableInventory: 0 },
+        },
+        {
+          ...product.variants[1],
+          cardMedia: {
+            cover: { type: "IMAGE", url: "/uploads/catalog/2026/chair.webp", altText: "Chair cover" },
+            hover: null,
+          },
+          sku: { ...product.variants[1]!.sku!, price: "1999", salesStage: "ON_SALE", sellableInventory: 6, availableInventory: 6 },
+        },
+      ],
+    }]);
+    renderPage();
+    const headerRow = (await screen.findByRole("button", { name: "Expand variants for Dining furniture" })).closest("tr")!;
+    expect(within(headerRow).getByText("2 个 SKU")).toBeVisible();
+    expect(within(headerRow).getByText("₱1,999.00 – ₱2,499.00")).toBeVisible();
+    expect(within(headerRow).getByText("测品")).toBeVisible();
+    expect(within(headerRow).getByText("正式销售")).toBeVisible();
+    expect(within(headerRow).getByText("6", { selector: "strong" })).toBeVisible();
+    // Bundle rows are excluded from the aggregate stock / sellable figures.
+    expect(within(headerRow).getAllByText("6")).toHaveLength(2);
+    expect(within(headerRow).getByRole("button", { name: "展开 SKU" })).toBeVisible();
+  });
+
   it("makes available stock the emphasized quantity, not physical on-hand stock", async () => {
     showProducts([singleProduct]);
     renderPage();
