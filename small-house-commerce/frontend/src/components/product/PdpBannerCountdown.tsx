@@ -19,18 +19,113 @@ export function philippinesDailyCountdownSeconds(nowMs: number): number {
   return Math.min(MAX_DAY_SECONDS, Math.max(0, seconds));
 }
 
-export function formatCountdownHms(totalSeconds: number): string {
+function splitHms(totalSeconds: number): {
+  hours: number;
+  minutes: number;
+  seconds: number;
+} {
   const seconds = Math.min(MAX_DAY_SECONDS, Math.max(0, Math.floor(totalSeconds)));
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = seconds % 60;
-  return [hours, minutes, secs]
+  return {
+    hours: Math.floor(seconds / 3600),
+    minutes: Math.floor((seconds % 3600) / 60),
+    seconds: seconds % 60,
+  };
+}
+
+export function philippinesDailyCountdownParts(nowMs: number): {
+  hours: number;
+  minutes: number;
+  seconds: number;
+} {
+  return splitHms(philippinesDailyCountdownSeconds(nowMs));
+}
+
+export function formatCountdownHms(totalSeconds: number): string {
+  const parts = splitHms(totalSeconds);
+  return [parts.hours, parts.minutes, parts.seconds]
     .map((part) => String(part).padStart(2, "0"))
     .join(":");
 }
 
 export function formatPhilippinesDailyCountdown(nowMs: number): string {
   return formatCountdownHms(philippinesDailyCountdownSeconds(nowMs));
+}
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function ClockGlyph(): ReactElement {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox="0 0 24 24"
+      className="h-[1.1em] w-[1.1em] shrink-0 opacity-90"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7.5V12l3 2" />
+    </svg>
+  );
+}
+
+function CountdownBox({
+  unit,
+  value,
+}: {
+  unit: "h" | "m" | "s";
+  value: string;
+}): ReactElement {
+  return (
+    <span
+      data-countdown-unit={unit}
+      className="inline-flex h-[1.4em] min-w-[1.55em] items-center justify-center rounded-[0.25em] px-[0.2em] text-[0.95em] font-bold leading-none"
+      style={{ backgroundColor: "rgba(0, 0, 0, 0.22)" }}
+    >
+      {value}
+    </span>
+  );
+}
+
+/**
+ * Domestic e-commerce style countdown badge: a small clock glyph followed by
+ * three boxed HH:MM:SS units, without any "Ends in" wording. Inherits the
+ * banner's text colour; boxes darken whatever banner background is authored.
+ */
+export function PdpBannerCountdownBadge({
+  hours,
+  minutes,
+  seconds,
+}: {
+  hours: number;
+  minutes: number;
+  seconds: number;
+}): ReactElement {
+  return (
+    <span
+      data-testid="pdp-banner-countdown"
+      role="timer"
+      aria-live="off"
+      aria-label="Daily offer countdown"
+      className="ml-1.5 inline-flex items-center gap-1 whitespace-nowrap align-middle tabular-nums"
+    >
+      <ClockGlyph />
+      <CountdownBox unit="h" value={twoDigits(hours)} />
+      <span aria-hidden="true" className="font-bold leading-none opacity-80">
+        :
+      </span>
+      <CountdownBox unit="m" value={twoDigits(minutes)} />
+      <span aria-hidden="true" className="font-bold leading-none opacity-80">
+        :
+      </span>
+      <CountdownBox unit="s" value={twoDigits(seconds)} />
+    </span>
+  );
 }
 
 function subscribeToSecond(onChange: () => void): () => void {
@@ -66,15 +161,6 @@ export function PdpBannerCountdown(): ReactElement | null {
     serverSecond,
   );
   if (second === null) return null;
-  return (
-    <span
-      data-testid="pdp-banner-countdown"
-      role="timer"
-      aria-live="off"
-      className="whitespace-nowrap tabular-nums"
-    >
-      {" · Ends in "}
-      {formatPhilippinesDailyCountdown(second * 1000)}
-    </span>
-  );
+  const parts = philippinesDailyCountdownParts(second * 1000);
+  return <PdpBannerCountdownBadge {...parts} />;
 }

@@ -71,7 +71,7 @@ describe("PdpBannerFields history picker", () => {
         />
       </AdminI18nProvider>,
     );
-    expect(screen.queryByText(/Ends in 23:59:59/)).toBeNull();
+    expect(screen.queryByTestId("pdp-banner-countdown")).toBeNull();
 
     rerender(
       <AdminI18nProvider>
@@ -83,6 +83,9 @@ describe("PdpBannerFields history picker", () => {
         />
       </AdminI18nProvider>,
     );
-    expect(screen.getByText(/Ends in 23:59:59/)).toBeInTheDocument();
+    const timer = screen.getByTestId("pdp-banner-countdown");
+    expect(timer.querySelector("svg")).toBeTruthy();
+    expect(timer.querySelectorAll("[data-countdown-unit]")).toHaveLength(3);
+    expect(timer.textContent).not.toMatch(/ends in/i);
   });
 });

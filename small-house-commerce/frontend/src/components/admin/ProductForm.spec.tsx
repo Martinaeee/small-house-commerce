@@ -2043,11 +2043,12 @@ describe("ProductForm PDP banner and selling-point switch", () => {
       name: "显示每日倒计时（每天 23:59 截止）",
     });
     expect(toggle).not.toBeChecked();
-    expect(screen.queryByText(/Ends in 23:59:59/)).toBeNull();
+    expect(screen.queryByTestId("pdp-banner-countdown")).toBeNull();
 
     await user.click(toggle);
     expect(toggle).toBeChecked();
-    expect(screen.getByText(/Ends in 23:59:59/)).toBeInTheDocument();
+    expect(screen.getByTestId("pdp-banner-countdown")).toBeInTheDocument();
+    expect(screen.queryByText(/ends in/i)).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "保存草稿" }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));

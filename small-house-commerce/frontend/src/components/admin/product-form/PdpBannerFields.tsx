@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Field, Select, TextInput } from "@/components/admin/Field";
 import { readableTextColor } from "@/components/product/pdp-banner";
+import { PdpBannerCountdownBadge } from "@/components/product/PdpBannerCountdown";
 import { adminApi } from "@/lib/admin-api";
 import { useAdminI18n } from "@/lib/admin-i18n";
 
@@ -132,7 +133,9 @@ export function PdpBannerFields({ id, value, onChange, errors = {}, history = []
           <p className="mt-1 break-words rounded-lg px-3 py-2 text-center text-sm font-semibold leading-snug"
             style={{ backgroundColor: background, color: textColor }}>
             {value.text.trim()}
-            {countdownEnabled && " · Ends in 23:59:59"}
+            {countdownEnabled && (
+              <PdpBannerCountdownBadge hours={23} minutes={59} seconds={59} />
+            )}
           </p>
         </div>
       )}

@@ -481,7 +481,9 @@ describe("AdminProductsPage bulk delete", () => {
     await user.type(within(dialog).getByRole("textbox", { name: "横幅文案" }), "Weekend offer");
     await user.click(countdownSwitch);
     expect(countdownSwitch).toHaveAttribute("aria-checked", "true");
-    expect(within(dialog).getByText(/Ends in 23:59:59/)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("pdp-banner-countdown")).toBeInTheDocument();
+    expect(within(dialog).getByTestId("pdp-banner-countdown").textContent)
+      .not.toMatch(/ends in/i);
     await user.click(within(dialog).getByRole("button", { name: "应用横幅" }));
 
     await waitFor(() => expect(bulkSetPdpBanner).toHaveBeenCalledWith(["p1"], {

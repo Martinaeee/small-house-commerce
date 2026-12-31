@@ -49,33 +49,50 @@ describe("PdpBannerCountdown", () => {
   });
 
   it("renders no time-dependent markup during server rendering", () => {
-    expect(renderToString(<PdpBannerCountdown />)).not.toContain("Ends in");
+    expect(renderToString(<PdpBannerCountdown />)).not.toContain("pdp-banner-countdown");
+  });
+
+  it("renders a clock glyph and three boxed units without Ends in wording", () => {
+    render(<PdpBannerCountdown />);
+    const timer = screen.getByTestId("pdp-banner-countdown");
+    expect(timer.querySelector("svg")).toBeTruthy();
+    expect(timer.querySelectorAll("[data-countdown-unit]")).toHaveLength(3);
+    expect(timer.textContent).not.toMatch(/ends in/i);
+    expect(countdownDigits()).toBe("23:59:59");
   });
 
   it("ticks every second and resets to the next Manila day at midnight", () => {
     render(<PdpBannerCountdown />);
-    const timer = screen.getByTestId("pdp-banner-countdown");
-    expect(timer).toHaveTextContent("· Ends in 23:59:59");
+    expect(countdownDigits()).toBe("23:59:59");
 
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(timer).toHaveTextContent("· Ends in 23:59:58");
+    expect(countdownDigits()).toBe("23:59:58");
 
     vi.setSystemTime(new Date("2026-12-31T15:59:57.000Z"));
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(timer).toHaveTextContent("· Ends in 00:00:01");
+    expect(countdownDigits()).toBe("00:00:01");
 
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(timer).toHaveTextContent("· Ends in 00:00:00");
+    expect(countdownDigits()).toBe("00:00:00");
 
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(timer).toHaveTextContent("· Ends in 23:59:59");
+    expect(countdownDigits()).toBe("23:59:59");
   });
 });
+
+function countdownDigits(): string {
+  const timer = screen.getByTestId("pdp-banner-countdown");
+  return (["h", "m", "s"] as const)
+    .map((unit) =>
+      timer.querySelector(`[data-countdown-unit="${unit}"]`)?.textContent,
+    )
+    .join(":");
+}
