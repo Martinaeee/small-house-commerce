@@ -83,8 +83,6 @@ export async function PdpView({
             hideSellingPoints={settings.hideSellingPoints}
           />
 
-          <PdpQuickRecommendations currentProduct={product} fallback={related} />
-
           <PdpSectionNavGate product={product} hasDetails={hasDetails} />
 
           <section className="mt-6 flex flex-col gap-8">
@@ -99,6 +97,9 @@ export async function PdpView({
               <TrustBar />
             </div>
           </section>
+
+          {/* Phone-only quick-add strip lives after the reviews block now. */}
+          <PdpQuickRecommendations currentProduct={product} fallback={related} />
         </PdpPurchaseProvider>
       </Suspense>
 
