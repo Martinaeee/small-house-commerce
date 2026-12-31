@@ -266,9 +266,11 @@ describe("AdminProductsPage localization", () => {
   });
 
   it("renders translated status badges and filter options while the values stay wire enums", async () => {
+    const user = userEvent.setup();
     renderListPage();
 
     expect((await screen.findAllByText("Chair")).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "筛选" }));
     // The DRAFT row badge and the filter option both render 草稿; nothing
     // shows the raw enum anymore.
     expect(screen.getAllByText("草稿").length).toBeGreaterThanOrEqual(2);
@@ -317,13 +319,14 @@ describe("AdminProductsPage localization", () => {
     expect(screen.getAllByText("1 个 SKU").length).toBeGreaterThan(0);
   });
 
-  it("orders compact status and attention controls before filters and the table", async () => {
+  it("collapses filters into a top-right popover button above the table", async () => {
+    const user = userEvent.setup();
     const view = renderListPage();
     await screen.findAllByText("Chair");
 
     const statusSummary = screen.getByRole("region", { name: "商品状态统计" });
     const attentionSummary = screen.getByRole("region", { name: "需要处理" });
-    const filters = screen.getByRole("region", { name: "商品筛选" });
+    const toggle = screen.getByRole("button", { name: "筛选" });
     const table = screen.getByRole("table", { name: "商品" });
 
     expect(
@@ -331,12 +334,29 @@ describe("AdminProductsPage localization", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      attentionSummary.compareDocumentPosition(filters) &
+      attentionSummary.compareDocumentPosition(table) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    // The old always-on filter card row is gone; controls wait behind the
+    // compact top-right button in the page header actions.
+    expect(screen.queryByRole("region", { name: "商品筛选" })).toBeNull();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      toggle.closest('[data-page-header="actions"]'),
+    ).not.toBeNull();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const filters = screen.getByRole("region", { name: "商品筛选" });
+    expect(within(filters).getByLabelText("搜索")).toBeInTheDocument();
+    expect(within(filters).getByLabelText("状态")).toBeInTheDocument();
+    expect(within(filters).getByLabelText("分类")).toBeInTheDocument();
     expect(
       filters.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: "商品筛选" })).toBeNull();
     expect(view.container.querySelector(".max-w-\\[1200px\\]")).toBeNull();
   });
 

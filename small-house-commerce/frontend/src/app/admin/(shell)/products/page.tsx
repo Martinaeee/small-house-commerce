@@ -224,6 +224,9 @@ function ProductsPageContent() {
     Math.max(1, Number.parseInt(searchParams.get("page") ?? "", 10)) || 1;
 
   const filtersActive = Boolean(search || status || categoryId || attention);
+  const activeFilterCount = [search, status, categoryId, attention].filter(
+    Boolean,
+  ).length;
 
   // Blocked-delete page alert (kept across refetch); declared before the
   // URL-filter callbacks so they can clear it when filters change.
@@ -247,6 +250,10 @@ function ProductsPageContent() {
   const [bannerError, setBannerError] = useState<string | null>(null);
   // Read-only peek at one product; never a second editing surface.
   const [quickView, setQuickView] = useState<AdminProduct | null>(null);
+  // Filters live in a compact popover from the header's top-right corner;
+  // closed by default so the list stays the first thing on the page.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersPopoverRef = useRef<HTMLDivElement>(null);
 
   const patchParams = useCallback(
     (patch: Record<string, string | null>) => {
@@ -289,8 +296,31 @@ function ProductsPageContent() {
   const clearFilters = useCallback(() => {
     setSearchInput("");
     setDeleteError(null);
+    setFiltersOpen(false);
     router.replace(pathname, { scroll: false });
   }, [pathname, router]);
+
+  // Dismiss the filter popover on outside click or Escape, like any menu.
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        filtersPopoverRef.current &&
+        !filtersPopoverRef.current.contains(event.target as Node)
+      ) {
+        setFiltersOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFiltersOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [filtersOpen]);
 
   // --- categories (tree -> flat filter options + id/name map) ---------------
 
@@ -724,6 +754,119 @@ function ProductsPageContent() {
         subtitle={t("products_subtitle")}
         actions={
           <>
+            <div ref={filtersPopoverRef} className="relative">
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                aria-controls="products-filters-panel"
+                onClick={() => setFiltersOpen((open) => !open)}
+                className={`flex h-10 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold transition-colors ${
+                  filtersOpen || filtersActive
+                    ? "border-primary text-cta"
+                    : "border-border bg-admin-surface-secondary text-ink-secondary hover:border-primary hover:text-cta"
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden
+                  className="h-4 w-4"
+                >
+                  <path
+                    d="M4 6h16M7 12h10M10 18h4"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                {t("products_filters_toggle")}
+                {activeFilterCount > 0 ? (
+                  <span className="rounded-full bg-primary-light/50 px-1.5 py-0.5 text-xs font-semibold text-cta">
+                    {activeFilterCount}
+                  </span>
+                ) : null}
+              </button>
+              {filtersOpen ? (
+                <section
+                  id="products-filters-panel"
+                  aria-label={t("products_filters_aria")}
+                  className="absolute left-0 z-30 mt-2 w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-border bg-card p-4 text-left shadow-xl sm:left-auto sm:right-0"
+                >
+                  <div className="flex flex-col gap-3">
+                    <Field
+                      label={t("products_search_label")}
+                      htmlFor="products-search"
+                    >
+                      <TextInput
+                        id="products-search"
+                        type="search"
+                        placeholder={t("products_search_placeholder")}
+                        value={searchInput}
+                        onChange={(e) => setSearchInput(e.target.value)}
+                      />
+                    </Field>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field
+                        label={t("products_status_label")}
+                        htmlFor="products-status"
+                      >
+                        <Select
+                          id="products-status"
+                          value={status}
+                          onChange={(e) =>
+                            patchParams({
+                              status: e.target.value || null,
+                              page: null,
+                            })
+                          }
+                        >
+                          <option value="">{t("products_status_all")}</option>
+                          {PRODUCT_STATUSES.map((value) => (
+                            <option key={value} value={value}>
+                              {t(STATUS_LABEL_KEYS[value])}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                      <Field
+                        label={t("products_category_label")}
+                        htmlFor="products-category"
+                      >
+                        <Select
+                          id="products-category"
+                          value={categoryId}
+                          onChange={(e) =>
+                            patchParams({
+                              categoryId: e.target.value || null,
+                              page: null,
+                            })
+                          }
+                        >
+                          <option value="">{t("products_category_all")}</option>
+                          {flatCategories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {"\u00a0\u00a0".repeat(cat.depth)}
+                              {cat.depth > 0 ? "– " : ""}
+                              {cat.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    </div>
+                    <div className="flex justify-end">
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        onClick={clearFilters}
+                        disabled={!filtersActive && searchInput === ""}
+                      >
+                        {t("products_clear_filters")}
+                      </Button>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
+            </div>
             <details className="relative">
               <summary className="flex h-10 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-border bg-admin-surface-secondary px-3 text-sm font-semibold text-ink-secondary hover:border-primary hover:text-cta">
                 <span aria-hidden>?</span>
@@ -839,75 +982,6 @@ function ProductsPageContent() {
           })}
         </section>
       ) : null}
-
-      {/* Search and categorical filters follow status and attention scope. */}
-      <section
-        aria-label={t("products_filters_aria")}
-        className="mt-4 rounded-xl border border-border bg-card p-4"
-      >
-        <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end">
-          <div className="md:min-w-[220px] md:flex-1">
-            <Field label={t("products_search_label")} htmlFor="products-search">
-              <TextInput
-                id="products-search"
-                type="search"
-                placeholder={t("products_search_placeholder")}
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-              />
-            </Field>
-          </div>
-          <div className="md:w-44">
-            <Field label={t("products_status_label")} htmlFor="products-status">
-              <Select
-                id="products-status"
-                value={status}
-                onChange={(e) =>
-                  patchParams({ status: e.target.value || null, page: null })
-                }
-              >
-                <option value="">{t("products_status_all")}</option>
-                {PRODUCT_STATUSES.map((value) => (
-                  <option key={value} value={value}>
-                    {t(STATUS_LABEL_KEYS[value])}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
-          <div className="md:min-w-[220px] md:flex-1">
-            <Field label={t("products_category_label")} htmlFor="products-category">
-              <Select
-                id="products-category"
-                value={categoryId}
-                onChange={(e) =>
-                  patchParams({
-                    categoryId: e.target.value || null,
-                    page: null,
-                  })
-                }
-              >
-                <option value="">{t("products_category_all")}</option>
-                {flatCategories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {"  ".repeat(cat.depth)}
-                    {cat.depth > 0 ? "– " : ""}
-                    {cat.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
-          <Button
-            variant="secondary"
-            size="md"
-            onClick={clearFilters}
-            disabled={!filtersActive && searchInput === ""}
-          >
-            {t("products_clear_filters")}
-          </Button>
-        </div>
-      </section>
 
       {/* Active filters stay visible with a one-click clear, so a filtered list
           can never look like "the catalogue only has these rows". */}

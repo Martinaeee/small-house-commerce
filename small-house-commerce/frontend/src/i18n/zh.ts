@@ -2583,6 +2583,7 @@ export const zh = {
   products_status_summary_aria: "商品状态统计",
   products_attention_aria: "需要处理",
   products_filters_aria: "商品筛选",
+  products_filters_toggle: "筛选",
   products_legend_status:
     "草稿：前台完全看不到，可先保存预览链接检查；上架：前台可搜索、可下单；下架：前台隐藏，数据保留。",
   products_legend_inventory:

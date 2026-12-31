@@ -2636,6 +2636,7 @@ export const en: Record<ZhKey, string> = {
   products_status_summary_aria: "Product status summary",
   products_attention_aria: "Needs attention",
   products_filters_aria: "Product filters",
+  products_filters_toggle: "Filters",
   products_legend_status:
     "Draft: invisible on the storefront, save first and check the preview link; Active: searchable and purchasable; Disabled: hidden but kept.",
   products_legend_inventory:
