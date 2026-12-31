@@ -170,22 +170,53 @@ describe("AdminProductsPage localization", () => {
 
   afterEach(cleanup);
 
-  it("keeps SKUs collapsed by default and reveals them from the expand button", async () => {
+  it("keeps SKUs collapsed by default and reveals them from the product SKU button", async () => {
     const user = userEvent.setup();
     renderListPage();
 
     expect(await screen.findAllByText("Chair")).not.toHaveLength(0);
-    // Collapsed: the row reads as one main product, no SKU code yet.
-    expect(screen.queryByText("SH-1")).toBeNull();
-    const toggle = screen.getByRole("button", { name: "查看 SKU（1）" });
+    // Collapsed: the SKU cell shows the product SKU, and the sub-table is absent.
+    const toggle = screen.getByRole("button", { name: "SH-1" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.getElementById("product-skus-panel-p1")).toBeNull();
 
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("SH-1")).toBeInTheDocument();
+    const panel = document.getElementById("product-skus-panel-p1")!;
+    expect(within(panel).getByText("SH-1")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "收起 SKU（1）" }));
-    expect(screen.queryByText("SH-1")).toBeNull();
+    await user.click(toggle);
+    expect(document.getElementById("product-skus-panel-p1")).toBeNull();
+  });
+
+  it("shows the shared product SKU prefix (TB003) in the SKU column and expands on click", async () => {
+    const user = userEvent.setup();
+    const variant = ROW.variants[0]!;
+    const sku = variant.sku!;
+    listProducts.mockResolvedValueOnce({
+      items: [
+        {
+          ...ROW,
+          variants: [
+            { ...variant, id: "v1", sku: { ...sku, id: "s1", skuCode: "TB003-White" } },
+            { ...variant, id: "v2", sku: { ...sku, id: "s2", skuCode: "TB003-Beige" } },
+            { ...variant, id: "v3", sku: { ...sku, id: "s3", skuCode: "TB003-Black" } },
+          ],
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    } as never);
+    renderListPage();
+
+    const toggle = await screen.findByRole("button", { name: "TB003" });
+    expect(screen.queryByText(/查看 SKU/)).toBeNull();
+    await user.click(toggle);
+    const panel = document.getElementById("product-skus-panel-p1")!;
+    expect(within(panel).getByText("TB003-White")).toBeInTheDocument();
+    expect(within(panel).getByText("TB003-Beige")).toBeInTheDocument();
+    expect(within(panel).getByText("TB003-Black")).toBeInTheDocument();
   });
 
   it("lists every SKU code in the expanded sub-table with the 千易SKU column only when bound", async () => {
@@ -197,9 +228,9 @@ describe("AdminProductsPage localization", () => {
         {
           ...ROW,
           variants: [
-            { ...variant, id: "v1", sku: { ...sku, id: "s1", skuCode: "SH-1", qianyiSkuCode: "QY-001" } },
-            { ...variant, id: "v2", sku: { ...sku, id: "s2", skuCode: "SH-2", qianyiSkuCode: null } },
-            { ...variant, id: "v3", sku: { ...sku, id: "s3", skuCode: "SH-3", qianyiSkuCode: null } },
+            { ...variant, id: "v1", sku: { ...sku, id: "s1", skuCode: "TB003-White", qianyiSkuCode: "QY-001" } },
+            { ...variant, id: "v2", sku: { ...sku, id: "s2", skuCode: "TB003-Beige", qianyiSkuCode: null } },
+            { ...variant, id: "v3", sku: { ...sku, id: "s3", skuCode: "TB003-Black", qianyiSkuCode: null } },
           ],
         },
       ],
@@ -209,10 +240,11 @@ describe("AdminProductsPage localization", () => {
     } as never);
     renderListPage();
 
-    await user.click(await screen.findByRole("button", { name: "查看 SKU（3）" }));
-    expect(screen.getByText("SH-1")).toBeInTheDocument();
-    expect(screen.getByText("SH-2")).toBeInTheDocument();
-    expect(screen.getByText("SH-3")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "TB003" }));
+    const panel = document.getElementById("product-skus-panel-p1")!;
+    expect(within(panel).getByText("TB003-White")).toBeInTheDocument();
+    expect(within(panel).getByText("TB003-Beige")).toBeInTheDocument();
+    expect(within(panel).getByText("TB003-Black")).toBeInTheDocument();
     expect(screen.queryByText(/\+1/)).toBeNull();
     expect(screen.getByRole("columnheader", { name: "千易SKU" })).toBeInTheDocument();
     expect(screen.getByText("QY-001")).toBeInTheDocument();
@@ -372,7 +404,7 @@ describe("AdminProductsPage localization", () => {
     } satisfies Paged<AdminProduct>);
     renderListPage();
 
-    await user.click(await screen.findByRole("button", { name: "查看 SKU（1）" }));
+    await user.click(await screen.findByRole("button", { name: "SH-1" }));
     const panel = document.getElementById("product-skus-panel-p1")!;
     expect(within(panel).getByRole("columnheader", { name: "Color" })).toBeInTheDocument();
     expect(within(panel).getByRole("columnheader", { name: "Size" })).toBeInTheDocument();

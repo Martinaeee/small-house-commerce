@@ -1390,6 +1390,12 @@ function ProductsPageContent() {
                           aria-controls={`product-skus-panel-${row.id}`}
                           onClick={() => toggleExpanded(row.id)}
                           data-testid={`product-skus-${row.id}`}
+                          title={t(
+                            expanded
+                              ? "products_skus_collapse"
+                              : "products_skus_expand",
+                            { count: row.variants.length },
+                          )}
                           className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-xs font-semibold text-cta hover:bg-primary-light/40"
                         >
                           <span
@@ -1398,13 +1404,8 @@ function ProductsPageContent() {
                           >
                             ▸
                           </span>
-                          <span>
-                            {t(
-                              expanded
-                                ? "products_skus_collapse"
-                                : "products_skus_expand",
-                              { count: row.variants.length },
-                            )}
+                          <span className="font-mono">
+                            {productSkuLabel(row.variants)}
                           </span>
                         </button>
                       </td>
@@ -1804,6 +1805,27 @@ function ProductsPageContent() {
       />
     </div>
   );
+}
+
+/**
+ * Product-level SKU shown in the list's SKU column. Variants like
+ * TB003-White / TB003-Beige / TB003-Black share the product SKU TB003
+ * (prefix before the first "-"); a single-SKU product shows its full code.
+ * Mixed prefixes fall back to the first code so the cell is never blank.
+ */
+function productSkuLabel(variants: AdminProduct["variants"]): string {
+  const codes = variants
+    .map((variant) => variant.sku?.skuCode?.trim())
+    .filter((code): code is string => Boolean(code));
+  if (codes.length === 0) return "—";
+  if (codes.length === 1) return codes[0];
+  const prefixes = codes.map((code) => {
+    const dash = code.indexOf("-");
+    return dash > 0 ? code.slice(0, dash) : null;
+  });
+  const [first] = prefixes;
+  if (first && prefixes.every((prefix) => prefix === first)) return first;
+  return codes[0];
 }
 
 export default function AdminProductsPage() {
