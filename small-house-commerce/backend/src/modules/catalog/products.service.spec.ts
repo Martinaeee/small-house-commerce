@@ -665,6 +665,50 @@ describe('ProductsService storefront Bundle availability', () => {
   });
 });
 
+describe('ProductsService storefront pre-order wording', () => {
+  it('hides TRIAL pre-order signals while keeping the trial quota as availableInventory', async () => {
+    const prisma = createPrismaMock([{
+      id: '11111111-1111-1111-1111-111111111111',
+      variants: [
+        { id: 'v-trial', name: 'Trial', position: 0, combinationKey: null, optionValues: [], sku: { id: 'trial-sku', skuCode: 'TRIAL-1', status: 'ACTIVE', price: 100, compareAtPrice: null } },
+        { id: 'v-proc', name: 'Procuring', position: 1, combinationKey: null, optionValues: [], sku: { id: 'proc-sku', skuCode: 'PROC-1', status: 'ACTIVE', price: 100, compareAtPrice: null } },
+      ],
+    }]);
+    const inventory = {
+      stockBySku: vi.fn(async () => new Map()),
+      sellableBySku: vi.fn(async () => new Map([
+        ['trial-sku', {
+          skuId: 'trial-sku', salesStage: 'TRIAL', trialOrderLimit: 100, isBundle: false,
+          onHand: 0, reserved: 0, realAvailable: 0, openPlanQuantity: 0, openPlanCount: 0,
+          activeQuotaRemaining: 0, sellable: 100, preorder: true, expectedArrivalDate: '2027-01-10',
+        }],
+        ['proc-sku', {
+          skuId: 'proc-sku', salesStage: 'PROCURING', trialOrderLimit: null, isBundle: false,
+          onHand: 0, reserved: 0, realAvailable: 0, openPlanQuantity: 20, openPlanCount: 1,
+          activeQuotaRemaining: 0, sellable: 20, preorder: true, expectedArrivalDate: '2027-01-15',
+        }],
+      ])),
+      plansBySku: vi.fn(async () => new Map()),
+    };
+    const service = new ProductsService(prisma as never, reviewsStub, inventory as never);
+
+    const [result] = await service.storefrontByIds(['11111111-1111-1111-1111-111111111111']);
+
+    expect(result!.variants[0]!.sku).toMatchObject({
+      id: 'trial-sku',
+      availableInventory: 100,
+      preorder: false,
+      estimatedArrivalDate: null,
+    });
+    expect(result!.variants[1]!.sku).toMatchObject({
+      id: 'proc-sku',
+      availableInventory: 20,
+      preorder: true,
+      estimatedArrivalDate: '2027-01-15',
+    });
+  });
+});
+
 describe('ProductsService.storefrontList ids branch', () => {
   it('returns an empty page and runs no catalog queries when ids is present but empty', async () => {
     // `?ids=` preprocesses to [] (the schema enforces no min length): the

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { sellableBySku } from './inventory-sellable.js';
+import { sellableBySku, storefrontPreorderSignals } from './inventory-sellable.js';
 
 function client(options: {
   skus?: Array<{
@@ -159,5 +159,28 @@ describe('sellableBySku', () => {
     );
 
     expect(map.get('bundle')).toMatchObject({ sellable: 0, preorder: false });
+  });
+});
+
+describe('storefrontPreorderSignals', () => {
+  it('hides pre-order wording for TRIAL SKUs but keeps it for other stages', () => {
+    expect(
+      storefrontPreorderSignals({
+        salesStage: 'TRIAL',
+        preorder: true,
+        expectedArrivalDate: '2027-01-10',
+      }),
+    ).toEqual({ preorder: false, expectedArrivalDate: null });
+    expect(
+      storefrontPreorderSignals({
+        salesStage: 'PROCURING',
+        preorder: true,
+        expectedArrivalDate: '2027-01-10',
+      }),
+    ).toEqual({ preorder: true, expectedArrivalDate: '2027-01-10' });
+    expect(storefrontPreorderSignals(undefined)).toEqual({
+      preorder: false,
+      expectedArrivalDate: null,
+    });
   });
 });

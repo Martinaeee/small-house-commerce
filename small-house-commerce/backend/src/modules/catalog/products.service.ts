@@ -18,7 +18,10 @@ import type {
 import type { AdminFaqProductQuery } from './dto/product-faq.dto.js';
 import { ReviewsService } from './reviews.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
-import type { SkuSellable } from '../inventory/inventory-sellable.js';
+import {
+  storefrontPreorderSignals,
+  type SkuSellable,
+} from '../inventory/inventory-sellable.js';
 import { expandCategoryIds } from './category-tree.js';
 import { buildTrgmSearch, tokenizeSearch } from './product-search.js';
 import {
@@ -2135,33 +2138,36 @@ export class ProductsService {
     // to each sku and Decimal prices converted to JSON numbers. `preorder` and
     // `estimatedArrivalDate` tell the storefront it may accept a pre-order and
     // when to expect it — the internal sales stage and exact stock are never
-    // exposed to shoppers.
+    // exposed to shoppers. TRIAL SKUs are masked to look like normal in-stock
+    // products (see storefrontPreorderSignals).
     return products.map((product) => ({
       ...product,
-      variants: product.variants.map((variant) => ({
-        ...variant,
-        sku: variant.sku
-          ? {
-              ...variant.sku,
-              price:
-                variant.sku.price === null ? null : Number(variant.sku.price),
-              compareAtPrice:
-                variant.sku.compareAtPrice === null
-                  ? null
-                  : Number(variant.sku.compareAtPrice),
-              availableInventory:
-                bundleAvailability.get(variant.sku.id) ??
-                sellableBySku.get(variant.sku.id)?.sellable ??
-                0,
-              preorder: bundleAvailability.has(variant.sku.id)
-                ? false
-                : sellableBySku.get(variant.sku.id)?.preorder ?? false,
-              estimatedArrivalDate: bundleAvailability.has(variant.sku.id)
-                ? null
-                : sellableBySku.get(variant.sku.id)?.expectedArrivalDate ?? null,
-            }
-          : null,
-      })),
+      variants: product.variants.map((variant) => {
+        const sellableRow = sellableBySku.get(variant.sku?.id ?? '');
+        const preorderSignals = bundleAvailability.has(variant.sku?.id ?? '')
+          ? { preorder: false, expectedArrivalDate: null }
+          : storefrontPreorderSignals(sellableRow);
+        return {
+          ...variant,
+          sku: variant.sku
+            ? {
+                ...variant.sku,
+                price:
+                  variant.sku.price === null ? null : Number(variant.sku.price),
+                compareAtPrice:
+                  variant.sku.compareAtPrice === null
+                    ? null
+                    : Number(variant.sku.compareAtPrice),
+                availableInventory:
+                  bundleAvailability.get(variant.sku.id) ??
+                  sellableRow?.sellable ??
+                  0,
+                preorder: preorderSignals.preorder,
+                estimatedArrivalDate: preorderSignals.expectedArrivalDate,
+              }
+            : null,
+        };
+      }),
     })) as T[];
   }
 

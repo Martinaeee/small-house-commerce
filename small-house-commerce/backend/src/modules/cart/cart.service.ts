@@ -12,7 +12,7 @@ import {
   loadBundleDefinitions,
   validateBundleDefinition,
 } from '../inventory/bundle-inventory.js';
-import { sellableBySku } from '../inventory/inventory-sellable.js';
+import { sellableBySku, storefrontPreorderSignals } from '../inventory/inventory-sellable.js';
 
 /** 30 days, decided: COD customers get a long reconsideration window. */
 const CART_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -369,8 +369,9 @@ export class CartService {
       );
       for (const [skuId, row] of sellable) {
         freeBySku.set(skuId, row.sellable);
-        preorderBySku.set(skuId, row.preorder);
-        etaBySku.set(skuId, row.expectedArrivalDate);
+        const signals = storefrontPreorderSignals(row);
+        preorderBySku.set(skuId, signals.preorder);
+        etaBySku.set(skuId, signals.expectedArrivalDate);
       }
     }
 

@@ -49,6 +49,26 @@ export function toIsoDate(value: Date | string | null | undefined): string | nul
   return date.toISOString().slice(0, 10);
 }
 
+/**
+ * Shopper-facing pre-order signals. TRIAL SKUs sell against the trial quota
+ * rather than physical stock, so they must look and behave like any normal
+ * in-stock product: the storefront never shows pre-order / estimated-arrival
+ * wording for them. The trial label stays in the admin inventory pages.
+ */
+export function storefrontPreorderSignals(
+  row:
+    | Pick<SkuSellable, 'salesStage' | 'preorder' | 'expectedArrivalDate'>
+    | undefined,
+): { preorder: boolean; expectedArrivalDate: string | null } {
+  if (!row || row.salesStage === 'TRIAL') {
+    return { preorder: false, expectedArrivalDate: null };
+  }
+  return {
+    preorder: row.preorder,
+    expectedArrivalDate: row.expectedArrivalDate,
+  };
+}
+
 export async function sellableBySku(
   client: SellableClient,
   skuIds: readonly string[],
